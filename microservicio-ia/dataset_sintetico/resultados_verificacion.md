@@ -6,16 +6,16 @@ Semilla 2026 · 8000 estudiantes · 13 áreas · 3 trimestres. Archivo producido
 
 | id_estudiante | promedio_notas | porcentaje_asistencia | areas_reprobadas | nivel | trimestre | nivel_riesgo |
 |---|---|---|---|---|---|---|
-| E00001 | 78.31 | 92.63 | 0 | 6 | 1 | SIN_RIESGO |
-| E00001 | 81.96 | 90.87 | 0 | 6 | 2 | SIN_RIESGO |
-| E00001 | 80.62 | 91.03 | 0 | 6 | 3 | SIN_RIESGO |
-| E00002 | 90 | 95.19 | 0 | 3 | 1 | SIN_RIESGO |
-| E00002 | 90.81 | 96.47 | 0 | 3 | 2 | SIN_RIESGO |
-| E00002 | 90.15 | 95.64 | 0 | 3 | 3 | SIN_RIESGO |
-| E00003 | 68 | 84.29 | 0 | 4 | 1 | SIN_RIESGO |
-| E00003 | 70.62 | 86.22 | 0 | 4 | 2 | SIN_RIESGO |
-| E00003 | 71.95 | 87.05 | 0 | 4 | 3 | SIN_RIESGO |
-| E00004 | 78.77 | 91.03 | 0 | 3 | 1 | SIN_RIESGO |
+| E00001 | 80.85 | 98.08 | 0 | 6 | 1 | SIN_RIESGO |
+| E00001 | 84.81 | 97.6 | 0 | 6 | 2 | SIN_RIESGO |
+| E00001 | 86.03 | 98.08 | 0 | 6 | 3 | SIN_RIESGO |
+| E00002 | 95.08 | 99.36 | 0 | 3 | 1 | SIN_RIESGO |
+| E00002 | 94.92 | 99.36 | 0 | 3 | 2 | SIN_RIESGO |
+| E00002 | 94.72 | 99.49 | 0 | 3 | 3 | SIN_RIESGO |
+| E00003 | 77.38 | 95.83 | 0 | 4 | 1 | SIN_RIESGO |
+| E00003 | 80.19 | 96.63 | 0 | 4 | 2 | SIN_RIESGO |
+| E00003 | 81.38 | 97.18 | 0 | 4 | 3 | SIN_RIESGO |
+| E00004 | 88.31 | 97.44 | 0 | 3 | 1 | SIN_RIESGO |
 
 ## 1. Estructura
 
@@ -24,8 +24,8 @@ Semilla 2026 · 8000 estudiantes · 13 áreas · 3 trimestres. Archivo producido
 |  | tipo | nulos | valores distintos |
 |---|---|---|---|
 | id_estudiante | str | 0 | 8000 |
-| promedio_notas | float64 | 0 | 3002 |
-| porcentaje_asistencia | float64 | 0 | 579 |
+| promedio_notas | float64 | 0 | 2680 |
+| porcentaje_asistencia | float64 | 0 | 197 |
 | areas_reprobadas | int64 | 0 | 14 |
 | nivel | int64 | 0 | 6 |
 | trimestre | int64 | 0 | 3 |
@@ -39,21 +39,21 @@ Resultado: ✅
 
 | variable | permitido | mínimo | máximo | media | desv. | válido |
 |---|---|---|---|---|---|---|
-| promedio_notas | 0–100 | 20.31 | 99.08 | 71.61 | 12.88 | ✅ |
-| porcentaje_asistencia | 0–100 | 41.99 | 100 | 88.44 | 7.77 | ✅ |
-| areas_reprobadas | 0–13 | 0 | 13 | 1.48 | 2.7 | ✅ |
+| promedio_notas | 0–100 | 24.92 | 99.38 | 78.46 | 11.32 | ✅ |
+| porcentaje_asistencia | 0–100 | 79.49 | 100 | 97.46 | 2.04 | ✅ |
+| areas_reprobadas | 0–13 | 0 | 13 | 0.64 | 1.71 | ✅ |
 | nivel | 1–6 | 1 | 6 | 3.47 | 1.7 | ✅ |
 | trimestre | 1–3 | 1 | 3 | 2 | 0.82 | ✅ |
-| Ser (área) | 0–10 | 1 | 10 | 7.85 | 1.25 | ✅ |
-| Saber (área) | 0–45 | 0 | 45 | 30.63 | 9.2 | ✅ |
-| Hacer (área) | 0–40 | 0 | 40 | 28.43 | 7.25 | ✅ |
+| Ser (área) | 0–10 | 3 | 10 | 8.45 | 1.12 | ✅ |
+| Saber (área) | 0–45 | 0 | 45 | 33.95 | 8.8 | ✅ |
+| Hacer (área) | 0–40 | 0 | 40 | 31.27 | 6.73 | ✅ |
 | Autoevaluación (área) | 0–5 | 0 | 5 | 3.92 | 0.78 | ✅ |
 | Puntos extra | 0–3 | 0 | 3 | 0.2 | 0.65 | ✅ |
-| Calificación trimestral | 0–100 | 2 | 100 | 71.03 | 17.37 | ✅ |
-| Nota de asistencia (Ser) | 0–10 | 2 | 10 | 8.69 | 1.1 | ✅ |
-| Casillas de Ser | 3–6 | 3 | 6 | 4.51 | 1.11 | ✅ |
-| Casillas de Saber | 10–15 | 10 | 15 | 12.52 | 1.71 | ✅ |
-| Casillas de Hacer | 10–15 | 10 | 15 | 12.53 | 1.7 | ✅ |
+| Calificación trimestral | 0–100 | 4 | 100 | 77.78 | 15.82 | ✅ |
+| Nota de asistencia (Ser) | 0–10 | 5 | 10 | 9.78 | 0.46 | ✅ |
+| Casillas de Ser | 2–4 | 2 | 4 | 3 | 0.82 | ✅ |
+| Casillas de Saber | 2–6 | 2 | 6 | 3.99 | 1.42 | ✅ |
+| Casillas de Hacer | 2–10 | 2 | 10 | 6.02 | 2.56 | ✅ |
 
 | regla del registro oficial | cumple |
 |---|---|
@@ -69,30 +69,30 @@ Resultado: ✅
 
 | nivel_riesgo | estudiantes | filas | % | objetivo % | dentro |
 |---|---|---|---|---|---|
-| SIN_RIESGO | 5004 | 15012 | 62.6 | 55–70 | ✅ |
-| RIESGO_MEDIO | 1369 | 4107 | 17.1 | 15–25 | ✅ |
-| RIESGO_ALTO | 1627 | 4881 | 20.3 | 10–25 | ✅ |
+| SIN_RIESGO | 6343 | 19029 | 79.3 | 75–85 | ✅ |
+| RIESGO_MEDIO | 958 | 2874 | 12 | 8–16 | ✅ |
+| RIESGO_ALTO | 699 | 2097 | 8.7 | 5–12 | ✅ |
 
 **Distribución de áreas reprobadas al cierre**
 
 | áreas reprobadas al cierre | estudiantes | % |
 |---|---|---|
-| 0 | 5004 | 62.6 |
-| 1 | 862 | 10.8 |
-| 2 | 507 | 6.3 |
-| 3 | 343 | 4.3 |
-| 4 | 257 | 3.2 |
-| 5 | 187 | 2.3 |
-| 6 | 155 | 1.9 |
-| 7 | 135 | 1.7 |
-| 8 | 125 | 1.6 |
-| 9 | 104 | 1.3 |
-| 10 | 93 | 1.2 |
-| 11 | 77 | 1 |
-| 12 | 58 | 0.7 |
-| 13 | 93 | 1.2 |
+| 0 | 6343 | 79.3 |
+| 1 | 653 | 8.2 |
+| 2 | 305 | 3.8 |
+| 3 | 180 | 2.2 |
+| 4 | 125 | 1.6 |
+| 5 | 85 | 1.1 |
+| 6 | 78 | 1 |
+| 7 | 51 | 0.6 |
+| 8 | 39 | 0.5 |
+| 9 | 45 | 0.6 |
+| 10 | 32 | 0.4 |
+| 11 | 25 | 0.3 |
+| 12 | 18 | 0.2 |
+| 13 | 21 | 0.3 |
 
-Nota anual por área: media **71.0**, desviación **15.7**, reprobadas (< 51): **11.9 %** de todas las notas de área.
+Nota anual por área: media **77.8**, desviación **14.0**, reprobadas (< 51): **5.1 %** de todas las notas de área.
 
 ## 4. Distribución por trimestre, nivel y área
 
@@ -100,64 +100,64 @@ Nota anual por área: media **71.0**, desviación **15.7**, reprobadas (< 51): *
 
 | trimestre | promedio_notas | porcentaje_asistencia | areas_reprobadas |
 |---|---|---|---|
-| 1 | 72.02 | 88.55 | 1.47 |
-| 2 | 71.59 | 88.42 | 1.43 |
-| 3 | 71.2 | 88.35 | 1.53 |
+| 1 | 78.83 | 97.49 | 0.67 |
+| 2 | 78.42 | 97.46 | 0.6 |
+| 3 | 78.12 | 97.43 | 0.65 |
 
 **Medias por dimensión (por área) y trimestre**
 
 | trimestre | ser | saber | hacer | autoevaluacion | puntos_extra | calificacion |
 |---|---|---|---|---|---|---|
-| 1 | 7.93 | 31.07 | 28.87 | 3.95 | 0.2 | 72.02 |
-| 2 | 7.87 | 30.69 | 28.49 | 3.92 | 0.2 | 71.16 |
-| 3 | 7.77 | 30.13 | 27.93 | 3.88 | 0.2 | 69.91 |
+| 1 | 8.52 | 34.43 | 31.73 | 3.95 | 0.2 | 78.83 |
+| 2 | 8.47 | 34.07 | 31.36 | 3.92 | 0.2 | 78.02 |
+| 3 | 8.37 | 33.34 | 30.71 | 3.88 | 0.2 | 76.51 |
 
 **Por nivel (% de cada clase)**
 
 | nivel | estudiantes | SIN_RIESGO | RIESGO_MEDIO | RIESGO_ALTO |
 |---|---|---|---|---|
-| 1 | 1381 | 69 | 15.9 | 15.1 |
-| 2 | 1329 | 64.7 | 16.9 | 18.4 |
-| 3 | 1326 | 63.7 | 15.9 | 20.4 |
-| 4 | 1357 | 60.7 | 17.4 | 21.9 |
-| 5 | 1342 | 58.1 | 18.9 | 23 |
-| 6 | 1265 | 58.7 | 17.7 | 23.6 |
+| 1 | 1381 | 83.9 | 9.6 | 6.5 |
+| 2 | 1329 | 81.6 | 11.1 | 7.2 |
+| 3 | 1326 | 79.3 | 12.4 | 8.4 |
+| 4 | 1357 | 77.2 | 12.8 | 9.9 |
+| 5 | 1342 | 76.3 | 13 | 10.7 |
+| 6 | 1265 | 77.2 | 13 | 9.8 |
 
 **Por área** (de la más exigente a la menos exigente)
 
 | area | nota_anual_media | reprobados_pct |
 |---|---|---|
-| MATEMÁTICA | 66.3 | 18.7 |
-| FÍSICA | 66.9 | 17.5 |
-| QUÍMICA | 67.4 | 16.8 |
-| LENGUA EXTRANJERA | 69.6 | 14.2 |
-| CIENCIAS NATURALES (BIOLOGÍA-GEOGRAFÍA) | 70 | 13.1 |
-| FILOSOFÍA - PSICOLOGÍA | 70.6 | 12.3 |
-| COMUNICACIÓN Y LENGUAJE | 70.7 | 12.3 |
-| CIENCIAS SOCIALES | 71.1 | 11.5 |
-| TÉCNICA TECNOLÓGICA | 72.2 | 9.5 |
-| VALORES, ESPIRITUALIDAD Y RELIGIONES | 74.1 | 7.8 |
-| EDUCACIÓN MUSICAL | 74.7 | 7.2 |
-| ARTES PLÁSTICAS Y VISUALES | 74.8 | 7 |
-| EDUCACIÓN FÍSICA Y DEPORTES | 75.1 | 6.8 |
+| MATEMÁTICA | 73.7 | 8.5 |
+| FÍSICA | 74.3 | 8 |
+| QUÍMICA | 74.6 | 8.3 |
+| LENGUA EXTRANJERA | 76.6 | 5.7 |
+| CIENCIAS NATURALES (BIOLOGÍA-GEOGRAFÍA) | 77 | 5.8 |
+| FILOSOFÍA - PSICOLOGÍA | 77.4 | 5.5 |
+| COMUNICACIÓN Y LENGUAJE | 77.6 | 5.2 |
+| CIENCIAS SOCIALES | 77.9 | 5 |
+| TÉCNICA TECNOLÓGICA | 78.8 | 3.9 |
+| VALORES, ESPIRITUALIDAD Y RELIGIONES | 80.4 | 2.9 |
+| ARTES PLÁSTICAS Y VISUALES | 80.8 | 2.7 |
+| EDUCACIÓN MUSICAL | 80.9 | 2.9 |
+| EDUCACIÓN FÍSICA Y DEPORTES | 81.2 | 2.5 |
 
-**Asistencia:** P 82.73 % · F 11.69 % · A 4.57 % · L 1.01 % de los días. Asistencia por área y trimestre entre 80 y 98 %: 64.1 %; bajo 70 %: 5.6 %.
+**Asistencia:** P 95.16 % · F 2.58 % · A 1.1 % · L 1.15 % de los días. Asistencia por área y trimestre entre 80 y 98 %: 40.6 %; bajo 70 %: 0.0 %.
 
 ## 5. Correlaciones entre variables de entrada
 
 |  | promedio_notas | porcentaje_asistencia | areas_reprobadas | nivel | trimestre |
 |---|---|---|---|---|---|
-| promedio_notas | 1 | 0.377 | -0.846 | -0.09 | -0.026 |
-| porcentaje_asistencia | 0.377 | 1 | -0.307 | 0.011 | -0.01 |
-| areas_reprobadas | -0.846 | -0.307 | 1 | 0.078 | 0.01 |
-| nivel | -0.09 | 0.011 | 0.078 | 1 | -0 |
-| trimestre | -0.026 | -0.01 | 0.01 | -0 | 1 |
+| promedio_notas | 1 | 0.385 | -0.755 | -0.088 | -0.025 |
+| porcentaje_asistencia | 0.385 | 1 | -0.283 | 0.007 | -0.012 |
+| areas_reprobadas | -0.755 | -0.283 | 1 | 0.066 | -0.003 |
+| nivel | -0.088 | 0.007 | 0.066 | 1 | -0 |
+| trimestre | -0.025 | -0.012 | -0.003 | -0 | 1 |
 
 | trimestre | corr(promedio_notas, asistencia) |
 |---|---|
-| 1 | 0.358 |
-| 2 | 0.379 |
-| 3 | 0.394 |
+| 1 | 0.353 |
+| 2 | 0.391 |
+| 3 | 0.411 |
 
 Notas–asistencia por trimestre dentro de 0,3–0,6: ✅. La correlación fuerte y negativa entre `promedio_notas` y `areas_reprobadas` es esperable: ambas resumen el rendimiento, pero la segunda capta las debilidades en áreas puntuales.
 
@@ -165,10 +165,10 @@ Notas–asistencia por trimestre dentro de 0,3–0,6: ✅. La correlación fuert
 
 | trimestre | filas de prueba | F1 macro (árbol) | F1 macro (regla 0/1–2/≥3 sobre áreas reprobadas observadas) |
 |---|---|---|---|
-| 1 | 1600 | 0.707 | 0.711 |
-| 2 | 1600 | 0.822 | 0.839 |
-| 3 | 1600 | 0.911 | 0.911 |
-| global | 4800 | 0.814 | — |
+| 1 | 1600 | 0.655 | 0.677 |
+| 2 | 1600 | 0.796 | 0.807 |
+| 3 | 1600 | 0.91 | 0.915 |
+| global | 4800 | 0.793 | — |
 
 Separación por estudiante: 6400 de entrenamiento y 1600 de prueba, sin estudiantes compartidos ✅
 
@@ -181,10 +181,10 @@ Separación por estudiante: 6400 de entrenamiento y 1600 de prueba, sin estudian
 
 | trimestre | F1 medio | desv. |
 |---|---|---|
-| 1 | 0.711 | 0.01 |
-| 2 | 0.827 | 0.005 |
-| 3 | 0.92 | 0.004 |
-| global | 0.82 | 0.003 |
+| 1 | 0.652 | 0.017 |
+| 2 | 0.789 | 0.009 |
+| 3 | 0.896 | 0.002 |
+| global | 0.786 | 0.007 |
 
 En todas las particiones se cumplen las condiciones: ✅
 
@@ -192,8 +192,8 @@ En todas las particiones se cumplen las condiciones: ✅
 
 | Generación | Huella SHA-256 del dataset (16 primeros) |
 |---|---|
-| 1ª (semilla 2026) | `f7ea2281f9c9dbc4` |
-| 2ª (misma semilla) | `f7ea2281f9c9dbc4` |
+| 1ª (semilla 2026) | `b73dd10e8fe7fd87` |
+| 2ª (misma semilla) | `b73dd10e8fe7fd87` |
 
 Idénticas (dataset y centralizador): ✅ · Con otra semilla el resultado cambia: ✅
 

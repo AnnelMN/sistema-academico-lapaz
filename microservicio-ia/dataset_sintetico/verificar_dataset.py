@@ -120,7 +120,9 @@ def v3_balance(ds: pd.DataFrame, c: pd.DataFrame) -> bool:
     por_est = ds[ds.trimestre == 1].nivel_riesgo
     conteo = por_est.value_counts().reindex(CLASES)
     pct = (conteo / conteo.sum() * 100).round(1)
-    objetivo = {"SIN_RIESGO": (55, 70), "RIESGO_MEDIO": (15, 25), "RIESGO_ALTO": (10, 25)}
+    # Objetivos calibrados (2026-11-26) con el dato de la institución: ~20 % de los
+    # estudiantes reprueba al menos un área al año (Sin riesgo ≈ 80 % ± 5).
+    objetivo = {"SIN_RIESGO": (75, 85), "RIESGO_MEDIO": (8, 16), "RIESGO_ALTO": (5, 12)}
     t = pd.DataFrame({"estudiantes": conteo, "filas": conteo * 3, "%": pct,
                       "objetivo %": [f"{a}–{b}" for a, b in objetivo.values()],
                       "dentro": [ok_txt(objetivo[k][0] <= pct[k] <= objetivo[k][1]) for k in CLASES]})

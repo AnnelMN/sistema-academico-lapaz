@@ -18,7 +18,7 @@ El dataset es reproducible (semilla fija), parametrizable (todos los supuestos e
 
 | Elemento | Regla aplicada |
 |---|---|
-| **Casillas** | Cada dimensión tiene varias casillas, calificadas **en la escala de la dimensión**. La cantidad la define el docente en cada área y trimestre: Ser de 3 a 6, Saber de 10 a 15 y Hacer de 10 a 15. |
+| **Casillas** | Cada dimensión tiene varias casillas, calificadas **en la escala de la dimensión**. La cantidad la define el docente en cada área y trimestre: Ser de 2 a 4 (incluida la asistencia), Saber de 2 a 6 y Hacer de 2 a 10, según lo observado en registros reales (§10.1). |
 | **Nota de una dimensión** | `ROUND(PROMEDIO(casillas))`, redondeando hacia arriba desde 0,5. |
 | **Asistencia diaria** | Cada día de clase de cada área recibe un código: **P** (presente), **F** (falta), **A** (atraso) o **L** (licencia). |
 | **Nota de asistencia** | `ROUND((P + L + A·2/3) × 10 / días trabajados)`. El atraso vale 2/3 de asistencia y la licencia cuenta como asistencia. Esta nota es **la primera casilla de Ser** ("Asistencia y Puntualidad"). |
@@ -82,9 +82,10 @@ Todos están en la clase `Parametros` y en el diccionario `AREAS` del generador.
 | `variacion_trimestral` | 0,35 | El rendimiento cambia entre trimestres sin perder la identidad del estudiante. |
 | `proporcion_cambio_brusco` | 0,13 | Dentro del 10–15 %. Representa casos de abandono o recuperación. |
 | `clases_por_trimestre` | 24 | Días de clase de cada área por trimestre. |
-| `falta_base`, `atraso_base`, `prob_licencia` | −2,2 / −3,0 / 1,2 % | Para un estudiante promedio, unas 3 faltas, 1 atraso y una licencia ocasional por área y trimestre (en la muestra: 11,7 % de días F, 4,6 % A, 1,0 % L). |
-| `factor_externo_asistencia` | 0,65 | Causas de inasistencia ajenas al rendimiento. Mantiene la correlación entre notas y asistencia en un nivel moderado. |
-| `casillas_ser / saber / hacer` | 3–6 / 10–15 / 10–15 | Rangos configurados en el registro oficial. |
+| `falta_base`, `atraso_base`, `prob_licencia` | −3,9 / −4,6 / 1,2 % | Calibrados con un registro real (§10.1): 97,6 % de asistencia y 2,2 % de faltas. En la muestra: 95,2 % de días P, 2,6 % F, 1,1 % A y 1,2 % L. |
+| `factor_externo_asistencia` | 0,60 | Causas de inasistencia ajenas al rendimiento. Mantiene la correlación entre notas y asistencia en un nivel moderado. |
+| `casillas_ser / saber / hacer` | 2–4 / 2–6 / 2–10 | Calibrados con dos registros reales, en los que los docentes usan de 2 a 9 casillas por dimensión (§10.1). |
+| `saber_base`, `hacer_base` | 1,75 / 1,90 | Calibrados para que ~20 % de los estudiantes repruebe al menos un área al año, dato aportado por la institución (§10.1). |
 | `ruido_periodo`, `ruido_casilla` | 0,40 / 0,55 | Variación del estudiante en un área y trimestre, y variación entre exámenes o trabajos. |
 | `prob_puntos_extra` | 0,10 | Uso ocasional de los puntos extra (1 a 3). |
 | `avance_t3`, `variacion_segunda_mitad_t3` | 0,5 / 0,6 | Predicción a mitad del T3 y posible cambio posterior (§4). |
@@ -136,52 +137,57 @@ Todas las variables están dentro de sus rangos: Ser 0–10, Saber 0–45, Hacer
 
 | Clase | Estudiantes | % | Objetivo |
 |---|---|---|---|
-| SIN_RIESGO | 5.004 | 62,6 % | 55–70 % ✅ |
-| RIESGO_MEDIO | 1.369 | 17,1 % | 15–25 % ✅ |
-| RIESGO_ALTO | 1.627 | 20,3 % | 10–25 % ✅ |
+| SIN_RIESGO | 6.343 | 79,3 % | 75–85 % ✅ |
+| RIESGO_MEDIO | 958 | 12,0 % | 8–16 % ✅ |
+| RIESGO_ALTO | 699 | 8,7 % | 5–12 % ✅ |
 
-La nota anual por área tiene media 71,0 y desviación 15,7, y el 11,9 % de las notas de área están reprobadas. Entre los estudiantes con alguna área reprobada, 1 área es el caso más frecuente (10,8 %) y la frecuencia baja a medida que aumentan las áreas reprobadas.
+Los objetivos parten del dato de la institución: cerca del **20 %** de los estudiantes reprueba al menos un área al año (§10.1). El resultado es 20,7 %.
+
+La nota anual por área tiene media 77,8 y desviación 14,0, y el 5,1 % de las notas de área están reprobadas. Entre los estudiantes con alguna área reprobada, 1 área es el caso más frecuente (8,2 %) y la frecuencia baja a medida que aumentan las áreas reprobadas.
+
+El desbalance (la clase Sin riesgo es la mayoritaria) refleja la realidad de la institución. No se corrige duplicando ni eliminando filas; por eso la métrica principal es el **F1 macro**, que pesa igual las tres clases.
 
 ### 8.4 Distribución por nivel y por área
-El riesgo alto crece con el nivel: 15,1 % en 1.º y 23,6 % en 6.º. Las áreas más exigentes son Matemática (18,7 % de reprobados), Física (17,5 %) y Química (16,8 %). Las menos exigentes son Educación Física (6,8 %), Artes Plásticas (7,0 %) y Música (7,2 %). La asistencia se reparte así: 82,7 % de los días P, 11,7 % F, 4,6 % A y 1,0 % L.
+El riesgo alto crece con el nivel: 6,5 % en 1.º y entre 9,8 % y 10,7 % en 4.º a 6.º. Las áreas más exigentes son Matemática (8,5 % de reprobados), Química (8,3 %) y Física (8,0 %). Las menos exigentes son Educación Física (2,5 %), Artes Plásticas (2,7 %) y Música (2,9 %). La asistencia se reparte así: 95,2 % de los días P, 2,6 % F, 1,1 % A y 1,2 % L.
 
 ### 8.5 Correlaciones entre las entradas
 
 | | promedio_notas | porcentaje_asistencia | areas_reprobadas | nivel | trimestre |
 |---|---|---|---|---|---|
-| promedio_notas | 1 | 0,377 | −0,846 | −0,090 | −0,026 |
-| porcentaje_asistencia | 0,377 | 1 | −0,307 | 0,011 | −0,010 |
-| areas_reprobadas | −0,846 | −0,307 | 1 | 0,078 | 0,010 |
-| nivel | −0,090 | 0,011 | 0,078 | 1 | 0,000 |
-| trimestre | −0,026 | −0,010 | 0,010 | 0,000 | 1 |
+| promedio_notas | 1 | 0,385 | −0,755 | −0,088 | −0,025 |
+| porcentaje_asistencia | 0,385 | 1 | −0,283 | 0,007 | −0,012 |
+| areas_reprobadas | −0,755 | −0,283 | 1 | 0,066 | −0,003 |
+| nivel | −0,088 | 0,007 | 0,066 | 1 | 0,000 |
+| trimestre | −0,025 | −0,012 | −0,003 | 0,000 | 1 |
 
-La correlación entre notas y asistencia es moderada (0,36 en T1, 0,38 en T2 y 0,39 en T3), dentro del rango esperado de 0,3–0,6. La correlación fuerte y negativa entre `promedio_notas` y `areas_reprobadas` es esperable, porque ambas resumen el rendimiento. Aun así, la segunda aporta información propia: un estudiante con buen promedio puede tener un área débil.
+La correlación entre notas y asistencia es moderada (0,35 en T1, 0,39 en T2 y 0,41 en T3), dentro del rango esperado de 0,3–0,6. La correlación fuerte y negativa entre `promedio_notas` y `areas_reprobadas` es esperable, porque ambas resumen el rendimiento. Aun así, la segunda aporta información propia: un estudiante con buen promedio puede tener un área débil.
 
 ### 8.6 Prueba anti-fuga
 Se entrenó un árbol de decisión simple (entropía, profundidad 6) con una partición 80/20 **por estudiante**: las tres filas de cada estudiante quedan siempre del mismo lado. Este clasificador sirve **solo para probar el dataset** y no es el modelo del sistema.
 
 | Trimestre | F1 macro (árbol) | F1 macro (regla 0 / 1–2 / ≥3 sobre las áreas reprobadas observadas) |
 |---|---|---|
-| 1 | 0,707 | 0,711 |
-| 2 | 0,822 | 0,839 |
-| 3 | 0,911 | 0,911 |
-| **Global** | **0,814** | — |
+| 1 | 0,655 | 0,677 |
+| 2 | 0,796 | 0,807 |
+| 3 | 0,910 | 0,915 |
+| **Global** | **0,793** | — |
 
 - El F1 crece con el trimestre (T1 < T2 < T3) ✅
 - El F1 global está entre 0,78 y 0,92 ✅
 - No hay fuga: ningún trimestre alcanza F1 = 1 ✅
-- **Estabilidad:** con 5 particiones distintas, el F1 global es 0,820 ± 0,003, y las condiciones se cumplen en todas.
+- **Estabilidad:** con 5 particiones distintas, el F1 global es 0,786 ± 0,007, y las condiciones se cumplen en todas.
 
 ### 8.7 Reproducibilidad
-Dos generaciones con la semilla 2026 producen el mismo dataset y el mismo centralizador (huella SHA-256 `f7ea2281f9c9dbc4…`). Con otra semilla el resultado cambia ✅
+Dos generaciones con la semilla 2026 producen el mismo dataset y el mismo centralizador (huella SHA-256 `b73dd10e8fe7fd87…`). Con otra semilla el resultado cambia ✅
 
 ## 9. Limitaciones
 
 1. **Los datos son ficticios.** Reflejan los supuestos del generador, no el comportamiento real de los estudiantes de la institución.
 2. **Las métricas no representan el desempeño real.** El F1 mide la coherencia del pipeline con los supuestos de la simulación, no la capacidad de predecir el riesgo en la U.E. La Paz "A".
 3. **Variables limitadas.** El modelo usa notas, asistencia, áreas reprobadas, nivel y trimestre. No representa factores como el contexto familiar, la salud o el apoyo escolar.
-4. **Supuestos de reglamento.** Los umbrales de la etiqueta (1 y 3 áreas) y los rangos de casillas siguen el registro oficial y deben confirmarse con la normativa de evaluación vigente.
-5. **Reentrenamiento obligatorio.** El modelo debe reentrenarse con los datos reales que el propio sistema acumule (al menos una gestión completa). Las predicciones deben presentarse siempre como orientativas: la decisión pedagógica final es del docente o del director.
+4. **Supuestos de reglamento.** Los umbrales de la etiqueta (1 y 3 áreas) siguen el registro oficial y deben confirmarse con la normativa de evaluación vigente.
+5. **Calibración con una muestra pequeña.** La calibración (§10.1) usa dos cursos reales (50 estudiantes, una o pocas áreas, solo T1 y T2) y un porcentaje de reprobación aproximado indicado por la institución. Acerca la simulación a la realidad, pero no la reemplaza.
+6. **Reentrenamiento obligatorio.** El modelo debe reentrenarse con los datos reales que el propio sistema acumule (al menos una gestión completa). Las predicciones deben presentarse siempre como orientativas: la decisión pedagógica final es del docente o del director.
 
 ## 10. Recalibración con datos reales anonimizados
 
@@ -203,6 +209,33 @@ Cuando se disponga de un **centralizador anual anonimizado** (sin nombres, CI ni
 3. Regenerar el dataset.
 4. Ejecutar `verificar_dataset.py`.
 5. Comparar las tablas del dataset con las reales y repetir hasta que las diferencias sean pequeñas.
+
+### 10.1 Calibración realizada (26/11/2026)
+
+Se aplicó el procedimiento anterior con **dos registros pedagógicos reales** entregados por docentes y con **un dato aportado por la institución**:
+
+- **Registro A:** un curso de 6.º de secundaria, área Ciencias Sociales, 1.er trimestre (29 estudiantes).
+- **Registro B:** un curso de 5.º de secundaria, un área, 1.er y 2.º trimestre (21 estudiantes).
+- **Dato institucional:** aproximadamente el **20 %** de los estudiantes reprueba al menos un área al año.
+
+Los registros reales **no forman parte del dataset**: solo se midieron sus estadísticos agregados (medias, dispersión, cantidad de casillas y proporción de faltas). Contienen datos personales de menores, por lo que se guardan fuera del repositorio y no se publican.
+
+| Estadístico | Registro A (real) | Registro B (real) | Antes de calibrar | **Después de calibrar** |
+|---|---|---|---|---|
+| Calificación trimestral media | 82 | 72 (T1) · 64 (T2) | 71 | **78** |
+| Trimestres reprobados (< 51) | 0 % | 10 % (T1) · 21 % (T2) | 12 % | **6 %** |
+| Asistencia media | 97,6 % | — | 84 % | **97,5 %** |
+| Días con falta | 2,2 % | — | 11,7 % | **2,6 %** |
+| Casillas por dimensión (Ser / Saber / Hacer) | 2 / 5 / 9 | 2 / 2 / 2–3 | 3–6 / 10–15 / 10–15 | **2–4 / 2–6 / 2–10** |
+| Estudiantes con ≥ 1 área reprobada al año | — | — | 37,5 % | **20,7 %** (dato institucional: ~20 %) |
+
+**Decisiones:**
+
+1. **Asistencia:** era lo más alejado de la realidad (cinco veces más faltas). Se ajustaron `falta_base`, `atraso_base` y `factor_externo_asistencia`.
+2. **Casillas:** los docentes usan menos casillas que el máximo de la planilla. Se redujeron los rangos.
+3. **Notas:** los dos cursos reales son muy distintos entre sí (medias de 82 y de 64–72), y la simulación quedaba entre ambos. Por eso **no se calibraron las notas con un solo curso**: solo se subieron `saber_base` y `hacer_base` lo necesario para alcanzar el 20 % de reprobación anual indicado por la institución.
+
+**Efecto en el modelo:** el Random Forest reentrenado obtiene F1 macro 0,798 en el 20 % de prueba (antes 0,820) y accuracy 0,906 (antes 0,877). La baja del F1 se concentra en Riesgo alto (0,862 → 0,778), porque esa clase pasó de 20,3 % a 8,7 % de los estudiantes y es más difícil de reconocer. Se acepta esta baja a cambio de entrenar con datos más parecidos a los de la institución. Las métricas completas están en `microservicio-ia/model/metricas_modelo.json`.
 
 ## 11. Cómo reproducirlo
 
