@@ -30,10 +30,13 @@ const menuGroups = [
 ];
 
 // ─── Status helpers ───────────────────────────
+// Códigos del registro oficial: P presente, F falta, A atraso, L licencia.
+// En la BD la falta es AUSENTE y la licencia es JUSTIFICADO.
 const ESTADO_CONFIG = {
-  PRESENTE:    { label: 'P', activeClass: 'bg-[#d1fae5] text-[#065f46] border-[#34d399]' },
-  AUSENTE:     { label: 'A', activeClass: 'bg-[#fee2e2] text-[#b91c1c] border-[#f87171]' },
-  JUSTIFICADO: { label: 'J', activeClass: 'bg-[#fef3c7] text-[#92400e] border-[#fbbf24]' },
+  PRESENTE:    { label: 'P', nombre: 'Presente', activeClass: 'bg-[#d1fae5] text-[#065f46] border-[#34d399]' },
+  AUSENTE:     { label: 'F', nombre: 'Falta',    activeClass: 'bg-[#fee2e2] text-[#b91c1c] border-[#f87171]' },
+  ATRASO:      { label: 'A', nombre: 'Atraso',   activeClass: 'bg-[#ffedd5] text-[#9a3412] border-[#fb923c]' },
+  JUSTIFICADO: { label: 'L', nombre: 'Licencia', activeClass: 'bg-[#dbeafe] text-[#1e40af] border-[#60a5fa]' },
 };
 
 function AsistenciaToggle({ estado, onChange }) {
@@ -43,6 +46,9 @@ function AsistenciaToggle({ estado, onChange }) {
         <button
           key={key}
           onClick={() => onChange(key)}
+          title={cfg.nombre}
+          aria-label={cfg.nombre}
+          aria-pressed={estado === key}
           className={`w-8 h-8 flex items-center justify-center text-[11px] font-bold border-r last:border-r-0 border-slate-200 transition-colors ${
             estado === key ? cfg.activeClass : 'bg-white text-slate-400 hover:bg-slate-50'
           }`}
@@ -112,8 +118,9 @@ export default function RegistroAsistencia() {
   // KPIs en tiempo real
   const kpis = {
     presentes:    estudiantes.filter(e => e.estadoHoy === 'PRESENTE').length,
-    ausentes:     estudiantes.filter(e => e.estadoHoy === 'AUSENTE').length,
-    justificados: estudiantes.filter(e => e.estadoHoy === 'JUSTIFICADO').length,
+    faltas:       estudiantes.filter(e => e.estadoHoy === 'AUSENTE').length,
+    atrasos:      estudiantes.filter(e => e.estadoHoy === 'ATRASO').length,
+    licencias:    estudiantes.filter(e => e.estadoHoy === 'JUSTIFICADO').length,
     sinMarcar:    estudiantes.filter(e => e.estadoHoy === null).length,
   };
 
@@ -205,11 +212,12 @@ export default function RegistroAsistencia() {
         ) : (<>
 
         {/* KPI Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
           {[
             { label: 'Presentes',    value: kpis.presentes,    color: 'text-[#16a34a]' },
-            { label: 'Ausentes',     value: kpis.ausentes,     color: 'text-[#ef4444]' },
-            { label: 'Justificados', value: kpis.justificados, color: 'text-[#f59e0b]' },
+            { label: 'Faltas',       value: kpis.faltas,       color: 'text-[#ef4444]' },
+            { label: 'Atrasos',      value: kpis.atrasos,      color: 'text-[#ea580c]' },
+            { label: 'Licencias',    value: kpis.licencias,    color: 'text-[#2563eb]' },
             { label: 'Sin marcar',   value: kpis.sinMarcar,    color: 'text-[#9ca3af]' },
           ].map(({ label, value, color }) => (
             <div key={label} className="bg-white rounded-lg p-3 shadow-sm border border-slate-100 text-center">
@@ -321,7 +329,7 @@ export default function RegistroAsistencia() {
                         </div>
                       </td>
 
-                      {/* Toggle P/A/J */}
+                      {/* Toggle P/F/A/L */}
                       <td className="px-4 py-3">
                         <div className="flex justify-center">
                           <AsistenciaToggle

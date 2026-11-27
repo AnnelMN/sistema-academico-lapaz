@@ -75,7 +75,7 @@ const getReporteConsolidado = async (req, res) => {
     });
 
     const asistenciasValidas = asistencias.filter(
-      (a) => a.estado === 'PRESENTE' || a.estado === 'JUSTIFICADO'
+      (a) => a.estado !== 'AUSENTE'   // presente, licencia y atraso cuentan como asistió
     ).length;
     const asistenciaPromedio =
       asistencias.length > 0 ? (asistenciasValidas / asistencias.length) * 100 : 0;

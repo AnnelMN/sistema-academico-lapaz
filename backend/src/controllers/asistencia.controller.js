@@ -13,21 +13,26 @@ const { recalcularNotas } = require('../services/calificacionService');
 const { accionDe, registrarCambios } = require('../services/auditoriaService');
 const qrAsistencia = require('../services/qrAsistenciaService');
 
-const ESTADOS_VALIDOS = new Set(['PRESENTE', 'AUSENTE', 'JUSTIFICADO']);
+// Códigos del registro oficial: P = PRESENTE, F = AUSENTE (falta), A = ATRASO, L = JUSTIFICADO (licencia)
+const ESTADOS_VALIDOS = new Set(['PRESENTE', 'AUSENTE', 'ATRASO', 'JUSTIFICADO']);
 const MAX_REGISTROS_POR_LISTA = 200;
 
-// Asistencia = (PRESENTE + JUSTIFICADO) / registros × 100 (el justificado cuenta como asistencia)
+// Asistencia = (PRESENTE + JUSTIFICADO + ATRASO) / registros × 100: solo la falta
+// resta y solo ella cuenta para el límite de faltas. (En la casilla de SER el
+// atraso vale 2/3: ver calificacionService.valorAsistencia.)
 const contarAsistencia = (registros) => {
   const presentes = registros.filter(a => a.estado === 'PRESENTE').length;
   const justificados = registros.filter(a => a.estado === 'JUSTIFICADO').length;
+  const atrasos = registros.filter(a => a.estado === 'ATRASO').length;
   const faltas = registros.filter(a => a.estado === 'AUSENTE').length;
   const total = registros.length;
   return {
     presentes,
     justificados,
+    atrasos,
     faltas,
     total,
-    porcentaje: total > 0 ? ((presentes + justificados) / total) * 100 : null,
+    porcentaje: total > 0 ? ((presentes + justificados + atrasos) / total) * 100 : null,
   };
 };
 
@@ -91,7 +96,7 @@ exports.getEstudiantesConAsistencia = async (req, res) => {
         return d >= fechaInicio && d <= fechaFin;
       });
 
-      // Estadísticas del trimestre (el justificado cuenta como asistencia)
+      // Estadísticas del trimestre (licencia y atraso cuentan como asistencia)
       const stats = contarAsistencia(todasLasAsistencias);
 
       return {
@@ -102,6 +107,7 @@ exports.getEstudiantesConAsistencia = async (req, res) => {
         totalRegistros: stats.total,
         presentes: stats.presentes,
         justificados: stats.justificados,
+        atrasos: stats.atrasos,
         faltas: stats.faltas,
         porcentajeAsistencia: stats.porcentaje === null ? null : Math.round(stats.porcentaje), // null = sin registros aún
         trimestre: periodo?.trimestre ?? null,
@@ -267,7 +273,7 @@ exports.registrarAsistencia = async (req, res) => {
       return res.status(400).json({ error: `Máximo ${MAX_REGISTROS_POR_LISTA} estudiantes por lista` });
     }
     if (!registros.every(r => ESTADOS_VALIDOS.has(r.estado))) {
-      return res.status(400).json({ error: 'Estado inválido: use PRESENTE, AUSENTE o JUSTIFICADO' });
+      return res.status(400).json({ error: 'Estado inválido: use PRESENTE, AUSENTE (falta), ATRASO o JUSTIFICADO (licencia)' });
     }
 
     // Reglas de fecha: válida, de lunes a viernes, no futura y dentro del trimestre activo

@@ -189,7 +189,7 @@ const getDirectorDashboard = async (req, res) => {
       : 0;
 
     const asistenciasValidas = asistencias.filter(
-      (asistencia) => asistencia.estado === 'PRESENTE' || asistencia.estado === 'JUSTIFICADO'
+      (asistencia) => asistencia.estado !== 'AUSENTE'   // presente, licencia y atraso cuentan como asistió
     ).length;
     const asistenciaMedia = asistencias.length
       ? Math.round((asistenciasValidas / asistencias.length) * 100)

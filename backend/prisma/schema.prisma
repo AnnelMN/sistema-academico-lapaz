@@ -21,8 +21,9 @@ enum Rol {
 
 enum EstadoAsistencia {
   PRESENTE
-  AUSENTE
-  JUSTIFICADO
+  AUSENTE      // en pantalla: FALTA
+  JUSTIFICADO  // en pantalla: LICENCIA
+  ATRASO       // vale 2/3 en la casilla de asistencia de SER (registro oficial)
 }
 
 enum NivelRiesgo {

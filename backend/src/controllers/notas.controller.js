@@ -63,7 +63,7 @@ async function prepararAcceso(user, materiaProgramadaId, { paraEscribir }) {
 // congelada como historial, sin recalcular.
 const filaHistorica = (ctx, e) => {
   const nota = ctx.notasPorEstudiante.get(e.id);
-  const asistencia = ctx.asistenciaPorEstudiante.get(e.id) || { presentes: 0, justificados: 0, ausentes: 0, total: 0 };
+  const asistencia = ctx.asistenciaPorEstudiante.get(e.id) || { presentes: 0, justificados: 0, atrasos: 0, ausentes: 0, total: 0 };
   return {
     id: e.id,
     nombre: e.usuario.nombre,
@@ -107,7 +107,7 @@ async function construirPlanilla(materiaProgramadaId, trimestre, { editable, mot
     estudiantes: ctx.estudiantes.filter((e) => incluirInactivos || e.usuario.activo).map((e) => {
       if (!e.usuario.activo) return filaHistorica(ctx, e);
       const calculo = calcularDesdeContexto(ctx, e.id);
-      const asistencia = ctx.asistenciaPorEstudiante.get(e.id) || { presentes: 0, justificados: 0, ausentes: 0, total: 0 };
+      const asistencia = ctx.asistenciaPorEstudiante.get(e.id) || { presentes: 0, justificados: 0, atrasos: 0, ausentes: 0, total: 0 };
       return {
         id: e.id,
         nombre: e.usuario.nombre,

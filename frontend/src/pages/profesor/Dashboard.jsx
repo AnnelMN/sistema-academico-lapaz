@@ -32,9 +32,9 @@ const LIMITE_ASISTENCIA_BAJA = 80; // % por debajo del cual se marca al estudian
 // a / b redondeado a entero (0,5 sube), igual que en el resto del sistema
 const dividirRedondeando = (a, b) => Math.floor((2 * a + b) / (2 * b));
 
-// % de asistencia: (PRESENTE + JUSTIFICADO) / clases registradas; null si no hubo clases
-const porcentajeAsistencia = ({ presentes = 0, justificados = 0, total = 0 } = {}) => (
-  total > 0 ? dividirRedondeando((presentes + justificados) * 100, total) : null
+// % de asistencia: (PRESENTE + JUSTIFICADO + ATRASO) / clases registradas; null si no hubo clases
+const porcentajeAsistencia = ({ presentes = 0, justificados = 0, atrasos = 0, total = 0 } = {}) => (
+  total > 0 ? dividirRedondeando((presentes + justificados + atrasos) * 100, total) : null
 );
 
 const promedioEntero = (valores) => (

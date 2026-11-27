@@ -65,7 +65,7 @@ exports.getMisNotas = async (req, res) => {
       const ctx = contextos[i];
       const calculo = calcularDesdeContexto(ctx, estudiante.id);
       const misValores = ctx.valoresPorEstudiante.get(estudiante.id) || new Map();
-      const miAsistencia = ctx.asistenciaPorEstudiante.get(estudiante.id) || { presentes: 0, justificados: 0, ausentes: 0, total: 0 };
+      const miAsistencia = ctx.asistenciaPorEstudiante.get(estudiante.id) || { presentes: 0, justificados: 0, atrasos: 0, ausentes: 0, total: 0 };
       const valorAsis = valorAsistencia(miAsistencia);
 
       // Detalle de MIS casillas: cuenta = si entra al promedio
@@ -173,20 +173,21 @@ exports.getMiAsistencia = async (req, res) => {
     asistencias.forEach(a => {
       const materiaNombre = a.materiaProgramada.materia.nombre;
       if (!resumen[materiaNombre]) {
-        resumen[materiaNombre] = { presentes: 0, ausentes: 0, justificados: 0, total: 0 };
+        resumen[materiaNombre] = { presentes: 0, ausentes: 0, justificados: 0, atrasos: 0, total: 0 };
       }
       resumen[materiaNombre].total++;
       if (a.estado === 'PRESENTE') resumen[materiaNombre].presentes++;
       if (a.estado === 'AUSENTE') resumen[materiaNombre].ausentes++;
       if (a.estado === 'JUSTIFICADO') resumen[materiaNombre].justificados++;
+      if (a.estado === 'ATRASO') resumen[materiaNombre].atrasos++;
     });
 
     // Formatear a array
     const data = Object.keys(resumen).map(materia => {
       const stats = resumen[materia];
-      // Según reglas, J no cuenta como falta. El % es sobre el total.
-      // El justificado cuenta como asistencia
-      const porcentaje = stats.total > 0 ? Math.round(((stats.presentes + stats.justificados) / stats.total) * 100) : 0;
+      // Solo la falta resta: licencia (JUSTIFICADO) y atraso cuentan como asistencia.
+      // El % es sobre el total de clases registradas.
+      const porcentaje = stats.total > 0 ? Math.round(((stats.presentes + stats.justificados + stats.atrasos) / stats.total) * 100) : 0;
       return {
         materia,
         faltas: stats.ausentes,

@@ -11,8 +11,9 @@ const formatDate = (value) => {
 };
 const ESTADO_CONFIG = {
   PRESENTE: { label: 'Presente', class: 'bg-green-100 text-green-700' },
-  AUSENTE:  { label: 'Ausente',  class: 'bg-red-100 text-red-700' },
-  JUSTIFICADO: { label: 'Justificado', class: 'bg-amber-100 text-amber-700' },
+  AUSENTE:  { label: 'Falta',  class: 'bg-red-100 text-red-700' },
+  ATRASO:   { label: 'Atraso', class: 'bg-orange-100 text-orange-700' },
+  JUSTIFICADO: { label: 'Licencia', class: 'bg-blue-100 text-blue-700' },
   null: { label: 'Sin marcar', class: 'bg-slate-100 text-slate-600' },
 };
 
@@ -65,8 +66,9 @@ export default function DirectorAsistencia() {
 
   const kpis = {
     presentes: estudiantes.filter((e) => e.estadoHoy === 'PRESENTE').length,
-    ausentes: estudiantes.filter((e) => e.estadoHoy === 'AUSENTE').length,
-    justificados: estudiantes.filter((e) => e.estadoHoy === 'JUSTIFICADO').length,
+    faltas: estudiantes.filter((e) => e.estadoHoy === 'AUSENTE').length,
+    atrasos: estudiantes.filter((e) => e.estadoHoy === 'ATRASO').length,
+    licencias: estudiantes.filter((e) => e.estadoHoy === 'JUSTIFICADO').length,
     sinMarcar: estudiantes.filter((e) => e.estadoHoy === null).length,
   };
 
@@ -166,11 +168,12 @@ export default function DirectorAsistencia() {
         </div>
       )}
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         {[
           { label: 'Presentes', value: kpis.presentes, color: 'text-[#16a34a]' },
-          { label: 'Ausentes', value: kpis.ausentes, color: 'text-[#ef4444]' },
-          { label: 'Justificados', value: kpis.justificados, color: 'text-[#f59e0b]' },
+          { label: 'Faltas', value: kpis.faltas, color: 'text-[#ef4444]' },
+          { label: 'Atrasos', value: kpis.atrasos, color: 'text-[#ea580c]' },
+          { label: 'Licencias', value: kpis.licencias, color: 'text-[#2563eb]' },
           { label: 'Sin marcar', value: kpis.sinMarcar, color: 'text-[#9ca3af]' },
         ].map(({ label, value, color }) => (
           <div key={label} className="ios-card p-4 text-center">

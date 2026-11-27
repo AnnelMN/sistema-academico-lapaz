@@ -4,7 +4,7 @@
 //
 //   promedio_notas        promedio de sus materias de la nota acumulada del año
 //                         (promedio de los totales trimestrales registrados hasta T)
-//   porcentaje_asistencia (PRESENTE + JUSTIFICADO) / clases registradas × 100,
+//   porcentaje_asistencia (PRESENTE + JUSTIFICADO + ATRASO) / clases registradas × 100,
 //                         en todas sus materias, desde el T1 hasta el fin del T
 //   areas_reprobadas      materias cuya nota acumulada, redondeada, es menor a 51
 //   nivel                 curso del estudiante (1.º a 6.º)
@@ -36,9 +36,10 @@ function resumirVariables({ nivel, trimestre, notasPorMateria, asistencias, gest
   const promedio = acumuladas.reduce((s, v) => s + v, 0) / acumuladas.length;
   const reprobadas = acumuladas.filter((v) => redondear(v) < NOTA_APROBACION).length;
 
-  // JUSTIFICADO cuenta como asistencia (regla del colegio; equivale a la licencia del registro)
+  // Solo la falta resta: JUSTIFICADO (licencia) y ATRASO cuentan como asistió, igual
+  // que en el dataset sintético con el que se entrenó el modelo
   const total = asistencias.length;
-  const asistio = asistencias.filter((a) => a.estado === 'PRESENTE' || a.estado === 'JUSTIFICADO').length;
+  const asistio = asistencias.filter((a) => a.estado !== 'AUSENTE').length;
   const porcentaje = total > 0 ? (asistio / total) * 100 : 100;   // sin registros: no hay faltas conocidas
 
   return {

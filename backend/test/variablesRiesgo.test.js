@@ -31,6 +31,11 @@ test('JUSTIFICADO cuenta como asistencia y AUSENTE resta', () => {
   assert.equal(resumirVariables({ nivel: 1, trimestre: 1, notasPorMateria: { a: [70] }, asistencias: asis(0, 0, 4) }).porcentaje_asistencia, 0);
 });
 
+test('ATRASO cuenta como asistió en el % (igual que el dataset de entrenamiento)', () => {
+  const asistencias = [...asis(6, 1, 1), { estado: 'ATRASO' }, { estado: 'ATRASO' }];
+  assert.equal(resumirVariables({ nivel: 1, trimestre: 1, notasPorMateria: { a: [70] }, asistencias }).porcentaje_asistencia, 90);
+});
+
 test('sin notas no se predice; sin asistencia registrada se asume 100 %', () => {
   assert.equal(resumirVariables({ nivel: 3, trimestre: 1, notasPorMateria: { a: [], b: [] }, asistencias: [] }), null);
   assert.equal(resumirVariables({ nivel: 3, trimestre: 1, notasPorMateria: { a: [60] }, asistencias: [] }).porcentaje_asistencia, 100);

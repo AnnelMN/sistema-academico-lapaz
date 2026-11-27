@@ -208,7 +208,7 @@ export default function PlanillaNotas({ planilla, editable, cambios = {}, onCamb
                         const a = est.asistencia || {};
                         return (
                           <td key={c.id} className={celdaBase} style={{ ...borde, color: 'var(--ios-tertiary)' }}
-                            title={a.total ? `Presentes ${a.presentes} · Justificados ${a.justificados} · Ausentes ${a.ausentes} · Clases ${a.total}` : 'Aún no hay listas en este trimestre'}>
+                            title={a.total ? `Presentes ${a.presentes} · Atrasos ${a.atrasos ?? 0} (valen 2/3) · Licencias ${a.justificados} · Faltas ${a.ausentes} · Clases ${a.total}` : 'Aún no hay listas en este trimestre'}>
                             {a.valor ?? '—'}
                           </td>
                         );

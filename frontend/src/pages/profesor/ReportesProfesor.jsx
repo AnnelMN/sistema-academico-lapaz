@@ -13,9 +13,9 @@ const dividirRedondeando = (a, b) => Math.floor((2 * a + b) / (2 * b));
 const promedioEntero = (valores) => (
   valores.length ? dividirRedondeando(valores.reduce((s, v) => s + v, 0), valores.length) : null
 );
-// % de asistencia: (PRESENTE + JUSTIFICADO) / clases registradas; null si no hubo clases
-const porcentajeAsistencia = ({ presentes = 0, justificados = 0, total = 0 } = {}) => (
-  total > 0 ? dividirRedondeando((presentes + justificados) * 100, total) : null
+// % de asistencia: (PRESENTE + JUSTIFICADO + ATRASO) / clases registradas; null si no hubo clases
+const porcentajeAsistencia = ({ presentes = 0, justificados = 0, atrasos = 0, total = 0 } = {}) => (
+  total > 0 ? dividirRedondeando((presentes + justificados + atrasos) * 100, total) : null
 );
 
 // Neutraliza fórmulas en el CSV: una celda que empieza con = + - @ se ejecutaría en Excel
@@ -248,7 +248,7 @@ export default function ReportesProfesor() {
 
                 <p className="text-[11px]" style={{ color: 'var(--ios-tertiary)' }}>
                   Notas calculadas por el sistema con la escala SER 10 + SABER 45 + HACER 40 + AUTOEVALUACIÓN 5 (aprobado con {planilla.umbralAprobacion ?? 51} o más).
-                  La asistencia cuenta PRESENTE y JUSTIFICADO. Solo se incluyen estudiantes activos.
+                  La asistencia cuenta presente, atraso y licencia (solo la falta resta). Solo se incluyen estudiantes activos.
                 </p>
               </>
             )}

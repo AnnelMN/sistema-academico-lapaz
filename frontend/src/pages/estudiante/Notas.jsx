@@ -35,7 +35,7 @@ function DetalleCasillas({ materia }) {
                   <span>
                     {c.esAsistencia ? 'Asistencia' : (c.nombre || `Casilla ${i + (clave === 'SER' ? 0 : 1)}`)}
                     {c.esAsistencia && c.asistencia?.total > 0 && (
-                      <span style={{ color: 'var(--ios-tertiary)' }}> ({c.asistencia.presentes + c.asistencia.justificados} de {c.asistencia.total})</span>
+                      <span style={{ color: 'var(--ios-tertiary)' }}> ({c.asistencia.presentes + c.asistencia.justificados} de {c.asistencia.total}{c.asistencia.atrasos > 0 ? ` · ${c.asistencia.atrasos} atraso${c.asistencia.atrasos > 1 ? 's' : ''}` : ''})</span>
                     )}
                   </span>
                   <span className="font-semibold" style={!c.cuenta && !c.esAsistencia ? { color: 'var(--ios-orange)' } : undefined}>

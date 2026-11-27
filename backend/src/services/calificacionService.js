@@ -8,7 +8,8 @@ const { rangoDeTrimestre } = require('./periodoService');
 //     SER 0–10, SABER 0–45, HACER 0–40 (como el registro oficial).
 //   - Cada dimensión = promedio de sus casillas, redondeado a entero (0,5 sube)
 //     ANTES de sumar.
-//   - En SER una casilla es la asistencia: (PRESENTE + JUSTIFICADO) / registros × 10.
+//   - En SER una casilla es la asistencia (registro oficial):
+//     (PRESENTE + JUSTIFICADO + ATRASO × 2/3) / registros × 10.
 //   - PENDIENTE (regla del 2026-11-23): si al estudiante le falta CUALQUIER casilla
 //     de un componente, ese componente queda pendiente (null) y no se calcula. Un 0
 //     sí cuenta. Un componente sin casillas también queda pendiente. La asistencia
@@ -30,9 +31,13 @@ const UMBRAL_POR_DEFECTO = 51;
 // a / b redondeado a entero (0,5 sube) usando solo enteros: sin errores de decimales
 const dividirRedondeando = (a, b) => Math.floor((2 * a + b) / (2 * b));
 
-// Casilla de asistencia de un estudiante; null si aún no tiene registros
-const valorAsistencia = ({ presentes = 0, justificados = 0, total = 0 }) => (
-  total > 0 ? dividirRedondeando(MAX_CASILLA.SER * (presentes + justificados), total) : null
+// Casilla de asistencia de un estudiante; null si aún no tiene registros.
+// Registro oficial: (P + L + A × 2/3) × 10 / días. Se multiplica todo por 3
+// para calcular solo con enteros: 10 × (3·(P + L) + 2·A) / (3 × días).
+const valorAsistencia = ({ presentes = 0, justificados = 0, atrasos = 0, total = 0 }) => (
+  total > 0
+    ? dividirRedondeando(MAX_CASILLA.SER * (3 * (presentes + justificados) + 2 * atrasos), 3 * total)
+    : null
 );
 
 // Puntaje de una dimensión: promedio redondeado de las casillas que cuentan
@@ -54,7 +59,7 @@ const notaAnual = (totales) => {
  * Calcula la nota trimestral de UN estudiante (función pura, sin base de datos).
  * @param casillas            [{ id, dimension, esAsistencia }]
  * @param valoresEstudiante   Map casillaId → valor (0 a MAX_CASILLA de su dimensión)
- * @param asistencia          { presentes, justificados, total } de este estudiante
+ * @param asistencia          { presentes, justificados, atrasos, total } de este estudiante
  * @param autoevaluacion      entero 0–5 o null
  * @param umbral              nota mínima de aprobación
  */
@@ -113,7 +118,9 @@ function calcularNotaEstudiante({
 
 // ── Acceso a datos ───────────────────────────────────────────────────
 
-const ESTADOS_ASISTIDOS = new Set(['PRESENTE', 'JUSTIFICADO']);
+// Estados que cuentan como "asistió" en el % de asistencia (IA, reportes).
+// En la casilla de SER el ATRASO vale 2/3 (ver valorAsistencia).
+const ESTADOS_ASISTIDOS = new Set(['PRESENTE', 'JUSTIFICADO', 'ATRASO']);
 
 /**
  * Carga todo lo necesario para calcular la planilla de una materia y trimestre.
@@ -156,10 +163,11 @@ async function cargarContexto(materiaProgramadaId, trimestre, cliente = prisma, 
 
   const asistenciaPorEstudiante = new Map();
   for (const a of asistencias) {
-    const r = asistenciaPorEstudiante.get(a.estudianteId) || { presentes: 0, justificados: 0, ausentes: 0, total: 0 };
+    const r = asistenciaPorEstudiante.get(a.estudianteId) || { presentes: 0, justificados: 0, atrasos: 0, ausentes: 0, total: 0 };
     r.total += 1;
     if (a.estado === 'PRESENTE') r.presentes += 1;
     else if (a.estado === 'JUSTIFICADO') r.justificados += 1;
+    else if (a.estado === 'ATRASO') r.atrasos += 1;
     else r.ausentes += 1;
     asistenciaPorEstudiante.set(a.estudianteId, r);
   }

@@ -5,7 +5,7 @@ import { getEstudiantesConAsistencia, registrarAsistenciaQR } from '../../servic
 
 // Escáner de QR para registrar ASISTENCIA (PRESENTE) de hoy.
 // - El código lo valida el SERVIDOR; aquí solo se lee la cámara.
-// - Nunca marca AUSENTE: los pendientes se completan en el registro manual.
+// - Nunca marca FALTA (AUSENTE) ni ATRASO: los pendientes se completan en el registro manual.
 
 const INTERVALO_LECTURA_MS = 200;     // frecuencia de análisis de la cámara
 const PAUSA_TRAS_RESULTADO_MS = 1500; // evita lecturas repetidas seguidas
@@ -73,7 +73,7 @@ export default function EscanerQR({ materias, materiaId, onCambiarMateria, onVol
         setResultado({ tipo: 'exito', titulo: r.estudiante.nombre, texto: 'Asistencia registrada' });
         setEscaneos((lista) => [{ id: r.estudiante.id, nombre: r.estudiante.nombre, hora: new Date() }, ...lista].slice(0, 8));
       } else {
-        const estados = { PRESENTE: 'presente', AUSENTE: 'ausente', JUSTIFICADO: 'justificado' };
+        const estados = { PRESENTE: 'presente', AUSENTE: 'falta', ATRASO: 'atraso', JUSTIFICADO: 'licencia' };
         setResultado({
           tipo: 'aviso',
           titulo: r.estudiante.nombre,
