@@ -28,9 +28,9 @@ const iconosPorRuta = {
 
 const iconoDe = (item) => {
   if (item.icon) return item.icon;
-  if (item.exact) return LayoutDashboard;
-  const ultimo = item.path.split('/').filter(Boolean).pop();
-  return iconosPorRuta[ultimo] || Circle;
+  const partes = item.path.split('/').filter(Boolean);
+  if (partes.length <= 1) return LayoutDashboard; // inicio del rol (/director, /profesor…)
+  return iconosPorRuta[partes[partes.length - 1]] || Circle;
 };
 
 const SidebarLayout = ({

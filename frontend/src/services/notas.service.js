@@ -31,3 +31,48 @@ export const guardarCalificaciones = async (datos) => {
   const response = await api.put('/api/notas/calificaciones', datos);
   return response.data;
 };
+
+// Registro oficial de la materia (los 3 trimestres) en .xlsm, con el formato del
+// registro pedagógico de la institución. Devuelve el archivo como Blob.
+export const descargarRegistroExcel = async (materiaProgramadaId) => {
+  try {
+    const response = await api.get('/api/notas/registro-excel', {
+      params: { materiaProgramadaId },
+      responseType: 'blob',
+    });
+    return response.data;
+  } catch (err) {
+    // Con responseType 'blob' el mensaje de error del servidor también llega como Blob
+    const datos = err.response?.data;
+    if (datos instanceof Blob) {
+      try {
+        const { error } = JSON.parse(await datos.text());
+        if (error) err.response.data = { error };
+      } catch { /* respuesta sin JSON: se deja el error original */ }
+    }
+    throw err;
+  }
+};
+
+// ── Importación del registro oficial llenado en Excel ──────────────────
+// El archivo viaja tal cual (application/octet-stream); el servidor lo lee sin
+// ejecutar macros. La vista previa NO guarda nada.
+const enviarArchivo = (ruta, archivo, params) => api.post(ruta, archivo, {
+  params,
+  headers: { 'Content-Type': 'application/octet-stream' },
+  timeout: 60000,
+});
+
+// Devuelve { hoja, trimestre, caratula, casillas, filas, resumen, errores, avisos, huella }
+export const vistaPreviaImportacion = async (materiaProgramadaId, archivo) => {
+  const response = await enviarArchivo('/api/notas/importar-excel/vista-previa', archivo, { materiaProgramadaId });
+  return response.data;
+};
+
+// Guarda lo revisado en la vista previa. Devuelve { guardadas, planilla }
+export const confirmarImportacion = async (materiaProgramadaId, archivo, { huella, importarAutoevaluacion }) => {
+  const response = await enviarArchivo('/api/notas/importar-excel/confirmar', archivo, {
+    materiaProgramadaId, huella, importarAutoevaluacion: importarAutoevaluacion ? 'true' : 'false',
+  });
+  return response.data;
+};

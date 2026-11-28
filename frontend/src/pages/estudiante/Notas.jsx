@@ -1,18 +1,34 @@
 import { Fragment, useEffect, useState } from 'react';
-import { Download, AlertTriangle, CheckCircle, Info, ChevronDown, ChevronRight } from 'lucide-react';
+import {
+  Download, AlertTriangle, CheckCircle, Info, ChevronDown, ChevronRight, Loader2, BookOpen, TrendingUp, GraduationCap, Clock3,
+} from 'lucide-react';
 import estudianteService from '../../services/estudiante.service';
 import PrediccionNoDisponible from '../../components/PrediccionNoDisponible';
 import { prediccionNoDisponible } from '../../constants/ia';
+import EscalaNotas from '../../components/notas/EscalaNotas';
+import { COLOR_DIMENSION } from '../../constants/coloresNotas';
 
 // Mis notas: SER 10 · SABER 45 · HACER 40 · AUTOEVALUACIÓN 5 = 100 (aprueba con 51).
 // Muestra el detalle de mis casillas, los totales de cada trimestre y la nota anual.
 
 const ETIQUETA_TRIMESTRE = { 1: '1.er', 2: '2.º', 3: '3.er' };
 const DIMENSIONES = [
-  { clave: 'SER', puntos: 10, color: 'var(--ios-blue)' },
-  { clave: 'SABER', puntos: 45, color: 'var(--ios-orange)' },
-  { clave: 'HACER', puntos: 40, color: 'var(--ios-green)' },
+  { clave: 'SER', puntos: 10, color: COLOR_DIMENSION.SER },
+  { clave: 'SABER', puntos: 45, color: COLOR_DIMENSION.SABER },
+  { clave: 'HACER', puntos: 40, color: COLOR_DIMENSION.HACER },
 ];
+
+const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+
+// Nota final como «pastilla» verde (aprobado) o roja (reprobado)
+const PastillaNota = ({ valor, aprobado }) => (
+  <span
+    className="inline-block min-w-[40px] px-2 py-1 rounded-lg text-[14px] font-extrabold tabular-nums"
+    style={{ color: aprobado ? 'var(--ios-green)' : 'var(--ios-red)', backgroundColor: tinte(aprobado ? 'var(--ios-green)' : 'var(--ios-red)', 14) }}
+  >
+    {valor}
+  </span>
+);
 
 const estado = (aprobado) => (aprobado
   ? { label: 'Aprobado', cls: 'ios-badge ios-badge-success' }
@@ -21,32 +37,45 @@ const estado = (aprobado) => (aprobado
 function DetalleCasillas({ materia }) {
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3">
-      {DIMENSIONES.map(({ clave, puntos, color }) => (
-        <div key={clave}>
-          <div className="text-[11px] font-bold uppercase tracking-wider mb-1.5" style={{ color }}>
-            {clave} ({puntos}) — {!materia.nota ? 'sin notas' : materia.nota[clave.toLowerCase()] === null ? 'pendiente' : `${materia.nota[clave.toLowerCase()]} pts`}
-          </div>
-          {materia.detalle[clave].length === 0 ? (
-            <div className="text-[12px]" style={{ color: 'var(--ios-tertiary)' }}>El profesor aún no creó casillas.</div>
-          ) : (
-            <ul className="space-y-1">
-              {materia.detalle[clave].map((c, i) => (
-                <li key={`${clave}-${i}`} className="flex justify-between gap-2 text-[12px]" style={{ color: c.cuenta ? 'var(--ios-label)' : 'var(--ios-tertiary)' }}>
-                  <span>
-                    {c.esAsistencia ? 'Asistencia' : (c.nombre || `Casilla ${i + (clave === 'SER' ? 0 : 1)}`)}
-                    {c.esAsistencia && c.asistencia?.total > 0 && (
-                      <span style={{ color: 'var(--ios-tertiary)' }}> ({c.asistencia.presentes + c.asistencia.justificados} de {c.asistencia.total}{c.asistencia.atrasos > 0 ? ` · ${c.asistencia.atrasos} atraso${c.asistencia.atrasos > 1 ? 's' : ''}` : ''})</span>
+      {DIMENSIONES.map(({ clave, puntos, color }) => {
+        const resultado = !materia.nota ? null : materia.nota[clave.toLowerCase()];
+        return (
+          <div key={clave} className="rounded-2xl p-3" style={{ backgroundColor: 'var(--ios-surface)', borderTop: `3px solid ${color}` }}>
+            <div className="flex items-baseline justify-between gap-2 mb-2">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider" style={{ color }}>{clave} · {puntos}</span>
+              <span className="text-[12px] font-bold" style={{ color: resultado === null || resultado === undefined ? 'var(--ios-tertiary)' : 'var(--ios-label)' }}>
+                {!materia.nota ? 'sin notas' : resultado === null ? 'pendiente' : `${resultado} pts`}
+              </span>
+            </div>
+            {materia.detalle[clave].length === 0 ? (
+              <div className="text-[12px]" style={{ color: 'var(--ios-tertiary)' }}>El profesor aún no creó casillas.</div>
+            ) : (
+              <ul className="space-y-2">
+                {materia.detalle[clave].map((c, i) => (
+                  <li key={`${clave}-${i}`} className="text-[12px]" style={{ color: c.cuenta ? 'var(--ios-label)' : 'var(--ios-tertiary)' }}>
+                    <div className="flex justify-between gap-2">
+                      <span className="min-w-0">
+                        {c.esAsistencia ? 'Asistencia' : (c.nombre || `Casilla ${i + (clave === 'SER' ? 0 : 1)}`)}
+                        {c.esAsistencia && c.asistencia?.total > 0 && (
+                          <span style={{ color: 'var(--ios-tertiary)' }}> ({c.asistencia.presentes + c.asistencia.justificados} de {c.asistencia.total}{c.asistencia.atrasos > 0 ? ` · ${c.asistencia.atrasos} atraso${c.asistencia.atrasos > 1 ? 's' : ''}` : ''})</span>
+                        )}
+                      </span>
+                      <span className="font-semibold flex-shrink-0" style={!c.cuenta && !c.esAsistencia ? { color: 'var(--ios-orange)' } : undefined}>
+                        {c.cuenta ? `${c.valor}/${puntos}` : (c.esAsistencia ? 'sin listas aún' : 'pendiente')}
+                      </span>
+                    </div>
+                    {c.cuenta && (
+                      <div className="w-full h-1 rounded-full overflow-hidden mt-1" style={{ backgroundColor: 'var(--ios-separator-2)' }}>
+                        <div className="h-full rounded-full" style={{ width: `${Math.min(100, (c.valor / puntos) * 100)}%`, backgroundColor: color }} />
+                      </div>
                     )}
-                  </span>
-                  <span className="font-semibold" style={!c.cuenta && !c.esAsistencia ? { color: 'var(--ios-orange)' } : undefined}>
-                    {c.cuenta ? `${c.valor}/${puntos}` : (c.esAsistencia ? 'sin listas aún' : 'pendiente')}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      ))}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -77,43 +106,87 @@ const Notas = () => {
   const cargando = !datos || (trimestre !== null && datos.trimestre !== trimestre);
 
   if (error) {
-    return <div className="ios-card p-5 text-[13px]" style={{ color: 'var(--ios-red)' }}>{error}</div>;
+    return (
+      <div className="ios-card p-5 text-[13px] font-semibold" style={{ backgroundColor: 'var(--ios-red-light)', color: 'var(--ios-red)' }}>{error}</div>
+    );
   }
   if (cargando) {
     return (
-      <div className="flex items-center justify-center h-48">
-        <div className="text-[14px]" style={{ color: 'var(--ios-secondary)' }}>Cargando información académica...</div>
+      <div className="flex flex-col items-center justify-center h-64 gap-3">
+        <Loader2 size={30} className="animate-spin" style={{ color: 'var(--ios-blue)' }} />
+        <p className="text-[13px] font-medium" style={{ color: 'var(--ios-secondary)' }}>Cargando tus notas...</p>
       </div>
     );
   }
 
   const { materias } = datos;
 
+  // Resumen del trimestre (solo notas completas; las pendientes no se promedian)
+  const completas = materias.filter((m) => m.nota && !m.nota.pendiente);
+  const aprobadas = completas.filter((m) => m.nota.aprobado).length;
+  const pendientesTrim = materias.filter((m) => m.nota?.pendiente).length;
+  const promedioTrim = completas.length
+    ? Math.floor((2 * completas.reduce((acc, m) => acc + m.nota.total, 0) + completas.length) / (2 * completas.length))
+    : null;
+  const resumenTrim = [
+    { icon: TrendingUp, etiqueta: 'Promedio del trimestre', valor: promedioTrim ?? '—', color: 'var(--ios-blue)' },
+    { icon: GraduationCap, etiqueta: 'Materias aprobadas', valor: completas.length ? `${aprobadas} / ${completas.length}` : '—', color: 'var(--ios-green)' },
+    { icon: Clock3, etiqueta: 'Calificaciones pendientes', valor: pendientesTrim, color: 'var(--ios-secondary)' },
+  ];
+
   return (
     <div className="space-y-5 print:space-y-3">
       {/* Encabezado */}
-      <div className="flex flex-wrap justify-between items-center gap-3 print:hidden">
-        <div>
-          <h2 className="text-[20px] font-bold" style={{ color: 'var(--ios-label)' }}>Mis notas</h2>
-          <p className="text-[13px] mt-0.5" style={{ color: 'var(--ios-secondary)' }}>
-            Gestión {datos.gestion} · SER 10 · SABER 45 · HACER 40 · AUTOEVALUACIÓN 5 · apruebas con {datos.umbralAprobacion}
-          </p>
+      <div className="ios-card overflow-hidden print:hidden">
+        <div className="p-5 flex flex-wrap justify-between items-start gap-4">
+          <div className="flex items-start gap-3">
+            <span className="w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0"
+              style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-blue)' }}>
+              <BookOpen size={20} />
+            </span>
+            <div>
+              <h2 className="text-[18px] font-extrabold leading-tight" style={{ color: 'var(--ios-label)' }}>Mis notas</h2>
+              <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--ios-secondary)' }}>
+                Gestión {datos.gestion} · {ETIQUETA_TRIMESTRE[datos.trimestre]} trimestre
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <select
+              value={datos.trimestre}
+              onChange={(e) => { setTrimestre(Number(e.target.value)); setAbierta(null); }}
+              className="ios-input text-[13px]"
+              aria-label="Trimestre"
+            >
+              {[1, 2, 3].map((t) => (
+                <option key={t} value={t}>{ETIQUETA_TRIMESTRE[t]} trimestre{datos.trimestreActivo === t ? ' (actual)' : ''}</option>
+              ))}
+            </select>
+            <button onClick={() => window.print()} className="ios-btn-ghost text-[13px] flex items-center gap-1.5">
+              <Download size={14} /> Exportar PDF
+            </button>
+          </div>
         </div>
-        <div className="flex gap-3">
-          <select
-            value={datos.trimestre}
-            onChange={(e) => { setTrimestre(Number(e.target.value)); setAbierta(null); }}
-            className="ios-input text-[13px]"
-          >
-            {[1, 2, 3].map((t) => (
-              <option key={t} value={t}>{ETIQUETA_TRIMESTRE[t]} trimestre{datos.trimestreActivo === t ? ' (actual)' : ''}</option>
-            ))}
-          </select>
-          <button onClick={() => window.print()} className="ios-btn-ghost text-[13px]">
-            <Download size={14} /> Exportar PDF
-          </button>
+        <div className="px-5 pb-4">
+          <EscalaNotas umbral={datos.umbralAprobacion} />
         </div>
       </div>
+
+      {materias.length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 print:hidden">
+          {resumenTrim.map(({ icon: Icono, etiqueta, valor, color }) => (
+            <div key={etiqueta} className="ios-card px-4 py-3 flex items-center gap-3">
+              <span className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ color, backgroundColor: tinte(color) }}>
+                <Icono size={17} />
+              </span>
+              <div>
+                <div className="text-[20px] font-extrabold leading-none" style={{ color: 'var(--ios-label)' }}>{valor}</div>
+                <div className="text-[10px] font-semibold uppercase tracking-wide mt-1" style={{ color: 'var(--ios-tertiary)' }}>{etiqueta}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Encabezado de impresión */}
       <div className="hidden print:block text-center mb-6">
@@ -127,8 +200,10 @@ const Notas = () => {
           <thead>
             <tr>
               <th>Materia</th>
-              {DIMENSIONES.map((d) => <th key={d.clave} className="text-center">{d.clave} ({d.puntos})</th>)}
-              <th className="text-center">Autoev. (5)</th>
+              {DIMENSIONES.map((d) => (
+                <th key={d.clave} className="text-center" style={{ color: d.color }}>{d.clave} ({d.puntos})</th>
+              ))}
+              <th className="text-center" style={{ color: COLOR_DIMENSION.AUTOEVALUACION }}>Autoev. (5)</th>
               <th className="text-center font-bold">Total (100)</th>
               <th className="text-center">Estado</th>
             </tr>
@@ -146,10 +221,14 @@ const Notas = () => {
               const abiertaAqui = abierta === m.materiaProgramadaId;
               return (
                 <Fragment key={m.materiaProgramadaId}>
-                  <tr className="cursor-pointer print:cursor-auto" onClick={() => setAbierta(abiertaAqui ? null : m.materiaProgramadaId)}>
+                  <tr
+                    className="cursor-pointer print:cursor-auto"
+                    onClick={() => setAbierta(abiertaAqui ? null : m.materiaProgramadaId)}
+                    style={abiertaAqui ? { backgroundColor: 'var(--ios-blue-light)' } : undefined}
+                  >
                     <td className="font-semibold">
                       <span className="inline-flex items-center gap-1">
-                        <span className="print:hidden">{abiertaAqui ? <ChevronDown size={14} /> : <ChevronRight size={14} />}</span>
+                        <span className="print:hidden" style={{ color: 'var(--ios-blue)' }}>{abiertaAqui ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</span>
                         {m.materia}
                       </span>
                       {m.docente && <div className="text-[11px] font-normal" style={{ color: 'var(--ios-tertiary)' }}>{m.docente}</div>}
@@ -166,7 +245,7 @@ const Notas = () => {
                           </td>
                         ) : (
                           <>
-                            <td className="text-center font-bold text-[15px]" style={{ color: m.nota.aprobado ? 'var(--ios-green)' : 'var(--ios-red)' }}>{m.nota.total}</td>
+                            <td className="text-center"><PastillaNota valor={m.nota.total} aprobado={m.nota.aprobado} /></td>
                             <td className="text-center"><span className={est.cls}>{est.label}</span></td>
                           </>
                         )}
@@ -190,16 +269,23 @@ const Notas = () => {
           </tbody>
         </table>
       </div>
-      <p className="text-[11px] print:hidden" style={{ color: 'var(--ios-tertiary)' }}>
-        Toca una materia para ver el detalle de tus casillas. Cada dimensión es el promedio de sus casillas, redondeado.
-        Mientras falte calificar alguna casilla o la autoevaluación, verás «Calificación pendiente».
-      </p>
+      <div className="flex gap-2.5 p-3.5 rounded-2xl text-[11.5px] leading-relaxed print:hidden" style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-label)' }}>
+        <Info size={15} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--ios-blue)' }} />
+        <p>
+          <strong>Toca una materia</strong> para ver el detalle de tus casillas. Cada dimensión es el promedio de sus casillas, redondeado.
+          Mientras falte calificar alguna casilla o la autoevaluación, verás «Calificación pendiente».
+        </p>
+      </div>
 
       {/* Resumen anual */}
       {materias.length > 0 && (
         <div className="ios-card overflow-x-auto print:shadow-none print:border print:border-gray-300">
-          <div className="px-4 pt-4 text-[14px] font-semibold" style={{ color: 'var(--ios-label)' }}>
-            Resumen de la gestión {datos.gestion}
+          <div className="px-5 pt-5 pb-1 flex items-center gap-2">
+            <span className="w-7 h-7 rounded-lg flex items-center justify-center print:hidden"
+              style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-blue)' }}>
+              <GraduationCap size={15} />
+            </span>
+            <span className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>Resumen de la gestión {datos.gestion}</span>
           </div>
           <table className="ios-table">
             <thead>
@@ -220,8 +306,12 @@ const Notas = () => {
                       {m.trimestresPendientes?.includes(t) ? <span style={{ color: 'var(--ios-tertiary)' }}>Pend.</span> : (m.trimestres[t] ?? '—')}
                     </td>
                   ))}
-                  <td className="text-center font-bold" style={{ color: m.anual.nota === null ? 'var(--ios-tertiary)' : m.anual.nota >= datos.umbralAprobacion ? 'var(--ios-green)' : 'var(--ios-red)' }}>
-                    {m.anual.pendiente ? <span className="text-[11px] font-normal">Pendiente</span> : (m.anual.nota ?? '—')}
+                  <td className="text-center font-bold" style={{ color: m.anual.nota === null ? 'var(--ios-tertiary)' : undefined }}>
+                    {m.anual.pendiente
+                      ? <span className="text-[11px] font-normal">Pendiente</span>
+                      : m.anual.nota === null || m.anual.nota === undefined
+                        ? '—'
+                        : <PastillaNota valor={m.anual.nota} aprobado={m.anual.nota >= datos.umbralAprobacion} />}
                     {m.anual.nota !== null && m.anual.parcial && (
                       <span className="block text-[10px] font-normal" style={{ color: 'var(--ios-tertiary)' }}>
                         parcial ({m.anual.trimestresConNota} de 3)
@@ -276,7 +366,7 @@ const Notas = () => {
               </strong>.
             </p>
             <div className="mt-1.5 text-[11px]" style={{ color: 'var(--ios-tertiary)' }}>
-              Probabilidad estimada de dificultades: {(prediccion.probabilidad * 100).toFixed(1)}%
+              Probabilidad estimada de dificultades: {(prediccion.probabilidad * 100).toFixed(1)}% · resultado orientativo: tus profesores y el director toman la decisión final.
             </div>
           </div>
         </div>

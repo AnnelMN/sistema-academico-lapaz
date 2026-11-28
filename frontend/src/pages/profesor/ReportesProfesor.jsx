@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FileText, Printer } from 'lucide-react';
 import SidebarLayout from '../../components/layout/SidebarLayout';
+import BotonRegistroExcel from '../../components/notas/BotonRegistroExcel';
 import { MENU_PROFESOR } from '../../constants/menuProfesor';
 import { getMisMaterias, getPeriodoActual, getPlanilla } from '../../services/notas.service';
 
@@ -162,7 +163,8 @@ export default function ReportesProfesor() {
           <>
             <div className="flex flex-wrap justify-between items-center gap-3">
               {controles}
-              <div className="flex gap-2 print:hidden">
+              <div className="flex flex-wrap items-start gap-2 print:hidden">
+                <BotonRegistroExcel materia={materia} />
                 <button type="button" onClick={exportarCSV} disabled={!filas.length} className="ios-btn-ghost text-[13px]">
                   <FileText size={14} /> Exportar CSV
                 </button>

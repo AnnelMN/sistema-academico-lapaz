@@ -2,17 +2,17 @@ import { useMemo } from 'react';
 import {
   DIMENSIONES, PESOS, MAX_CASILLA, MAX_AUTOEVALUACION, calcularFila, leerEntero, claveCelda, claveAuto, textoPendientes,
 } from '../../utils/calculoNotas';
+import { COLOR_DIMENSION } from '../../constants/coloresNotas';
 
 // Planilla de notas por casillas, compartida por el profesor (editable) y el
 // Director (solo lectura).
 // cambios: { 'estudianteId|casillaId': texto, 'auto|estudianteId': texto } — lo que el
 // docente escribió y aún no guardó. onCambio(clave, texto) actualiza ese borrador.
 
-const COLOR_DIMENSION = {
-  SER: 'var(--ios-blue)',
-  SABER: 'var(--ios-orange)',
-  HACER: 'var(--ios-green)',
-};
+// Fondo suave del color de una dimensión
+const tinte = (color, pct = 10) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+// Fondo de fila alternado (sólido, para que la columna fija del nombre no se transparente)
+const fondoFila = (i) => (i % 2 === 0 ? 'var(--ios-surface)' : 'color-mix(in srgb, var(--ios-bg) 70%, var(--ios-surface))');
 
 const celdaBase = 'px-1.5 py-2 text-center text-[12px] whitespace-nowrap';
 
@@ -25,10 +25,10 @@ function Entrada({ valor, max, onChange, invalido, pendiente, etiqueta }) {
       title={pendiente && !invalido ? `${etiqueta} — sin guardar` : etiqueta}
       value={valor}
       onChange={(e) => onChange(e.target.value.replace(/[^\d]/g, '').slice(0, 3))}
-      className="w-11 rounded-md px-1 py-1 text-center text-[12px] outline-none"
+      className="w-12 rounded-lg px-1 py-1.5 text-center text-[12.5px] font-semibold outline-none transition-shadow focus:ring-2 focus:ring-blue-400/40"
       style={{
         border: `1px solid ${invalido ? 'var(--ios-red)' : pendiente ? 'var(--ios-orange)' : 'var(--ios-separator)'}`,
-        backgroundColor: invalido ? 'var(--ios-red-light)' : pendiente ? 'var(--ios-orange-light)' : 'transparent',
+        backgroundColor: invalido ? 'var(--ios-red-light)' : pendiente ? 'var(--ios-orange-light)' : 'var(--ios-surface)',
         color: 'var(--ios-label)',
       }}
       placeholder="—"
@@ -112,10 +112,15 @@ export default function PlanillaNotas({ planilla, editable, cambios = {}, onCamb
       <th
         key={dimension}
         colSpan={n + 1}
-        className="px-2 py-2 text-center text-[11px] font-bold uppercase tracking-wider"
-        style={{ color: COLOR_DIMENSION[dimension], borderLeft: '2px solid var(--ios-separator)' }}
+        className="px-2 py-2.5 text-center text-[11px] font-extrabold uppercase tracking-wider"
+        style={{
+          color: COLOR_DIMENSION[dimension],
+          backgroundColor: tinte(COLOR_DIMENSION[dimension]),
+          borderTop: `3px solid ${COLOR_DIMENSION[dimension]}`,
+          borderLeft: '2px solid var(--ios-separator)',
+        }}
       >
-        {dimension} ({PESOS[dimension]})
+        {dimension} · {PESOS[dimension]}
       </th>
     );
   };
@@ -128,15 +133,15 @@ export default function PlanillaNotas({ planilla, editable, cambios = {}, onCamb
             <th
               rowSpan={2}
               className="sticky left-0 z-10 px-4 py-2 text-[11px] font-bold uppercase tracking-wider"
-              style={{ backgroundColor: 'var(--ios-bg)', color: 'var(--ios-secondary)', minWidth: 180 }}
+              style={{ backgroundColor: 'var(--ios-bg)', color: 'var(--ios-secondary)', minWidth: 200 }}
             >
-              Estudiante
+              N° · Estudiante
             </th>
             {DIMENSIONES.map(encabezadoGrupo)}
-            <th rowSpan={2} className="px-2 py-2 text-center text-[11px] font-bold uppercase tracking-wider" style={{ color: '#8e44ad', borderLeft: '2px solid var(--ios-separator)' }}>
+            <th rowSpan={2} className="px-2 py-2 text-center text-[11px] font-extrabold uppercase tracking-wider" style={{ color: COLOR_DIMENSION.AUTOEVALUACION, backgroundColor: tinte(COLOR_DIMENSION.AUTOEVALUACION), borderTop: `3px solid ${COLOR_DIMENSION.AUTOEVALUACION}`, borderLeft: '2px solid var(--ios-separator)' }}>
               Autoev.<br />(5)
             </th>
-            <th rowSpan={2} className="px-3 py-2 text-center text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--ios-label)', borderLeft: '2px solid var(--ios-separator)' }}>
+            <th rowSpan={2} className="px-3 py-2 text-center text-[11px] font-extrabold uppercase tracking-wider" style={{ color: 'var(--ios-label)', borderTop: '3px solid var(--ios-label)', borderLeft: '2px solid var(--ios-separator)' }}>
               Total<br />(100)
             </th>
             <th rowSpan={2} className="px-3 py-2 text-center text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--ios-secondary)' }}>
@@ -165,7 +170,7 @@ export default function PlanillaNotas({ planilla, editable, cambios = {}, onCamb
                     sin casillas
                   </th>,
                 ]),
-                <th key={`${dimension}-sub`} className="px-2 py-1.5 text-center text-[10px] font-bold" style={{ color: COLOR_DIMENSION[dimension] }}>
+                <th key={`${dimension}-sub`} className="px-2 py-1.5 text-center text-[10px] font-extrabold" style={{ color: COLOR_DIMENSION[dimension], backgroundColor: tinte(COLOR_DIMENSION[dimension], 16) }}>
                   /{PESOS[dimension]}
                 </th>,
               ];
@@ -173,7 +178,7 @@ export default function PlanillaNotas({ planilla, editable, cambios = {}, onCamb
           </tr>
         </thead>
         <tbody>
-          {planilla.estudiantes.map((est) => {
+          {planilla.estudiantes.map((est, indice) => {
             // Estudiante desactivado (solo lo ve el Director): su nota guardada, sin recalcular
             const inactivo = est.activo === false;
             const fila = inactivo ? {
@@ -187,11 +192,12 @@ export default function PlanillaNotas({ planilla, editable, cambios = {}, onCamb
               umbral: planilla.umbralAprobacion,
             });
             return (
-              <tr key={est.id} style={{ borderTop: '1px solid var(--ios-separator)' }}>
+              <tr key={est.id} style={{ borderTop: '1px solid var(--ios-separator)', backgroundColor: fondoFila(indice), opacity: inactivo ? 0.75 : 1 }}>
                 <td
-                  className="sticky left-0 z-10 px-4 py-2 text-[12px] font-medium"
-                  style={{ backgroundColor: 'var(--ios-surface)', color: 'var(--ios-label)', borderTop: '1px solid var(--ios-separator)' }}
+                  className="sticky left-0 z-10 px-4 py-2 text-[12.5px] font-semibold"
+                  style={{ backgroundColor: fondoFila(indice), color: 'var(--ios-label)', borderTop: '1px solid var(--ios-separator)' }}
                 >
+                  <span className="inline-block w-6 text-[11px] font-bold tabular-nums" style={{ color: 'var(--ios-tertiary)' }}>{indice + 1}</span>
                   {est.nombre}
                   {inactivo && (
                     <span className="ios-badge ios-badge-neutral ml-2" title="Estudiante desactivado: se muestra su historial, sin cambios">
@@ -260,11 +266,23 @@ export default function PlanillaNotas({ planilla, editable, cambios = {}, onCamb
                   )}
                 </td>
                 <td
-                  className={`${celdaBase} text-[14px] font-extrabold`}
-                  style={{ borderTop: '1px solid var(--ios-separator)', borderLeft: '2px solid var(--ios-separator)', color: fila.total === null ? 'var(--ios-tertiary)' : fila.aprobado ? 'var(--ios-green)' : 'var(--ios-red)' }}
+                  className={celdaBase}
+                  style={{ borderTop: '1px solid var(--ios-separator)', borderLeft: '2px solid var(--ios-separator)' }}
                   title={fila.total === null ? textoPendientes(fila.pendientes) : undefined}
                 >
-                  {fila.total === null ? '—' : fila.total}
+                  {fila.total === null ? (
+                    <span style={{ color: 'var(--ios-tertiary)' }}>—</span>
+                  ) : (
+                    <span
+                      className="inline-block min-w-[40px] px-2 py-1 rounded-lg text-[14px] font-extrabold tabular-nums"
+                      style={{
+                        color: fila.aprobado ? 'var(--ios-green)' : 'var(--ios-red)',
+                        backgroundColor: tinte(fila.aprobado ? 'var(--ios-green)' : 'var(--ios-red)', 14),
+                      }}
+                    >
+                      {fila.total}
+                    </span>
+                  )}
                 </td>
                 <td className={celdaBase} style={{ borderTop: '1px solid var(--ios-separator)' }}>
                   {fila.total === null ? (
