@@ -1,181 +1,233 @@
-import React, { useEffect, useState } from 'react';
-import { UserPlus, Download, Bell, Key, Calendar, RefreshCw, CheckCircle, AlertCircle } from 'lucide-react';
-import { getCursos, getMaterias, getDocentes } from '../../services/academico.service';
-import { getUsuarios } from '../../services/usuarios.service';
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  Loader2, School, Library, Users, CalendarDays, AlertCircle, CheckCircle2, ArrowRight, Clock,
+} from 'lucide-react';
+import { getCursos, getMaterias, getDocentes, getProgramaciones } from '../../services/academico.service';
+import { useAuth } from '../../context/AuthContext';
+import BienvenidaPanel from '../../components/panel/BienvenidaPanel';
+
+// Solo usa datos que el rol ADMINISTRATIVO puede consultar (/api/academico):
+// cursos, materias, docentes y programaciones (horarios).
+
+const NIVELES = [1, 2, 3, 4, 5, 6];
+
+const Kpi = ({ icon: Icono, etiqueta, valor, detalle, color, fondo }) => (
+  <div className="ios-card p-5">
+    <div className="flex items-center gap-2 mb-3">
+      <span className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: fondo, color }}>
+        <Icono size={17} />
+      </span>
+      <span className="text-[11px] font-semibold uppercase tracking-wider truncate" style={{ color: 'var(--ios-secondary)' }}>
+        {etiqueta}
+      </span>
+    </div>
+    <div className="text-[30px] font-extrabold leading-none" style={{ color: 'var(--ios-label)' }}>{valor}</div>
+    {detalle && <div className="text-[11px] font-medium mt-2" style={{ color: 'var(--ios-tertiary)' }}>{detalle}</div>}
+  </div>
+);
+
+const accesos = [
+  { to: '/administrativo/cursos', icon: School, titulo: 'Cursos', texto: 'Registrar nivel y paralelo' },
+  { to: '/administrativo/materias', icon: Library, titulo: 'Materias', texto: 'Nombre, carga horaria y nivel' },
+  { to: '/administrativo/horarios', icon: Clock, titulo: 'Horarios', texto: 'Asignar docentes sin conflictos' },
+];
 
 const AdminDashboard = () => {
-  const [cursos, setCursos] = useState([]);
-  const [materias, setMaterias] = useState([]);
-  const [docentes, setDocentes] = useState([]);
-  const [usuarios, setUsuarios] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { user } = useAuth();
+  const [datos, setDatos] = useState(null);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    const load = async () => {
-      try {
-        setLoading(true);
-        const [cData, mData, dData, uData] = await Promise.all([
-          getCursos(),
-          getMaterias(),
-          getDocentes(),
-          getUsuarios()
-        ]);
-        setCursos(cData || []);
-        setMaterias(mData || []);
-        setDocentes(dData || []);
-        setUsuarios(uData || []);
-      } catch (err) {
+    let vigente = true;
+    Promise.all([getCursos(), getMaterias(), getDocentes(), getProgramaciones()])
+      .then(([cursos, materias, docentes, programaciones]) => {
+        if (!vigente) return;
+        setDatos({
+          cursos: cursos || [],
+          materias: materias || [],
+          docentes: docentes || [],
+          programaciones: programaciones || [],
+        });
+      })
+      .catch((err) => {
         console.error('Error cargando dashboard administrativo:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    load();
+        if (vigente) setError(err.response?.data?.error || 'No se pudo cargar el panel administrativo');
+      });
+    return () => { vigente = false; };
   }, []);
 
-  const totalEstudiantes = usuarios.filter(u => u.rol === 'ESTUDIANTE').length;
-  const totalDocentes = usuarios.filter(u => u.rol === 'PROFESOR').length;
-  const totalAdmin = usuarios.filter(u => u.rol === 'ADMINISTRATIVO').length;
-  const totalDirectores = usuarios.filter(u => u.rol === 'DIRECTOR').length;
+  const resumen = useMemo(() => {
+    if (!datos) return null;
+    const { cursos, materias, programaciones } = datos;
+    // Gestión más reciente con horarios registrados
+    const gestion = programaciones.reduce((max, p) => Math.max(max, Number(p.gestion) || 0), 0) || null;
+    const delaGestion = gestion ? programaciones.filter((p) => Number(p.gestion) === gestion) : [];
 
-  if (loading) {
+    const asignacionesPorCurso = new Map();
+    delaGestion.forEach((p) => asignacionesPorCurso.set(p.cursoId, (asignacionesPorCurso.get(p.cursoId) || 0) + 1));
+
+    const porNivel = NIVELES.map((nivel) => ({
+      nivel,
+      cursos: cursos
+        .filter((c) => Number(c.nivel) === nivel)
+        .sort((a, b) => String(a.paralelo).localeCompare(String(b.paralelo)))
+        .map((c) => ({ ...c, asignaciones: asignacionesPorCurso.get(c.id) || 0 })),
+      materias: materias.filter((m) => Number(m.nivel) === nivel).length,
+    }));
+
+    const cursosSinHorario = cursos.filter((c) => !asignacionesPorCurso.get(c.id));
+    const maxMaterias = Math.max(1, ...porNivel.map((n) => n.materias));
+
+    return { gestion, asignaciones: delaGestion.length, porNivel, cursosSinHorario, maxMaterias };
+  }, [datos]);
+
+  if (error) {
     return (
-      <div className="flex flex-col items-center justify-center h-64 gap-3">
-        <RefreshCw size={30} className="animate-spin" style={{ color: 'var(--ios-blue)' }} />
-        <p className="text-[13px] font-medium" style={{ color: 'var(--ios-secondary)' }}>
-          Cargando panel administrativo...
-        </p>
+      <div className="ios-card p-5 text-[13px] font-semibold" style={{ backgroundColor: 'var(--ios-red-light)', color: 'var(--ios-red)' }}>
+        {error}
       </div>
     );
   }
 
+  if (!datos || !resumen) {
+    return (
+      <div className="flex flex-col items-center justify-center h-64 gap-3">
+        <Loader2 size={30} className="animate-spin" style={{ color: 'var(--ios-blue)' }} />
+        <p className="text-[13px] font-medium" style={{ color: 'var(--ios-secondary)' }}>Cargando panel administrativo...</p>
+      </div>
+    );
+  }
+
+  const primerNombre = (user?.nombre || '').trim().split(/\s+/)[0];
+  const etiquetas = [
+    resumen.gestion ? `Gestión ${resumen.gestion}` : 'Sin horarios registrados',
+    'Estructura académica',
+  ];
+
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="text-[20px] font-bold" style={{ color: 'var(--ios-label)' }}>
-          Panel Administrativo
-        </h2>
-        <p className="text-[13px] mt-0.5" style={{ color: 'var(--ios-secondary)' }}>
-          Control de estructura académica: cursos, materias, docentes y usuarios.
-        </p>
+      <BienvenidaPanel nombre={primerNombre || 'Administrativo'} etiquetas={etiquetas} />
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <Kpi icon={School} etiqueta="Cursos" valor={datos.cursos.length} detalle="De 1° a 6° de secundaria"
+          color="var(--ios-blue)" fondo="var(--ios-blue-light)" />
+        <Kpi icon={Library} etiqueta="Materias" valor={datos.materias.length} detalle="Registradas por nivel"
+          color="var(--ios-green)" fondo="var(--ios-green-light)" />
+        <Kpi icon={Users} etiqueta="Docentes" valor={datos.docentes.length} detalle="Activos para asignar"
+          color="var(--ios-orange)" fondo="var(--ios-orange-light)" />
+        <Kpi icon={CalendarDays} etiqueta="Asignaciones" valor={resumen.asignaciones}
+          detalle={resumen.gestion ? `Materia · docente · curso (${resumen.gestion})` : 'Aún sin horarios'}
+          color="var(--ios-blue)" fondo="var(--ios-blue-light)" />
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {[
-          { label: 'Cursos', value: cursos.length, color: 'var(--ios-blue)' },
-          { label: 'Materias', value: materias.length, color: 'var(--ios-green)' },
-          { label: 'Docentes', value: totalDocentes, color: 'var(--ios-label)' },
-          { label: 'Estudiantes', value: totalEstudiantes, color: 'var(--ios-red)' }
-        ].map((kpi, i) => (
-          <div key={i} className="ios-card p-5 text-center">
-            <div className="text-[11px] font-semibold uppercase tracking-wider mb-2"
-              style={{ color: 'var(--ios-secondary)' }}>
-              {kpi.label}
-            </div>
-            <div className="text-[28px] font-bold" style={{ color: kpi.color }}>
-              {kpi.value}
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
+        {/* Cursos por nivel */}
+        <div className="ios-card p-5 lg:col-span-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
+            <div className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>Cursos y materias por nivel</div>
+            <div className="text-[11px] font-medium" style={{ color: 'var(--ios-secondary)' }}>
+              El número en cada curso = materias con horario
             </div>
           </div>
-        ))}
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <div className="ios-card p-5">
-          <div className="text-[13px] font-semibold mb-4" style={{ color: 'var(--ios-label)' }}>
-            Cursos registrados
-          </div>
-          <div className="space-y-2">
-            {cursos.length === 0 ? (
-              <p className="text-[12px] text-slate-500">
-                No hay cursos registrados.
-              </p>
-            ) : (
-              cursos.map(c => (
-                <div key={c.id} className="flex justify-between items-center py-2">
-                  <div>
-                    <div className="text-[13px] font-semibold" style={{ color: 'var(--ios-label)' }}>
-                      {c.nivel}° {c.paralelo}
-                    </div>
+          <div className="space-y-3">
+            {resumen.porNivel.map((n) => (
+              <div key={n.nivel} className="flex items-center gap-3">
+                <div
+                  className="w-10 h-10 rounded-xl flex items-center justify-center text-[14px] font-extrabold flex-shrink-0"
+                  style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-blue)' }}
+                >
+                  {n.nivel}°
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex flex-wrap gap-1.5 mb-1.5">
+                    {n.cursos.length === 0 ? (
+                      <span className="text-[11px]" style={{ color: 'var(--ios-tertiary)' }}>Sin cursos</span>
+                    ) : n.cursos.map((c) => (
+                      <span
+                        key={c.id}
+                        className="text-[11px] font-bold px-2 py-0.5 rounded-md"
+                        style={{
+                          backgroundColor: c.asignaciones ? 'var(--ios-surface-2)' : 'var(--ios-orange-light)',
+                          color: c.asignaciones ? 'var(--ios-label)' : 'var(--ios-orange)',
+                        }}
+                        title={`${c.nivel}° ${c.paralelo}: ${c.asignaciones} materia(s) con horario`}
+                      >
+                        {c.paralelo} · {c.asignaciones}
+                      </span>
+                    ))}
                   </div>
-                  <div className="text-[11px] text-slate-600">Curso {c.nivel}</div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-
-        <div className="ios-card p-5">
-          <div className="text-[13px] font-semibold mb-4" style={{ color: 'var(--ios-label)' }}>
-            Materias registradas
-          </div>
-          <div className="space-y-2">
-            {materias.length === 0 ? (
-              <p className="text-[12px] text-slate-500">
-                No hay materias registradas.
-              </p>
-            ) : (
-              materias.map(m => (
-                <div key={m.id} className="flex justify-between items-center py-2">
-                  <div>
-                    <div className="text-[13px] font-semibold" style={{ color: 'var(--ios-label)' }}>
-                      {m.nombre}
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--ios-separator-2)' }}>
+                      <div
+                        className="h-full rounded-full"
+                        style={{ width: `${(n.materias / resumen.maxMaterias) * 100}%`, backgroundColor: 'var(--ios-green)' }}
+                      />
                     </div>
-                    <div className="text-[11px] text-slate-600">
-                      Nivel {m.nivel} · {m.cargaHoraria}h
-                    </div>
+                    <span className="text-[11px] font-semibold w-20 text-right" style={{ color: 'var(--ios-secondary)' }}>
+                      {n.materias} materia{n.materias === 1 ? '' : 's'}
+                    </span>
                   </div>
-                  <div className="text-[12px] text-slate-600">{m.cargaHoraria}h</div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-
-        <div className="ios-card p-5">
-          <div className="text-[13px] font-semibold mb-4" style={{ color: 'var(--ios-label)' }}>
-            Usuarios por rol
-          </div>
-          <div className="space-y-2">
-            {[
-              { label: 'Director', value: totalDirectores },
-              { label: 'Docentes', value: totalDocentes },
-              { label: 'Administrativos', value: totalAdmin },
-              { label: 'Estudiantes', value: totalEstudiantes }
-            ].map(u => (
-              <div key={u.label} className="flex justify-between items-center py-2">
-                <div className="text-[12px] font-medium" style={{ color: 'var(--ios-label)' }}>
-                  {u.label}
-                </div>
-                <div className="text-[13px] font-bold" style={{ color: 'var(--ios-blue)' }}>
-                  {u.value}
                 </div>
               </div>
             ))}
           </div>
         </div>
 
-        <div className="ios-card p-5">
-          <div className="text-[13px] font-semibold mb-4" style={{ color: 'var(--ios-label)' }}>
-            Acciones rápidas
-          </div>
-          <div className="space-y-2">
-            <div className="flex justify-between items-center p-3 rounded-lg" style={{ backgroundColor: 'var(--ios-bg)' }}>
-              <div>
-                <div className="text-[12px] font-semibold" style={{ color: 'var(--ios-label)' }}>
-                  Registrar nuevo curso
-                </div>
-                <div className="text-[11px] text-slate-500">Define nivel y paralelo</div>
-              </div>
-              <div className="text-[11px] text-blue-500 font-bold cursor-pointer">Ir a Cursos</div>
+        <div className="lg:col-span-2 space-y-4">
+          {/* Cursos sin horario */}
+          <div className="ios-card p-5">
+            <div className="flex items-center gap-2 mb-3">
+              <span
+                className="w-7 h-7 rounded-lg flex items-center justify-center"
+                style={resumen.cursosSinHorario.length
+                  ? { backgroundColor: 'var(--ios-orange-light)', color: 'var(--ios-orange)' }
+                  : { backgroundColor: 'var(--ios-green-light)', color: 'var(--ios-green)' }}
+              >
+                {resumen.cursosSinHorario.length ? <AlertCircle size={15} /> : <CheckCircle2 size={15} />}
+              </span>
+              <div className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>Cursos sin horario</div>
             </div>
-            <div className="flex justify-between items-center p-3 rounded-lg" style={{ backgroundColor: 'var(--ios-bg)' }}>
-              <div>
-                <div className="text-[12px] font-semibold" style={{ color: 'var(--ios-label)' }}>
-                  Registrar nueva materia
+            {resumen.cursosSinHorario.length === 0 ? (
+              <p className="text-[12px]" style={{ color: 'var(--ios-secondary)' }}>
+                Todos los cursos tienen al menos una materia asignada{resumen.gestion ? ` en ${resumen.gestion}` : ''}.
+              </p>
+            ) : (
+              <>
+                <p className="text-[12px] mb-3" style={{ color: 'var(--ios-secondary)' }}>
+                  Estos cursos todavía no tienen materias con docente y horario.
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {resumen.cursosSinHorario.map((c) => (
+                    <span key={c.id} className="ios-badge ios-badge-warning">{c.nivel}° {c.paralelo}</span>
+                  ))}
                 </div>
-                <div className="text-[11px] text-slate-500">Define nombre, carga y nivel</div>
-              </div>
-              <div className="text-[11px] text-blue-500 font-bold cursor-pointer">Ir a Materias</div>
+              </>
+            )}
+          </div>
+
+          {/* Accesos rápidos */}
+          <div className="ios-card p-5">
+            <div className="text-[14px] font-bold mb-3" style={{ color: 'var(--ios-label)' }}>Accesos rápidos</div>
+            <div className="space-y-2">
+              {accesos.map(({ to, icon: Icono, titulo, texto }) => (
+                <Link
+                  key={to}
+                  to={to}
+                  className="flex items-center gap-3 p-3 rounded-2xl transition-all hover:translate-x-0.5"
+                  style={{ backgroundColor: 'var(--ios-bg)' }}
+                >
+                  <span className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
+                    style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-blue)' }}>
+                    <Icono size={17} />
+                  </span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-[13px] font-bold" style={{ color: 'var(--ios-label)' }}>{titulo}</span>
+                    <span className="block text-[11px]" style={{ color: 'var(--ios-secondary)' }}>{texto}</span>
+                  </span>
+                  <ArrowRight size={16} style={{ color: 'var(--ios-tertiary)' }} />
+                </Link>
+              ))}
             </div>
           </div>
         </div>
