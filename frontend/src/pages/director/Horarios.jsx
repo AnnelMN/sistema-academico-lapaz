@@ -1,10 +1,31 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Loader2, CalendarClock, School, Users, UserX, Eye } from 'lucide-react';
 import { getProgramaciones } from '../../services/academico.service';
+import { leerHorario, DIAS_SEMANA } from '../../utils/horario';
+import CuadriculaSemanal from '../../components/horario/CuadriculaSemanal';
+
+const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+const etiqueta = 'block text-[10px] font-bold uppercase tracking-wider mb-1';
+const nombreCurso = (c) => (c ? `${c.nivel}° ${c.paralelo}` : '—');
+
+const Kpi = ({ icon: Icono, texto, valor, color }) => (
+  <div className="ios-card p-4 flex items-center gap-3">
+    <span className="w-10 h-10 rounded-2xl flex items-center justify-center flex-shrink-0" style={{ color, backgroundColor: tinte(color) }}>
+      <Icono size={19} />
+    </span>
+    <div>
+      <div className="text-[22px] font-extrabold leading-none" style={{ color: 'var(--ios-label)' }}>{valor}</div>
+      <div className="text-[10px] font-semibold uppercase tracking-wide mt-1" style={{ color: 'var(--ios-tertiary)' }}>{texto}</div>
+    </div>
+  </div>
+);
 
 export default function DirectorHorarios() {
   const [programaciones, setProgramaciones] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [gestion, setGestion] = useState(null);
+  const [cursoId, setCursoId] = useState('');
 
   useEffect(() => {
     const cargar = async () => {
@@ -24,23 +45,61 @@ export default function DirectorHorarios() {
     cargar();
   }, []);
 
+  const gestiones = useMemo(
+    () => [...new Set(programaciones.map((p) => p.gestion))].sort((a, b) => b - a),
+    [programaciones]
+  );
+  const gestionSel = gestion ?? gestiones[0] ?? null;
+  const deLaGestion = useMemo(
+    () => programaciones.filter((p) => p.gestion === gestionSel),
+    [programaciones, gestionSel]
+  );
+
+  const cursos = useMemo(() => {
+    const mapa = new Map();
+    deLaGestion.forEach((p) => p.curso && mapa.set(p.cursoId, p.curso));
+    return [...mapa.entries()]
+      .map(([id, c]) => ({ id, ...c }))
+      .sort((a, b) => a.nivel - b.nivel || String(a.paralelo).localeCompare(String(b.paralelo)));
+  }, [deLaGestion]);
+  const cursoSel = cursos.some((c) => c.id === cursoId) ? cursoId : (cursos[0]?.id ?? '');
+
+  const delCurso = deLaGestion.filter((p) => p.cursoId === cursoSel);
+  const items = delCurso.map((p) => {
+    const { dia, hora } = leerHorario(p.horario);
+    const inactivo = p.docente?.usuario?.activo === false;
+    return {
+      id: p.id,
+      dia,
+      hora,
+      titulo: p.materia?.nombre ?? '—',
+      clave: p.materia?.nombre,
+      detalle: `${p.docente?.usuario?.nombre?.split(' ').slice(0, 2).join(' ') || 'Sin docente'}${inactivo ? ' (inactivo)' : ''}`,
+      inactivo,
+      aviso: inactivo ? 'Docente desactivado: el horario se conserva como historial y no ocupa el espacio del curso' : undefined,
+    };
+  }).filter((i) => i.dia);
+
+  const docentesActivos = new Set(deLaGestion.filter((p) => p.docente?.usuario?.activo !== false).map((p) => p.docenteId)).size;
+  const conDocenteInactivo = deLaGestion.filter((p) => p.docente?.usuario?.activo === false).length;
+
+  const ordenDia = (p) => {
+    const { dia, hora } = leerHorario(p.horario);
+    return `${DIAS_SEMANA.indexOf(dia)}|${hora ?? ''}`;
+  };
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center h-64 gap-3">
-        <div className="animate-spin rounded-full h-12 w-12 border-4 border-blue-500 border-t-transparent" />
-        <p className="text-[13px] font-medium" style={{ color: 'var(--ios-secondary)' }}>
-          Cargando horarios...
-        </p>
+        <Loader2 size={30} className="animate-spin" style={{ color: 'var(--ios-blue)' }} />
+        <p className="text-[13px] font-medium" style={{ color: 'var(--ios-secondary)' }}>Cargando horarios...</p>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div
-        className="ios-card p-5 text-[13px] font-semibold"
-        style={{ backgroundColor: 'var(--ios-red-light)', color: 'var(--ios-red)' }}
-      >
+      <div className="ios-card p-5 text-[13px] font-semibold" style={{ backgroundColor: 'var(--ios-red-light)', color: 'var(--ios-red)' }}>
         {error}
       </div>
     );
@@ -48,66 +107,105 @@ export default function DirectorHorarios() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="text-[20px] font-bold" style={{ color: 'var(--ios-label)' }}>
-          Horarios
-        </h2>
-        <p className="text-[13px] mt-0.5" style={{ color: 'var(--ios-secondary)' }}>
-          Programaciones de materias por curso
-        </p>
+      {/* Encabezado y filtros */}
+      <div className="ios-card overflow-hidden">
+        <div className="p-5 flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <span className="w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0"
+              style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-blue)' }}>
+              <CalendarClock size={20} />
+            </span>
+            <div>
+              <h2 className="text-[18px] font-extrabold leading-tight" style={{ color: 'var(--ios-label)' }}>Horarios</h2>
+              <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--ios-secondary)' }}>
+                Materias, docentes y horas de cada curso
+              </p>
+            </div>
+          </div>
+          <span className="flex items-center gap-1.5 text-[12px] font-semibold px-3 py-1.5 rounded-full"
+            style={{ color: 'var(--ios-blue)', backgroundColor: tinte('var(--ios-blue)') }}>
+            <Eye size={14} /> Solo consulta · los asigna el Administrativo
+          </span>
+        </div>
+        <div className="px-5 py-4 flex flex-wrap gap-3 items-end border-t"
+          style={{ borderColor: 'var(--ios-separator-2)', backgroundColor: 'var(--ios-surface-2)' }}>
+          <div className="w-44">
+            <label className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Curso</label>
+            <select value={cursoSel} onChange={(e) => setCursoId(e.target.value)} className="ios-input w-full text-[12px]" disabled={!cursos.length}>
+              {cursos.map((c) => <option key={c.id} value={c.id}>{nombreCurso(c)}</option>)}
+            </select>
+          </div>
+          {gestiones.length > 1 && (
+            <div className="w-36">
+              <label className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Gestión</label>
+              <select value={gestionSel ?? ''} onChange={(e) => setGestion(Number(e.target.value))} className="ios-input w-full text-[12px]">
+                {gestiones.map((g) => <option key={g} value={g}>{g}</option>)}
+              </select>
+            </div>
+          )}
+        </div>
       </div>
 
-      <div className="ios-card overflow-hidden">
-        <table className="w-full text-left">
-          <thead>
-            <tr>
-              <th className="px-4 py-3 text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--ios-secondary)' }}>Curso</th>
-              <th className="px-4 py-3 text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--ios-secondary)' }}>Materia</th>
-              <th className="px-4 py-3 text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--ios-secondary)' }}>Docente</th>
-              <th className="px-4 py-3 text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--ios-secondary)' }}>Horario</th>
-              <th className="px-4 py-3 text-[10px] font-bold uppercase tracking-wider text-right" style={{ color: 'var(--ios-secondary)' }}>Gestión</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-50">
-            {programaciones.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="px-4 py-6 text-center text-[12px]" style={{ color: 'var(--ios-secondary)' }}>
-                  No hay horarios registrados.
-                </td>
-              </tr>
-            ) : (
-              programaciones.map((p) => (
-                <tr
-                  key={p.id}
-                  className="hover:bg-slate-50/50 transition-colors"
-                  style={p.docente?.usuario?.activo === false ? { opacity: 0.55 } : undefined}
-                >
-                  <td className="px-4 py-3 text-[12px] font-semibold" style={{ color: 'var(--ios-label)' }}>
-                    {p.curso?.nivel}° {p.curso?.paralelo}
-                  </td>
-                  <td className="px-4 py-3 text-[12px]" style={{ color: 'var(--ios-label)' }}>
-                    {p.materia?.nombre}
-                  </td>
-                  <td className="px-4 py-3 text-[12px]" style={{ color: 'var(--ios-label)' }}>
-                    {p.docente?.usuario?.nombre || 'Sin docente'}
-                    {p.docente?.usuario?.activo === false && (
-                      <span className="ios-badge ios-badge-neutral ml-2" title="Docente desactivado: el horario se conserva como historial y no ocupa el espacio del curso">
-                        Docente inactivo
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-[12px]" style={{ color: 'var(--ios-label)' }}>
-                    {p.horario}
-                  </td>
-                  <td className="px-4 py-3 text-[12px] text-right" style={{ color: 'var(--ios-secondary)' }}>
-                    {p.gestion}
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
+      {/* Indicadores de la gestión */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Kpi icon={CalendarClock} texto={`Clases asignadas${gestionSel ? ` · ${gestionSel}` : ''}`} valor={deLaGestion.length} color="var(--ios-blue)" />
+        <Kpi icon={School} texto="Cursos con horario" valor={cursos.length} color="var(--ios-green)" />
+        <Kpi icon={Users} texto="Docentes con clases" valor={docentesActivos} color="var(--ios-orange)" />
+        <Kpi icon={UserX} texto="Clases con docente inactivo" valor={conDocenteInactivo} color="var(--ios-red)" />
       </div>
+
+      {programaciones.length === 0 ? (
+        <div className="ios-card p-8 text-center text-[13px]" style={{ color: 'var(--ios-secondary)' }}>
+          No hay horarios registrados.
+        </div>
+      ) : (
+        <>
+          {/* Cuadrícula del curso */}
+          <div className="ios-card p-4 sm:p-5">
+            <div className="text-[14px] font-bold mb-0.5" style={{ color: 'var(--ios-label)' }}>
+              Horario semanal · {nombreCurso(cursos.find((c) => c.id === cursoSel))}
+            </div>
+            <div className="text-[11px] mb-3" style={{ color: 'var(--ios-secondary)' }}>Cada color es una materia</div>
+            <CuadriculaSemanal items={items} />
+          </div>
+
+          {/* Lista del curso */}
+          <div className="ios-card overflow-x-auto p-0">
+            <div className="px-5 pt-4 pb-2 text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>Detalle de clases</div>
+            <table className="w-full text-left">
+              <thead>
+                <tr style={{ backgroundColor: 'var(--ios-bg)' }}>
+                  {['Día y hora', 'Materia', 'Docente'].map((t) => (
+                    <th key={t} className="px-5 py-2.5 text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--ios-secondary)' }}>{t}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {[...delCurso].sort((a, b) => ordenDia(a).localeCompare(ordenDia(b))).map((p) => {
+                  const { dia, hora } = leerHorario(p.horario);
+                  const inactivo = p.docente?.usuario?.activo === false;
+                  return (
+                    <tr key={p.id} style={{ borderTop: '1px solid var(--ios-separator-2)', opacity: inactivo ? 0.6 : 1 }}>
+                      <td className="px-5 py-2.5 text-[12px] font-semibold whitespace-nowrap" style={{ color: 'var(--ios-label)' }}>
+                        {dia ? `${dia} · ${hora}` : (p.horario || 'Sin horario')}
+                      </td>
+                      <td className="px-5 py-2.5 text-[12px]" style={{ color: 'var(--ios-label)' }}>{p.materia?.nombre}</td>
+                      <td className="px-5 py-2.5 text-[12px]" style={{ color: 'var(--ios-label)' }}>
+                        {p.docente?.usuario?.nombre || 'Sin docente'}
+                        {inactivo && (
+                          <span className="ios-badge ios-badge-neutral ml-2" title="Docente desactivado: el horario se conserva como historial y no ocupa el espacio del curso">
+                            Docente inactivo
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
     </div>
   );
 }
