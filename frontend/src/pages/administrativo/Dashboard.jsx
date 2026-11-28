@@ -73,7 +73,8 @@ const AdminDashboard = () => {
         .filter((c) => Number(c.nivel) === nivel)
         .sort((a, b) => String(a.paralelo).localeCompare(String(b.paralelo)))
         .map((c) => ({ ...c, asignaciones: asignacionesPorCurso.get(c.id) || 0 })),
-      materias: materias.filter((m) => Number(m.nivel) === nivel).length,
+      // Materias habilitadas para el nivel (una materia puede tener varios niveles)
+      materias: materias.filter((m) => (Array.isArray(m.niveles) && m.niveles.length ? m.niveles : [Number(m.nivel)]).includes(nivel)).length,
     }));
 
     const cursosSinHorario = cursos.filter((c) => !asignacionesPorCurso.get(c.id));

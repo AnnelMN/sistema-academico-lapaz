@@ -17,7 +17,10 @@ const etiqueta = 'block text-[11px] font-semibold uppercase tracking-wider mb-2'
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 const normalizar = (t) => String(t || '').trim().replace(/\s+/g, ' ').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
-const FORM_VACIO = { nombre: '', nivel: null, cargaHoraria: 4 };
+const FORM_VACIO = { nombre: '', niveles: [], cargaHoraria: 4 };
+// Niveles de una materia (las anteriores a la migración 009 solo tienen `nivel`)
+const nivelesDe = (m) => (Array.isArray(m.niveles) && m.niveles.length ? [...m.niveles].sort((a, b) => a - b) : [m.nivel]);
+const textoNiveles = (lista) => lista.map((n) => `${n}°`).join(', ');
 
 export default function Materias() {
   const [materias, setMaterias] = useState([]);
@@ -61,16 +64,17 @@ export default function Materias() {
 
   const filtradas = useMemo(() => {
     const q = normalizar(busqueda);
-    return materias.filter((m) => (filtroNivel === null || m.nivel === filtroNivel) && (!q || normalizar(m.nombre).includes(q)));
+    return materias.filter((m) => (filtroNivel === null || nivelesDe(m).includes(filtroNivel)) && (!q || normalizar(m.nombre).includes(q)));
   }, [materias, filtroNivel, busqueda]);
 
   const grupos = useMemo(() => {
     const lista = NIVELES.map((n) => ({
       nivel: n,
       titulo: `${n}° de secundaria · ${NOMBRE_NIVEL[n]}`,
-      materias: filtradas.filter((m) => m.nivel === n).sort((a, b) => a.nombre.localeCompare(b.nombre)),
+      // Una materia habilitada para varios niveles aparece en cada uno (es el mismo registro)
+      materias: filtradas.filter((m) => nivelesDe(m).includes(n)).sort((a, b) => a.nombre.localeCompare(b.nombre)),
     }));
-    const otras = filtradas.filter((m) => !NIVELES.includes(m.nivel));
+    const otras = filtradas.filter((m) => !nivelesDe(m).some((n) => NIVELES.includes(n)));
     if (otras.length) lista.push({ nivel: 'otros', titulo: 'Otros registros (nivel no válido)', materias: otras });
     return lista.filter((g) => g.materias.length);
   }, [filtradas]);
@@ -78,26 +82,34 @@ export default function Materias() {
   const programadas = materias.filter((m) => (m.programaciones ?? 0) > 0).length;
 
   const abrirNuevo = () => {
-    setForm({ ...FORM_VACIO, nivel: filtroNivel });
+    setForm({ ...FORM_VACIO, niveles: filtroNivel ? [filtroNivel] : [] });
     setErrorForm('');
     setModal({ modo: 'nuevo' });
   };
   const abrirEditar = (materia) => {
-    setForm({ nombre: materia.nombre, nivel: materia.nivel, cargaHoraria: materia.cargaHoraria });
+    setForm({ nombre: materia.nombre, niveles: nivelesDe(materia), cargaHoraria: materia.cargaHoraria });
     setErrorForm('');
     setModal({ modo: 'editar', materia });
   };
   const cerrarModal = () => { if (!guardando) setModal(null); };
 
   const editando = modal?.modo === 'editar' ? modal.materia : null;
-  const nivelBloqueado = Boolean(editando && (editando.programaciones ?? 0) > 0);
-  const duplicada = form.nivel && normalizar(form.nombre).length >= 2
-    ? materias.find((m) => m.id !== editando?.id && m.nivel === form.nivel && normalizar(m.nombre) === normalizar(form.nombre))
+  // Niveles que no se pueden quitar: la materia ya tiene horarios en cursos de ese nivel
+  const nivelesFijos = editando?.nivelesConHorario || [];
+  // El nombre es único: para otro nivel se agrega el nivel a la materia existente
+  const duplicada = normalizar(form.nombre).length >= 2
+    ? materias.find((m) => m.id !== editando?.id && normalizar(m.nombre) === normalizar(form.nombre))
     : null;
+  const alternarNivel = (n) => {
+    if (nivelesFijos.includes(n)) return;
+    setForm((f) => ({ ...f, niveles: f.niveles.includes(n) ? f.niveles.filter((x) => x !== n) : [...f.niveles, n].sort((a, b) => a - b) }));
+    setErrorForm('');
+  };
   const carga = Number(form.cargaHoraria);
   const cargaValida = Number.isInteger(carga) && carga >= CARGA_MIN && carga <= CARGA_MAX;
   const nombreLimpio = form.nombre.trim().replace(/\s+/g, ' ');
-  const sinCambios = editando && nombreLimpio === editando.nombre && form.nivel === editando.nivel && carga === editando.cargaHoraria;
+  const sinCambios = editando && nombreLimpio === editando.nombre && carga === editando.cargaHoraria
+    && form.niveles.join(',') === nivelesDe(editando).join(',');
 
   const cambiarCarga = (delta) => setForm((f) => {
     const actual = Number.isInteger(Number(f.cargaHoraria)) ? Number(f.cargaHoraria) : CARGA_MIN;
@@ -108,19 +120,19 @@ export default function Materias() {
     e.preventDefault();
     setErrorForm('');
     if (nombreLimpio.length < 2 || nombreLimpio.length > 80) { setErrorForm('Escribe el nombre de la materia (de 2 a 80 caracteres).'); return; }
-    if (!NIVELES.includes(form.nivel)) { setErrorForm('Elige el nivel de la materia.'); return; }
+    if (!form.niveles.length) { setErrorForm('Elige al menos un nivel para la materia.'); return; }
     if (!cargaValida) { setErrorForm(`La carga horaria debe ser un número entero de ${CARGA_MIN} a ${CARGA_MAX} horas por semana.`); return; }
-    if (duplicada) { setErrorForm(`La materia «${duplicada.nombre}» de ${form.nivel}° ya está registrada.`); return; }
+    if (duplicada) { setErrorForm(`La materia «${duplicada.nombre}» ya está registrada (${textoNiveles(nivelesDe(duplicada))}). Edítala para agregar niveles.`); return; }
 
     setGuardando(true);
-    const datos = { nombre: nombreLimpio, nivel: form.nivel, cargaHoraria: carga };
+    const datos = { nombre: nombreLimpio, niveles: form.niveles, cargaHoraria: carga };
     try {
       if (editando) {
         const r = await updateMateria(editando.id, datos);
-        setAviso({ tipo: 'exito', texto: `Materia «${r.nombre}» de ${r.nivel}° actualizada.` });
+        setAviso({ tipo: 'exito', texto: `Materia «${r.nombre}» actualizada · habilitada para ${textoNiveles(r.niveles)}.` });
       } else {
         const r = await createMateria(datos);
-        setAviso({ tipo: 'exito', texto: `Materia «${r.nombre}» de ${r.nivel}° registrada correctamente.` });
+        setAviso({ tipo: 'exito', texto: `Materia «${r.nombre}» registrada · habilitada para ${textoNiveles(r.niveles)}.` });
       }
       setModal(null);
       await cargar();
@@ -213,7 +225,7 @@ export default function Materias() {
             <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filtrar por nivel">
               {[null, ...NIVELES].map((n) => {
                 const activo = filtroNivel === n;
-                const cantidad = n === null ? materias.length : materias.filter((m) => m.nivel === n).length;
+                const cantidad = n === null ? materias.length : materias.filter((m) => nivelesDe(m).includes(n)).length;
                 return (
                   <button
                     key={n ?? 'todos'}
@@ -275,7 +287,9 @@ export default function Materias() {
                               </span>
                               <div className="min-w-0">
                                 <div className="text-[14px] font-bold leading-snug break-words" style={{ color: 'var(--ios-label)' }}>{m.nombre}</div>
-                                <div className="text-[11px] font-semibold" style={{ color: 'var(--ios-secondary)' }}>{m.nivel}° de secundaria</div>
+                                <div className="text-[11px] font-semibold" style={{ color: 'var(--ios-secondary)' }}>
+                                  {nivelesDe(m).length === 1 ? `${nivelesDe(m)[0]}° de secundaria` : `Niveles ${textoNiveles(nivelesDe(m))}`}
+                                </div>
                               </div>
                             </div>
                             <button
@@ -283,7 +297,7 @@ export default function Materias() {
                               onClick={() => abrirEditar(m)}
                               className="p-1.5 rounded-lg flex-shrink-0 transition-all active:scale-95"
                               style={{ color: 'var(--ios-blue)', backgroundColor: 'var(--ios-blue-light)' }}
-                              aria-label={`Editar ${m.nombre} de ${m.nivel}°`}
+                              aria-label={`Editar ${m.nombre}`}
                               title="Editar"
                             >
                               <Edit2 size={13} />
@@ -334,7 +348,7 @@ export default function Materias() {
                   </h3>
                   {editando && (
                     <p className="text-[11px]" style={{ color: 'var(--ios-secondary)' }}>
-                      {editando.nivel}° · {editando.programaciones ? `en ${plural(editando.programaciones, 'horario', 'horarios')}` : 'sin horario asignado'}
+                      {textoNiveles(nivelesDe(editando))} · {editando.programaciones ? `en ${plural(editando.programaciones, 'asignación', 'asignaciones')}` : 'sin horario asignado'}
                     </p>
                   )}
                 </div>
@@ -359,36 +373,38 @@ export default function Materias() {
                 />
               </div>
 
-              {/* Nivel */}
+              {/* Niveles (uno o varios) */}
               <div>
-                <span className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Nivel</span>
-                <div className="grid grid-cols-6 gap-1.5" role="radiogroup" aria-label="Nivel">
+                <span className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Niveles habilitados</span>
+                <div className="grid grid-cols-6 gap-1.5" role="group" aria-label="Niveles">
                   {NIVELES.map((n) => {
-                    const elegido = form.nivel === n;
-                    const deshabilitado = nivelBloqueado && n !== editando.nivel;
+                    const elegido = form.niveles.includes(n);
+                    const fijo = nivelesFijos.includes(n);
                     return (
                       <button
                         key={n}
                         type="button"
-                        role="radio"
-                        aria-checked={elegido}
-                        disabled={deshabilitado}
-                        onClick={() => { setForm((f) => ({ ...f, nivel: n })); setErrorForm(''); }}
-                        className="py-2.5 rounded-xl text-[14px] font-extrabold transition-all disabled:cursor-not-allowed"
+                        aria-pressed={elegido}
+                        onClick={() => alternarNivel(n)}
+                        className="py-2.5 rounded-xl text-[14px] font-extrabold transition-all relative"
                         style={elegido
-                          ? { color: '#FFFFFF', backgroundColor: 'var(--ios-blue)' }
-                          : { color: deshabilitado ? 'var(--ios-separator)' : 'var(--ios-label)', backgroundColor: 'var(--ios-bg)' }}
-                        title={`${NOMBRE_NIVEL[n]} de secundaria`}
+                          ? { color: '#FFFFFF', backgroundColor: 'var(--ios-blue)', cursor: fijo ? 'not-allowed' : 'pointer' }
+                          : { color: 'var(--ios-label)', backgroundColor: 'var(--ios-bg)' }}
+                        title={fijo ? `Tiene horarios en cursos de ${n}°: no se puede quitar` : `${NOMBRE_NIVEL[n]} de secundaria`}
                       >
                         {n}°
+                        {fijo && <Lock size={9} className="absolute top-1 right-1" />}
                       </button>
                     );
                   })}
                 </div>
                 <div className="text-[11px] mt-1.5" style={{ color: 'var(--ios-tertiary)' }}>
-                  {nivelBloqueado ? (
-                    <span className="flex items-start gap-1.5"><Lock size={12} className="flex-shrink-0 mt-0.5" /> El nivel no se puede cambiar porque la materia ya tiene horarios en cursos de {editando.nivel}°. Sí puedes cambiar el nombre y la carga horaria.</span>
-                  ) : form.nivel ? `${NOMBRE_NIVEL[form.nivel]} de secundaria` : 'Elige de 1° a 6° de secundaria'}
+                  {form.niveles.length
+                    ? `Se podrá asignar en cursos de ${textoNiveles(form.niveles)} · puedes elegir varios`
+                    : 'Elige uno o varios niveles (1° a 6°): la materia se podrá asignar en los cursos de esos niveles.'}
+                  {nivelesFijos.length > 0 && (
+                    <span className="flex items-start gap-1.5 mt-1"><Lock size={12} className="flex-shrink-0 mt-0.5" /> {textoNiveles(nivelesFijos)} no se puede{nivelesFijos.length > 1 ? 'n' : ''} quitar: ya tiene horarios en cursos de ese nivel.</span>
+                  )}
                 </div>
               </div>
 
@@ -423,7 +439,7 @@ export default function Materias() {
 
               {duplicada && (
                 <div className="p-3 rounded-xl flex items-start gap-2 text-[12px] font-semibold" style={{ color: 'var(--ios-orange)', backgroundColor: 'var(--ios-orange-light)' }}>
-                  <AlertCircle size={15} className="flex-shrink-0 mt-0.5" /> Ya existe «{duplicada.nombre}» en {form.nivel}°.
+                  <AlertCircle size={15} className="flex-shrink-0 mt-0.5" /> Ya existe «{duplicada.nombre}» ({textoNiveles(nivelesDe(duplicada))}). Para usarla en otro nivel, edítala y agrega ese nivel.
                 </div>
               )}
 
@@ -437,7 +453,7 @@ export default function Materias() {
                 <button type="button" onClick={cerrarModal} disabled={guardando} className="ios-btn-ghost text-[13px]">Cancelar</button>
                 <button
                   type="submit"
-                  disabled={guardando || nombreLimpio.length < 2 || !form.nivel || !cargaValida || Boolean(duplicada) || sinCambios}
+                  disabled={guardando || nombreLimpio.length < 2 || !form.niveles.length || !cargaValida || Boolean(duplicada) || sinCambios}
                   className="ios-btn-primary text-[13px] flex items-center gap-2"
                 >
                   {guardando && <Loader2 size={14} className="animate-spin" />}

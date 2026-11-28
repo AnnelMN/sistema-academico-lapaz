@@ -132,7 +132,10 @@ model Materia {
   id           String @id @default(uuid())
   nombre       String
   cargaHoraria Int
+  // Nivel principal (el menor de `niveles`); se conserva para compatibilidad
   nivel        Int
+  // Niveles (1–6) para los que está habilitada la materia (009)
+  niveles      Int[]  @default([])
 
   programaciones MateriaProgramada[]
 

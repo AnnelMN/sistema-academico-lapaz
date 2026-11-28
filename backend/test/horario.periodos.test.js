@@ -15,10 +15,11 @@ function bd() {
       { id: 'c5A', nivel: 5, paralelo: 'A' },
     ],
     materias: [
-      { id: 'bio3', nombre: 'Biología', nivel: 3 },
-      { id: 'mat3', nombre: 'Matemáticas', nivel: 3 },
-      { id: 'fis5', nombre: 'Física', nivel: 5 },
-      { id: 'bio2', nombre: 'Biología', nivel: 2 },
+      { id: 'bio3', nombre: 'Biología', nivel: 3, niveles: [3] },
+      { id: 'mat3', nombre: 'Matemáticas', nivel: 3, niveles: [3] },
+      { id: 'fis5', nombre: 'Física', nivel: 5, niveles: [5] },
+      { id: 'bio2', nombre: 'Biología', nivel: 2, niveles: [2] },
+      { id: 'len', nombre: 'Lenguaje', nivel: 1, niveles: [1, 3, 5] },
     ],
     docentes: [
       { id: 'dAna', usuario: { nombre: 'Ana Quispe', activo: true, rol: 'PROFESOR' } },
@@ -173,7 +174,10 @@ test('correspondencia: materia de otro nivel, docente inactivo o con otra asigna
   const db = bd();
   const nivel = await svc.crearBloque(db, bio({ materiaId: 'bio2' }));
   assert.equal(nivel.status, 400);
-  assert.match(nivel.body.error, /Biología es una materia de 2° y el curso 3° A es de 3°/);
+  assert.match(nivel.body.error, /Biología no está habilitada para 3° \(está habilitada para 2°\)/);
+  // Una materia habilitada para varios niveles se asigna en todos ellos (un solo registro)
+  assert.equal((await svc.crearBloque(db, bio({ materiaId: 'len', dia: 'Viernes' }))).status, 201);
+  assert.equal((await svc.crearBloque(db, { cursoId: 'c5A', materiaId: 'len', docenteId: 'dLuis', dia: 'Viernes', periodoInicio: 1, cantidad: 1 })).status, 201);
   assert.equal((await svc.crearBloque(db, bio({ docenteId: 'dInac' }))).status, 400);
   await svc.crearBloque(db, bio());
   const otro = await svc.crearBloque(db, bio({ docenteId: 'dLuis', dia: 'Martes' }));

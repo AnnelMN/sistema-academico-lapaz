@@ -213,7 +213,7 @@ export default function DirectorReportes() {
             <select value={filtros.materiaId} onChange={(e) => setFiltros((f) => ({ ...f, materiaId: e.target.value }))} className="ios-input w-full text-[12px]">
               <option value="">Todas las materias</option>
               {[...materias].sort((x, y) => x.nivel - y.nivel || x.nombre.localeCompare(y.nombre)).map((m) => (
-                <option key={m.id} value={m.id}>{m.nombre} ({m.nivel}°)</option>
+                <option key={m.id} value={m.id}>{m.nombre} ({(m.niveles?.length ? m.niveles : [m.nivel]).map((n) => `${n}°`).join(', ')})</option>
               ))}
             </select>
           </div>

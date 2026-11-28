@@ -17,6 +17,7 @@ const {
   DIAS, PERIODOS, ULTIMOS_PERIODOS, JORNADA_POR_DEFECTO, MAX_PERIODOS_BLOQUE,
   finDe, cruzaRecreo, seSolapan, textoPeriodos,
 } = require('../lib/periodos');
+const { nivelesDe } = require('./materiaService');
 
 const esId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 64;
 const nombreCurso = (c) => `${c.nivel}° ${c.paralelo}`;
@@ -148,8 +149,10 @@ async function crearBloque(dbRaiz, body = {}) {
     if (!curso) return error(404, 'El curso no existe.');
     const materia = await db.materia.findUnique({ where: { id: materiaId } });
     if (!materia) return error(404, 'La materia no existe.');
-    if (materia.nivel !== curso.nivel) {
-      return error(400, `${materia.nombre} es una materia de ${materia.nivel}° y el curso ${nombreCurso(curso)} es de ${curso.nivel}°: elige una materia de ${curso.nivel}°.`);
+    const niveles = nivelesDe(materia);
+    if (!niveles.includes(curso.nivel)) {
+      return error(400, `${materia.nombre} no está habilitada para ${curso.nivel}° (está habilitada para ${niveles.map((n) => `${n}°`).join(', ')}). `
+        + `Para asignarla en ${nombreCurso(curso)}, agrégale el nivel ${curso.nivel}° en Materias.`);
     }
     const { docente, error: errDoc } = await docenteValido(db, docenteId);
     if (errDoc) return error(400, errDoc);
@@ -313,7 +316,7 @@ async function horarioDeCurso(db, cursoId) {
   const antiguas = await db.materiaProgramada.findMany({
     where: { cursoId, gestion, bloques: { none: {} } },
     include: {
-      materia: { select: { id: true, nombre: true, nivel: true } },
+      materia: { select: { id: true, nombre: true, nivel: true, niveles: true } },
       docente: { select: { id: true, usuario: { select: { nombre: true, activo: true } } } },
       _count: { select: { notas: true, casillas: true, asistencias: true } },
     },

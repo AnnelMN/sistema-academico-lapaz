@@ -98,7 +98,13 @@ export default function Horarios() {
 
   const disponibles = DIAS_SEMANA.reduce((s, d) => s + (jornada[d] ?? 8), 0);
   const ocupados = activos.reduce((s, b) => s + b.cantidad, 0);
-  const materiasDelNivel = materias.filter((m) => curso && m.nivel === curso.nivel).sort((a, b) => a.nombre.localeCompare(b.nombre));
+  // Niveles de una materia (las anteriores a la migración 009 solo tienen `nivel`)
+  const nivelesDe = (m) => (Array.isArray(m.niveles) && m.niveles.length ? m.niveles : [m.nivel]);
+  const porNombre = (a, b) => a.nombre.localeCompare(b.nombre);
+  // Habilitadas para el nivel del curso; las demás se muestran deshabilitadas con su explicación
+  const materiasDelNivel = materias.filter((m) => curso && nivelesDe(m).includes(curso.nivel)).sort(porNombre);
+  const materiasDeOtrosNiveles = materias.filter((m) => curso && !nivelesDe(m).includes(curso.nivel)).sort(porNombre);
+  const textoNiveles = (m) => nivelesDe(m).map((n) => `${n}°`).join(', ');
 
   // ── Formulario ─────────────────────────────────────────────────────
   const editando = modal?.modo === 'editar' ? modal.bloque : null;
@@ -376,11 +382,27 @@ export default function Horarios() {
                     <div className="ios-input text-[12px] font-semibold" style={{ color: 'var(--ios-label)' }}>{(editando || antigua).materia.nombre}</div>
                   ) : (
                     <select id="materia-horario" value={form.materiaId} onChange={(e) => { setForm((f) => ({ ...f, materiaId: e.target.value })); setErrorForm(''); }} className="ios-input w-full text-[12px]">
-                      {materiasDelNivel.length === 0 && <option value="">No hay materias de {curso?.nivel}°</option>}
-                      {materiasDelNivel.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
+                      {materiasDelNivel.length === 0 && <option value="">Ninguna materia habilitada para {curso?.nivel}°</option>}
+                      {materiasDelNivel.length > 0 && (
+                        <optgroup label={`Habilitadas para ${curso?.nivel}°`}>
+                          {materiasDelNivel.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
+                        </optgroup>
+                      )}
+                      {materiasDeOtrosNiveles.length > 0 && (
+                        <optgroup label={`No habilitadas para ${curso?.nivel}°`}>
+                          {materiasDeOtrosNiveles.map((m) => <option key={m.id} value={m.id} disabled>{m.nombre} (solo {textoNiveles(m)})</option>)}
+                        </optgroup>
+                      )}
                     </select>
                   )}
-                  {!editando && !antigua && <div className="text-[10.5px] mt-1" style={{ color: 'var(--ios-tertiary)' }}>Solo materias de {curso?.nivel}°</div>}
+                  {!editando && !antigua && (
+                    <div className="text-[10.5px] mt-1" style={{ color: materiasDelNivel.length ? 'var(--ios-tertiary)' : 'var(--ios-orange)' }}>
+                      {materiasDelNivel.length
+                        ? `${materiasDelNivel.length} habilitada${materiasDelNivel.length === 1 ? '' : 's'} para ${curso?.nivel}°`
+                          + (materiasDeOtrosNiveles.length ? ` · ${materiasDeOtrosNiveles.length} de otros niveles (habilítalas en Materias)` : '')
+                        : `Ninguna materia está habilitada para ${curso?.nivel}°. Agrega el nivel ${curso?.nivel}° a las materias en Materias.`}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className={etiqueta} style={{ color: 'var(--ios-secondary)' }} htmlFor="docente-horario">Docente</label>
