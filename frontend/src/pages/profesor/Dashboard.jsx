@@ -8,6 +8,7 @@ import {
 import ResumenRiesgoProfesor from '../../components/ResumenRiesgoProfesor';
 import BienvenidaPanel from '../../components/panel/BienvenidaPanel';
 import Anillo from '../../components/panel/Anillo';
+import { resumenBloques } from '../../utils/periodos';
 import { getMisMaterias, getPeriodoActual, getPlanilla } from '../../services/notas.service';
 
 // Panel del profesor con datos reales: usa los mismos endpoints que la planilla
@@ -67,7 +68,8 @@ function resumirPlanilla(materia, planilla) {
     id: materia.id,
     materia: materia.materia?.nombre ?? '—',
     curso: materia.curso ? `${materia.curso.nivel}° ${materia.curso.paralelo}` : '—',
-    horario: materia.horario,
+    // Resumen de sus períodos: «Lun 1.º–2.º · Mié 5.º» (null si aún no tiene)
+    horario: resumenBloques(materia.bloques) || null,
     umbral,
     filas,
     estudiantes: filas.length,
@@ -123,7 +125,7 @@ const TarjetaMateria = ({ r }) => (
         <div className="text-[15px] font-bold leading-snug" style={{ color: 'var(--ios-label)' }}>{r.materia}</div>
         <div className="flex items-center gap-1.5 text-[11px] font-medium mt-1" style={{ color: 'var(--ios-secondary)' }}>
           <Clock size={12} className="flex-shrink-0" />
-          <span className="truncate">{r.horario || 'Sin horario'}</span>
+          <span className="truncate">{r.horario || 'Sin períodos asignados'}</span>
         </div>
       </div>
       <span

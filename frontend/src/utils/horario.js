@@ -4,8 +4,6 @@
 
 export const DIAS_SEMANA = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'];
 
-// Horas de clase que ofrece la asignación de horarios
-export const HORAS_BASE = ['07:30', '08:30', '09:30', '10:30', '11:30'];
 
 const sinTildes = (texto) => texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 

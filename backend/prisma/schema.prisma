@@ -119,6 +119,7 @@ model Curso {
 
   estudiantes Estudiante[]
   horarios    MateriaProgramada[]
+  jornadas    JornadaCurso[]
 
   @@unique([nivel, paralelo])
   @@map("cursos")
@@ -149,14 +150,47 @@ model MateriaProgramada {
   docente   Docente @relation(fields: [docenteId], references: [id])
   cursoId   String
   curso     Curso   @relation(fields: [cursoId], references: [id])
-  horario   String
+  // Texto antiguo "Día-HH:MM" (historial). Las horas de clase están en `bloques` (008)
+  horario   String?
   gestion   Int
 
   notas       Nota[]
   asistencias Asistencia[]
   casillas    Casilla[]
+  bloques     BloqueHorario[]
 
   @@map("materias_programadas")
+}
+
+// Bloque de clase: períodos consecutivos (1–4) de una asignación en un día.
+// No cruza el recreo (períodos 1–4 | 5–8). Ver src/lib/periodos.js y prisma/sql/008.
+model BloqueHorario {
+  id                  String            @id @default(uuid())
+  materiaProgramadaId String
+  materiaProgramada   MateriaProgramada @relation(fields: [materiaProgramadaId], references: [id], onDelete: Restrict)
+  dia                 String
+  periodoInicio       Int
+  cantidad            Int
+  creadoEn            DateTime          @default(now())
+  actualizadoEn       DateTime          @default(now()) @updatedAt
+
+  @@index([materiaProgramadaId])
+  @@index([dia])
+  @@map("bloques_horario")
+}
+
+// Jornada de un curso por día: termina en el 7.º o en el 8.º período
+model JornadaCurso {
+  id            String   @id @default(uuid())
+  cursoId       String
+  curso         Curso    @relation(fields: [cursoId], references: [id], onDelete: Restrict)
+  gestion       Int
+  dia           String
+  ultimoPeriodo Int
+  actualizadoEn DateTime @default(now()) @updatedAt
+
+  @@unique([cursoId, gestion, dia])
+  @@map("jornadas_curso")
 }
 
 // ─────────────────────────────────────────────

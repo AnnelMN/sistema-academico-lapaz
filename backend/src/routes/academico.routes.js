@@ -29,4 +29,11 @@ router.get('/director/dashboard', authMiddleware(['DIRECTOR']), academicoControl
 router.get('/programaciones', programacionesController.getProgramaciones);
 router.post('/programaciones', programacionesController.createProgramacion);
 
+// Horario por períodos (bloques) y jornada por curso
+router.get('/horarios/curso/:cursoId', programacionesController.getHorarioCurso);
+router.post('/horarios/bloques', programacionesController.createBloque);
+router.put('/horarios/bloques/:id', programacionesController.updateBloque);
+router.delete('/horarios/bloques/:id', programacionesController.deleteBloque);
+router.put('/horarios/jornada', programacionesController.updateJornada);
+
 module.exports = router;

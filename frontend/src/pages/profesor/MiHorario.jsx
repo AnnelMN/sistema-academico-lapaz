@@ -3,7 +3,8 @@ import { CalendarClock, School, CalendarDays, AlertTriangle, Loader2 } from 'luc
 import SidebarLayout from '../../components/layout/SidebarLayout';
 import { MENU_PROFESOR } from '../../constants/menuProfesor';
 import { getMisMaterias, getPeriodoActual } from '../../services/notas.service';
-import { DIAS_SEMANA, agruparPorDia, leerHorario } from '../../utils/horario';
+import { DIAS_SEMANA } from '../../utils/horario';
+import { itemsDeAsignaciones, seSolapan, ordinal } from '../../utils/periodos';
 import CuadriculaSemanal from '../../components/horario/CuadriculaSemanal';
 import ProximaClase from '../../components/horario/ProximaClase';
 
@@ -31,24 +32,24 @@ export default function MiHorario() {
     return () => { vigente = false; };
   }, []);
 
-  const porDia = useMemo(() => agruparPorDia(clases || []), [clases]);
-  const sinHorario = useMemo(() => (clases || []).filter((c) => !leerHorario(c.horario).dia), [clases]);
-  // Dos clases del docente el mismo día y hora
-  const choques = useMemo(() => DIAS_SEMANA.flatMap((dia) => {
-    const lista = porDia[dia];
-    return lista.filter((c, i) => lista.some((o, j) => j !== i && o.hora === c.hora)).map((c) => `${dia} ${c.hora}`);
-  }), [porDia]);
   const cursos = useMemo(() => new Set((clases || []).map((c) => c.cursoId)).size, [clases]);
 
-  // Clases para la cuadrícula: el color distingue el curso
-  const items = useMemo(() => (clases || []).map((c) => {
-    const { dia, hora } = leerHorario(c.horario);
+  // Bloques por períodos: el color distingue el curso
+  const items = useMemo(() => itemsDeAsignaciones(clases || [], (c) => {
     const curso = c.curso ? `${c.curso.nivel}° ${c.curso.paralelo}` : '—';
-    return { id: c.id, dia, hora, titulo: c.materia?.nombre ?? '—', detalle: curso, clave: curso };
-  }).filter((i) => i.dia), [clases]);
+    return { titulo: c.materia?.nombre ?? '—', detalle: curso, clave: curso };
+  }), [clases]);
+  const porDia = useMemo(() => Object.fromEntries(DIAS_SEMANA.map((d) => [d, items.filter((i) => i.dia === d)])), [items]);
+  // Asignaciones aún sin períodos (registradas con el horario anterior)
+  const sinHorario = useMemo(() => (clases || []).filter((c) => !(c.bloques || []).length), [clases]);
+  // Dos clases del docente que se superponen el mismo día
+  const choques = useMemo(() => DIAS_SEMANA.flatMap((dia) => {
+    const lista = porDia[dia];
+    return lista.filter((c, i) => lista.some((o, j) => j !== i && seSolapan(o, c))).map((c) => `${dia} ${ordinal(c.periodoInicio)} período`);
+  }), [porDia]);
 
   const indicadores = clases ? [
-    { icon: CalendarClock, texto: 'Clases por semana', valor: clases.length, color: 'var(--ios-blue)' },
+    { icon: CalendarClock, texto: 'Períodos por semana', valor: items.reduce((t, i) => t + i.cantidad, 0), color: 'var(--ios-blue)' },
     { icon: School, texto: 'Cursos', valor: cursos, color: 'var(--ios-green)' },
     { icon: CalendarDays, texto: 'Días con clases', valor: DIAS_SEMANA.filter((d) => porDia[d].length).length, color: 'var(--ios-orange)' },
   ] : [];
@@ -113,8 +114,8 @@ export default function MiHorario() {
 
             {sinHorario.length > 0 && (
               <div className="ios-card p-4 text-[12px]" style={{ color: 'var(--ios-secondary)' }}>
-                Clases con un horario que no se pudo leer:{' '}
-                {sinHorario.map((c) => `${c.materia?.nombre ?? '—'} (${c.horario || 'sin horario'})`).join(', ')}.
+                Materias aún sin períodos asignados (el Administrativo debe asignarlos):{' '}
+                {sinHorario.map((c) => `${c.materia?.nombre ?? '—'} de ${c.curso ? `${c.curso.nivel}° ${c.curso.paralelo}` : '—'}${c.horario ? ` (antes ${c.horario})` : ''}`).join(', ')}.
               </div>
             )}
           </>

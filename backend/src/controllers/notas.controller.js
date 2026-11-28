@@ -151,6 +151,8 @@ exports.getMisMaterias = async (req, res) => {
         materia: true,
         curso: true,
         docente: { include: { usuario: { select: { nombre: true } } } },
+        // Horas de clase por períodos (para «Mi horario» y el panel del profesor)
+        bloques: { select: { id: true, dia: true, periodoInicio: true, cantidad: true } },
       },
     });
 

@@ -142,7 +142,9 @@ exports.getMiHorario = async (req, res) => {
             // activo: para mostrar "Docente por asignar" si el docente fue desactivado
             usuario: { select: { nombre: true, activo: true } }
           }
-        }
+        },
+        // Horas de clase por períodos
+        bloques: { select: { id: true, dia: true, periodoInicio: true, cantidad: true } },
       }
     });
 

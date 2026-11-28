@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2, CalendarClock, School, Users, UserX, Eye } from 'lucide-react';
-import { getProgramaciones } from '../../services/academico.service';
-import { leerHorario, DIAS_SEMANA } from '../../utils/horario';
+import { getProgramaciones, getHorarioCurso } from '../../services/academico.service';
+import { DIAS_SEMANA } from '../../utils/horario';
+import { itemsDeAsignaciones, ordinal, finDe, horasDe } from '../../utils/periodos';
 import CuadriculaSemanal from '../../components/horario/CuadriculaSemanal';
 
 const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
@@ -26,6 +27,7 @@ export default function DirectorHorarios() {
   const [error, setError] = useState('');
   const [gestion, setGestion] = useState(null);
   const [cursoId, setCursoId] = useState('');
+  const [jornadaInfo, setJornadaInfo] = useState(null); // { cursoId, gestion, jornada }
 
   useEffect(() => {
     const cargar = async () => {
@@ -64,29 +66,37 @@ export default function DirectorHorarios() {
   }, [deLaGestion]);
   const cursoSel = cursos.some((c) => c.id === cursoId) ? cursoId : (cursos[0]?.id ?? '');
 
+  // Jornada del curso (7 u 8 períodos por día) en la gestión en curso
+  useEffect(() => {
+    if (!cursoSel) return undefined;
+    let vigente = true;
+    getHorarioCurso(cursoSel)
+      .then((h) => vigente && setJornadaInfo({ cursoId: cursoSel, gestion: h.gestion, jornada: h.jornada }))
+      .catch(() => vigente && setJornadaInfo(null));
+    return () => { vigente = false; };
+  }, [cursoSel]);
+
+  const jornadaCurso = jornadaInfo && jornadaInfo.cursoId === cursoSel && jornadaInfo.gestion === gestionSel ? jornadaInfo.jornada : {};
   const delCurso = deLaGestion.filter((p) => p.cursoId === cursoSel);
-  const items = delCurso.map((p) => {
-    const { dia, hora } = leerHorario(p.horario);
+
+  // Bloques por períodos de las asignaciones del curso
+  const items = itemsDeAsignaciones(delCurso, (p) => {
     const inactivo = p.docente?.usuario?.activo === false;
     return {
-      id: p.id,
-      dia,
-      hora,
       titulo: p.materia?.nombre ?? '—',
       clave: p.materia?.nombre,
       detalle: `${p.docente?.usuario?.nombre?.split(' ').slice(0, 2).join(' ') || 'Sin docente'}${inactivo ? ' (inactivo)' : ''}`,
       inactivo,
       aviso: inactivo ? 'Docente desactivado: el horario se conserva como historial y no ocupa el espacio del curso' : undefined,
     };
-  }).filter((i) => i.dia);
+  });
+  // Asignaciones registradas con el horario anterior (sin períodos)
+  const sinPeriodos = delCurso.filter((p) => !(p.bloques || []).length);
 
   const docentesActivos = new Set(deLaGestion.filter((p) => p.docente?.usuario?.activo !== false).map((p) => p.docenteId)).size;
   const conDocenteInactivo = deLaGestion.filter((p) => p.docente?.usuario?.activo === false).length;
 
-  const ordenDia = (p) => {
-    const { dia, hora } = leerHorario(p.horario);
-    return `${DIAS_SEMANA.indexOf(dia)}|${hora ?? ''}`;
-  };
+  const ordenItem = (i) => `${DIAS_SEMANA.indexOf(i.dia)}|${String(i.periodoInicio).padStart(2, '0')}`;
 
   if (loading) {
     return (
@@ -166,7 +176,7 @@ export default function DirectorHorarios() {
               Horario semanal · {nombreCurso(cursos.find((c) => c.id === cursoSel))}
             </div>
             <div className="text-[11px] mb-3" style={{ color: 'var(--ios-secondary)' }}>Cada color es una materia</div>
-            <CuadriculaSemanal items={items} />
+            <CuadriculaSemanal items={items} jornada={jornadaCurso} />
           </div>
 
           {/* Lista del curso */}
@@ -181,26 +191,30 @@ export default function DirectorHorarios() {
                 </tr>
               </thead>
               <tbody>
-                {[...delCurso].sort((a, b) => ordenDia(a).localeCompare(ordenDia(b))).map((p) => {
-                  const { dia, hora } = leerHorario(p.horario);
-                  const inactivo = p.docente?.usuario?.activo === false;
-                  return (
-                    <tr key={p.id} style={{ borderTop: '1px solid var(--ios-separator-2)', opacity: inactivo ? 0.6 : 1 }}>
-                      <td className="px-5 py-2.5 text-[12px] font-semibold whitespace-nowrap" style={{ color: 'var(--ios-label)' }}>
-                        {dia ? `${dia} · ${hora}` : (p.horario || 'Sin horario')}
-                      </td>
-                      <td className="px-5 py-2.5 text-[12px]" style={{ color: 'var(--ios-label)' }}>{p.materia?.nombre}</td>
-                      <td className="px-5 py-2.5 text-[12px]" style={{ color: 'var(--ios-label)' }}>
-                        {p.docente?.usuario?.nombre || 'Sin docente'}
-                        {inactivo && (
-                          <span className="ios-badge ios-badge-neutral ml-2" title="Docente desactivado: el horario se conserva como historial y no ocupa el espacio del curso">
-                            Docente inactivo
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
+                {[...items].sort((x, y) => ordenItem(x).localeCompare(ordenItem(y))).map((i) => (
+                  <tr key={i.id} style={{ borderTop: '1px solid var(--ios-separator-2)', opacity: i.inactivo ? 0.6 : 1 }}>
+                    <td className="px-5 py-2.5 text-[12px] font-semibold whitespace-nowrap" style={{ color: 'var(--ios-label)' }}>
+                      {i.dia} · {ordinal(i.periodoInicio)}{i.cantidad > 1 ? `–${ordinal(finDe(i.periodoInicio, i.cantidad))}` : ''} período
+                      <span className="block text-[10.5px] font-medium" style={{ color: 'var(--ios-tertiary)' }}>{horasDe(i.periodoInicio, i.cantidad)}</span>
+                    </td>
+                    <td className="px-5 py-2.5 text-[12px]" style={{ color: 'var(--ios-label)' }}>{i.titulo}</td>
+                    <td className="px-5 py-2.5 text-[12px]" style={{ color: 'var(--ios-label)' }}>
+                      {i.detalle}
+                    </td>
+                  </tr>
+                ))}
+                {sinPeriodos.map((p) => (
+                  <tr key={p.id} style={{ borderTop: '1px solid var(--ios-separator-2)', opacity: 0.75 }}>
+                    <td className="px-5 py-2.5 text-[12px] whitespace-nowrap" style={{ color: 'var(--ios-tertiary)' }}>
+                      Horario anterior: {p.horario || 'sin horario'}
+                    </td>
+                    <td className="px-5 py-2.5 text-[12px]" style={{ color: 'var(--ios-label)' }}>{p.materia?.nombre}</td>
+                    <td className="px-5 py-2.5 text-[12px]" style={{ color: 'var(--ios-label)' }}>
+                      {p.docente?.usuario?.nombre || 'Sin docente'}
+                      <span className="ios-badge ios-badge-neutral ml-2" title="Registrada con el horario anterior: el Administrativo puede asignarle períodos">Sin períodos</span>
+                    </td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

@@ -1,22 +1,19 @@
 import { useState, useEffect } from 'react';
 import { CalendarClock, Library, CalendarDays, Loader2 } from 'lucide-react';
 import estudianteService from '../../services/estudiante.service';
-import { DIAS_SEMANA as DIAS, agruparPorDia, leerHorario } from '../../utils/horario';
+import { DIAS_SEMANA as DIAS } from '../../utils/horario';
+import { itemsDeAsignaciones, seSolapan } from '../../utils/periodos';
 import CuadriculaSemanal from '../../components/horario/CuadriculaSemanal';
 import ProximaClase from '../../components/horario/ProximaClase';
 
 const docenteInactivo = (p) => p.docente?.usuario?.activo === false;
-const claveHorario = (p) => {
-  const { dia, hora } = leerHorario(p.horario);
-  return `${dia}|${hora}`;
-};
 const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 
-// La clase de un docente inactivo se oculta si ese mismo día y hora ya tiene
-// una clase con docente activo (el reemplazo); si no, se muestra "por asignar".
-function clasesVigentes(programaciones) {
-  const ocupados = new Set(programaciones.filter((p) => !docenteInactivo(p)).map(claveHorario));
-  return programaciones.filter((p) => !docenteInactivo(p) || !ocupados.has(claveHorario(p)));
+// La clase de un docente inactivo se oculta si esos períodos ya tienen una clase
+// con docente activo (el reemplazo); si no, se muestra "Docente por asignar".
+function clasesVigentes(items) {
+  const activos = items.filter((i) => !i.inactivo);
+  return items.filter((i) => !i.inactivo || !activos.some((a) => a.dia === i.dia && seSolapan(a, i)));
 }
 
 const Horario = () => {
@@ -36,9 +33,16 @@ const Horario = () => {
     cargarHorario();
   }, []);
 
-  // Acepta "Lunes-07:30" (formato oficial) y el antiguo "Lunes 07:30"
-  const vigentes = clasesVigentes(programaciones);
-  const horarioPorDia = agruparPorDia(vigentes);
+  // Bloques por períodos de las materias del curso
+  const items = clasesVigentes(itemsDeAsignaciones(programaciones, (p) => {
+    const porAsignar = docenteInactivo(p);
+    return {
+      titulo: p.materia.nombre,
+      clave: p.materia.nombre,
+      detalle: porAsignar ? 'Docente por asignar' : `Prof. ${p.docente.usuario.nombre.split(' ').slice(0, 2).join(' ')}`,
+      inactivo: porAsignar,
+    };
+  }));
 
   if (loading) {
     return (
@@ -49,26 +53,11 @@ const Horario = () => {
     );
   }
 
-  const items = DIAS.flatMap((dia) => horarioPorDia[dia].map((p) => {
-    const porAsignar = docenteInactivo(p);
-    return {
-      id: p.id,
-      dia,
-      hora: p.hora,
-      titulo: p.materia.nombre,
-      clave: p.materia.nombre,
-      detalle: porAsignar
-        ? 'Docente por asignar'
-        : `Prof. ${p.docente.usuario.nombre.split(' ').slice(0, 2).join(' ')}`,
-      inactivo: porAsignar,
-    };
-  }));
-
-  const materias = new Set(vigentes.map((p) => p.materia?.nombre)).size;
+  const materias = new Set(items.map((i) => i.titulo)).size;
   const indicadores = [
-    { icon: CalendarClock, texto: 'Clases por semana', valor: items.length, color: 'var(--ios-blue)' },
+    { icon: CalendarClock, texto: 'Períodos por semana', valor: items.reduce((t, i) => t + i.cantidad, 0), color: 'var(--ios-blue)' },
     { icon: Library, texto: 'Materias', valor: materias, color: 'var(--ios-green)' },
-    { icon: CalendarDays, texto: 'Días con clases', valor: DIAS.filter((d) => horarioPorDia[d].length).length, color: 'var(--ios-orange)' },
+    { icon: CalendarDays, texto: 'Días con clases', valor: DIAS.filter((d) => items.some((i) => i.dia === d)).length, color: 'var(--ios-orange)' },
   ];
 
   return (
