@@ -15,6 +15,7 @@ router.post('/materias', academicoController.createMateria);
 // Cursos
 router.get('/cursos', academicoController.getCursos);
 router.post('/cursos', academicoController.createCurso);
+router.put('/cursos/:id', academicoController.updateCurso);
 
 // Docentes (lista filtrada)
 router.get('/docentes', academicoController.getDocentes);

@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma');
 const { iaHabilitada, PREDICCION_NO_DISPONIBLE } = require('../services/iaService');
 const { idsUltimasPredicciones } = require('../services/prediccionesService');
 const { periodoActivo } = require('../services/periodoService');
+const cursoService = require('../services/cursoService');
 
 // MATERIAS
 const getMaterias = async (req, res) => {
@@ -42,48 +43,33 @@ const createMateria = async (req, res) => {
 };
 
 // CURSOS
+// Lista de cursos con estudiantes activos y materias programadas (services/cursoService.js)
 const getCursos = async (req, res) => {
   try {
-    const cursos = await prisma.curso.findMany({
-      orderBy: [
-        { nivel: 'asc' },
-        { paralelo: 'asc' }
-      ]
-    });
-    res.json(cursos);
+    res.json(await cursoService.listarCursos(prisma));
   } catch (error) {
     console.error('Error fetching cursos:', error);
-    res.status(500).json({ error: 'Server error' });
+    res.status(500).json({ error: 'No se pudieron cargar los cursos' });
   }
 };
 
 const createCurso = async (req, res) => {
   try {
-    const { nivel, paralelo } = req.body;
-
-    if (!nivel || !paralelo) {
-      return res.status(400).json({ error: 'Nivel y paralelo son requeridos' });
-    }
-
-    const existing = await prisma.curso.findFirst({
-      where: { nivel: parseInt(nivel), paralelo }
-    });
-
-    if (existing) {
-      return res.status(400).json({ error: 'Ya existe ese curso' });
-    }
-
-    const curso = await prisma.curso.create({
-      data: {
-        nivel: parseInt(nivel),
-        paralelo
-      }
-    });
-
-    res.status(201).json(curso);
+    const { status, body } = await cursoService.crearCurso(prisma, req.body);
+    res.status(status).json(body);
   } catch (error) {
     console.error('Error creating curso:', error);
-    res.status(500).json({ error: 'Server error creating curso' });
+    res.status(500).json({ error: 'No se pudo registrar el curso. Inténtalo de nuevo.' });
+  }
+};
+
+const updateCurso = async (req, res) => {
+  try {
+    const { status, body } = await cursoService.actualizarCurso(prisma, req.params.id, req.body);
+    res.status(status).json(body);
+  } catch (error) {
+    console.error('Error updating curso:', error);
+    res.status(500).json({ error: 'No se pudo guardar el curso. Inténtalo de nuevo.' });
   }
 };
 
@@ -259,6 +245,7 @@ module.exports = {
   createMateria,
   getCursos,
   createCurso,
+  updateCurso,
   getDocentes,
   getDirectorDashboard,
 };

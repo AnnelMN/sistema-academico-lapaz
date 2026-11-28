@@ -25,6 +25,11 @@ export const createCurso = async (cursoData) => {
   return response.data;
 };
 
+export const updateCurso = async (id, cursoData) => {
+  const response = await api.put(`/api/academico/cursos/${encodeURIComponent(id)}`, cursoData);
+  return response.data;
+};
+
 export const getDocentes = async () => {
   const response = await api.get('/api/academico/docentes');
   return response.data;
