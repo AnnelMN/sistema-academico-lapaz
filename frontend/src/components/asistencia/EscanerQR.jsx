@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import jsQR from 'jsqr';
 import { Camera, CameraOff, CheckCircle, AlertCircle, Info, ArrowLeft, Users } from 'lucide-react';
 import { getEstudiantesConAsistencia, registrarAsistenciaQR } from '../../services/asistencia.service';
+import { hoyLaPaz, fechaLarga } from '../../utils/fechaLaPaz';
 
 // Escáner de QR para registrar ASISTENCIA (PRESENTE) de hoy.
 // - El código lo valida el SERVIDOR; aquí solo se lee la cámara.
@@ -11,9 +12,6 @@ const INTERVALO_LECTURA_MS = 200;     // frecuencia de análisis de la cámara
 const PAUSA_TRAS_RESULTADO_MS = 1500; // evita lecturas repetidas seguidas
 const IGNORAR_MISMO_CODIGO_MS = 60000; // el mismo código (≤ 60 s de vida) solo se envía una vez
 
-const hoyLaPaz = () => new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'America/La_Paz', year: 'numeric', month: '2-digit', day: '2-digit',
-}).format(new Date());
 
 const MENSAJE_CAMARA = {
   NotAllowedError: 'Permiso de cámara denegado. Habilítalo en la configuración del navegador.',
@@ -21,12 +19,15 @@ const MENSAJE_CAMARA = {
   NotReadableError: 'La cámara está siendo usada por otra aplicación.',
 };
 
-const ESTILO_RESULTADO = {
-  exito: 'bg-green-50 text-green-700 border border-green-100',
-  aviso: 'bg-amber-50 text-amber-700 border border-amber-100',
-  error: 'bg-red-50 text-red-700 border border-red-100',
-  info: 'bg-blue-50 text-blue-700 border border-blue-100',
+const COLOR_RESULTADO = {
+  exito: 'var(--ios-green)',
+  aviso: 'var(--ios-orange)',
+  error: 'var(--ios-red)',
+  info: 'var(--ios-blue)',
 };
+
+const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+const etiqueta = 'block text-[10px] font-bold uppercase tracking-wider mb-1';
 
 export default function EscanerQR({ materias, materiaId, onCambiarMateria, onVolver }) {
   const videoRef = useRef(null);
@@ -172,67 +173,64 @@ export default function EscanerQR({ materias, materiaId, onCambiarMateria, onVol
       {/* Resumen en tiempo real */}
       <div className="grid grid-cols-3 gap-3">
         {[
-          { label: 'Inscritos', value: inscritos, color: 'text-slate-600' },
-          { label: 'Presentes', value: presentes, color: 'text-[#16a34a]' },
-          { label: 'Pendientes', value: inscritos - registrados, color: 'text-[#9ca3af]' },
+          { label: 'Inscritos', value: inscritos, color: 'var(--ios-blue)' },
+          { label: 'Presentes', value: presentes, color: 'var(--ios-green)' },
+          { label: 'Pendientes', value: inscritos - registrados, color: 'var(--ios-tertiary)' },
         ].map(({ label, value, color }) => (
-          <div key={label} className="bg-white rounded-lg p-3 shadow-sm border border-slate-100 text-center">
-            <div className={`text-[22px] font-bold ${color}`}>{value}</div>
-            <div className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">{label}</div>
+          <div key={label} className="ios-card p-3 text-center">
+            <div className="text-[24px] font-extrabold" style={{ color }}>{value}</div>
+            <div className="text-[10px] uppercase font-bold tracking-wider" style={{ color: 'var(--ios-tertiary)' }}>{label}</div>
           </div>
         ))}
       </div>
 
       {/* Controles */}
-      <div className="bg-white p-4 rounded-lg shadow-sm border border-slate-100 flex flex-wrap gap-3 items-end">
+      <div className="ios-card p-4 flex flex-wrap gap-3 items-end">
         <div className="flex-1 min-w-[200px]">
-          <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Materia y Curso</label>
+          <label className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Materia y curso</label>
           <select
             value={materiaId}
             onChange={(e) => onCambiarMateria(e.target.value)}
-            className="w-full border border-slate-200 rounded-md px-3 py-2 text-[12px] text-slate-600 outline-none focus:ring-1 focus:ring-red-500 bg-white"
+            className="ios-input w-full text-[12px]"
           >
             {materias.map((m) => (
-              <option key={m.id} value={m.id}>{m.curso.nivel}ro {m.curso.paralelo} — {m.materia.nombre}</option>
+              <option key={m.id} value={m.id}>{m.curso.nivel}° {m.curso.paralelo} — {m.materia.nombre}</option>
             ))}
           </select>
         </div>
-        <div className="text-[11px] text-slate-500 pb-2">Fecha: <strong>{fecha}</strong> (hoy)</div>
+        <div className="text-[12px] pb-2 capitalize" style={{ color: 'var(--ios-secondary)' }}>
+          Hoy: <strong style={{ color: 'var(--ios-label)' }}>{fechaLarga(fecha)}</strong>
+        </div>
 
-        {camara === 'detenida' ? (
-          <button
-            type="button"
-            onClick={iniciar}
-            className="bg-[#4a90e2] text-white text-[11px] font-bold px-5 py-2.5 rounded-md hover:bg-blue-600 transition-colors flex items-center gap-2"
-          >
-            <Camera size={14} /> Iniciar escáner
+        <div className="flex flex-wrap gap-2 ml-auto">
+          {camara === 'detenida' ? (
+            <button type="button" onClick={iniciar} className="ios-btn-primary text-[12px] flex items-center gap-2">
+              <Camera size={14} /> Iniciar escáner
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={detener}
+              className="text-[12px] font-bold px-5 py-2.5 rounded-xl flex items-center gap-2 transition-all active:scale-95"
+              style={{ color: 'var(--ios-red)', backgroundColor: 'var(--ios-red-light)' }}
+            >
+              <CameraOff size={14} /> Detener escáner
+            </button>
+          )}
+          <button type="button" onClick={volver} className="ios-btn-ghost text-[12px] flex items-center gap-2">
+            <ArrowLeft size={14} /> Volver al registro manual
           </button>
-        ) : (
-          <button
-            type="button"
-            onClick={detener}
-            className="bg-white border border-red-200 text-red-600 text-[11px] font-bold px-5 py-2.5 rounded-md hover:bg-red-50 transition-colors flex items-center gap-2"
-          >
-            <CameraOff size={14} /> Detener escáner
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={volver}
-          className="bg-white border border-slate-200 text-slate-600 text-[11px] font-bold px-5 py-2.5 rounded-md hover:bg-slate-50 transition-colors flex items-center gap-2"
-        >
-          <ArrowLeft size={14} /> Volver al registro manual
-        </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         {/* Cámara y área de lectura */}
         <div className="space-y-3">
-          <div className="relative bg-slate-900 rounded-lg overflow-hidden aspect-[4/3]">
+          <div className="relative rounded-3xl overflow-hidden aspect-[4/3]" style={{ backgroundColor: '#0F172A' }}>
             <video ref={videoRef} className="w-full h-full object-cover" playsInline muted />
             {camara !== 'activa' && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-300 text-[12px] gap-2">
-                <Camera size={28} />
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-[12px] gap-2" style={{ color: 'rgba(255,255,255,0.7)' }}>
+                <Camera size={30} />
                 {camara === 'iniciando' ? 'Iniciando cámara…' : 'Cámara detenida'}
               </div>
             )}
@@ -245,11 +243,16 @@ export default function EscanerQR({ materias, materiaId, onCambiarMateria, onVol
           <canvas ref={canvasRef} className="hidden" />
 
           {resultado && (
-            <div className={`p-3 rounded-md flex items-start gap-3 text-[12px] ${ESTILO_RESULTADO[resultado.tipo]}`} role="status" aria-live="polite">
+            <div
+              className="p-3 rounded-2xl flex items-start gap-3 text-[12px]"
+              role="status"
+              aria-live="polite"
+              style={{ color: COLOR_RESULTADO[resultado.tipo], backgroundColor: tinte(COLOR_RESULTADO[resultado.tipo]) }}
+            >
               <Icono size={18} className="flex-shrink-0 mt-0.5" />
               <div>
                 <div className="font-bold text-[13px]">{resultado.titulo}</div>
-                <div>{resultado.texto}</div>
+                <div style={{ color: 'var(--ios-label)' }}>{resultado.texto}</div>
               </div>
             </div>
           )}
@@ -257,34 +260,34 @@ export default function EscanerQR({ materias, materiaId, onCambiarMateria, onVol
 
         {/* Últimos escaneos y pendientes */}
         <div className="space-y-4">
-          <div className="bg-white rounded-lg shadow-sm border border-slate-100 p-4">
-            <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">Registrados por QR en esta sesión</div>
+          <div className="ios-card p-4">
+            <div className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Registrados por QR en esta sesión</div>
             {escaneos.length === 0 ? (
-              <div className="text-[12px] text-slate-400">Todavía ninguno.</div>
+              <div className="text-[12px]" style={{ color: 'var(--ios-tertiary)' }}>Todavía ninguno.</div>
             ) : (
-              <ul className="space-y-1">
+              <ul className="space-y-1.5 mt-2">
                 {escaneos.map((e) => (
-                  <li key={`${e.id}-${e.hora.getTime()}`} className="flex justify-between text-[12px] text-slate-700">
-                    <span className="flex items-center gap-2"><CheckCircle size={13} className="text-green-600" />{e.nombre}</span>
-                    <span className="text-slate-400">{e.hora.toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' })}</span>
+                  <li key={`${e.id}-${e.hora.getTime()}`} className="flex justify-between text-[12px]" style={{ color: 'var(--ios-label)' }}>
+                    <span className="flex items-center gap-2"><CheckCircle size={13} style={{ color: 'var(--ios-green)' }} />{e.nombre}</span>
+                    <span style={{ color: 'var(--ios-tertiary)' }}>{e.hora.toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' })}</span>
                   </li>
                 ))}
               </ul>
             )}
           </div>
 
-          <div className="bg-white rounded-lg shadow-sm border border-slate-100 p-4">
-            <div className="flex items-center gap-2 text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+          <div className="ios-card p-4">
+            <div className={`${etiqueta} flex items-center gap-2`} style={{ color: 'var(--ios-secondary)' }}>
               <Users size={12} /> Pendientes ({pendientes.length})
             </div>
             {pendientes.length === 0 ? (
-              <div className="text-[12px] text-slate-400">Todos los estudiantes tienen registro hoy.</div>
+              <div className="text-[12px]" style={{ color: 'var(--ios-tertiary)' }}>Todos los estudiantes tienen registro hoy.</div>
             ) : (
               <>
-                <ul className="text-[12px] text-slate-600 space-y-0.5 max-h-48 overflow-y-auto">
+                <ul className="text-[12px] space-y-0.5 max-h-48 overflow-y-auto mt-2" style={{ color: 'var(--ios-label)' }}>
                   {pendientes.map((e) => <li key={e.id}>{e.nombre}</li>)}
                 </ul>
-                <div className="text-[11px] text-slate-400 mt-2">
+                <div className="text-[11px] mt-2" style={{ color: 'var(--ios-tertiary)' }}>
                   No se marcan como ausentes automáticamente: complétalos en el registro manual.
                 </div>
               </>

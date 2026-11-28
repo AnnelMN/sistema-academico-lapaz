@@ -1,79 +1,57 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import SidebarLayout from '../../components/layout/SidebarLayout';
 import { getMisMaterias } from '../../services/notas.service';
 import { getEstudiantesConAsistencia, registrarAsistencia } from '../../services/asistencia.service';
-import { Save, CheckCircle, AlertCircle, Info, Users, ClipboardList, QrCode } from 'lucide-react';
+import { Save, CheckCircle, AlertCircle, Info, Users, ClipboardList, QrCode, Loader2, AlertTriangle } from 'lucide-react';
 import EscanerQR from '../../components/asistencia/EscanerQR';
+import CabeceraAsistencia from '../../components/asistencia/CabeceraAsistencia';
+import ResumenAsistenciaDia from '../../components/asistencia/ResumenAsistenciaDia';
+import BarraPorcentaje from '../../components/asistencia/BarraPorcentaje';
+import { MENU_PROFESOR } from '../../constants/menuProfesor';
+import { ESTADOS_ASISTENCIA, LIMITE_FALTAS } from '../../constants/estadosAsistencia';
+import { hoyLaPaz } from '../../utils/fechaLaPaz';
 
 // ─── Helpers ─────────────────────────────────
-const today = () => new Date().toISOString().split('T')[0];
+// Fecha de hoy en La Paz (no en UTC)
+const today = hoyLaPaz;
 
-const LIMITE_FALTAS = 5;
+const tinte = (color, pct = 16) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 
-const menuGroups = [
-  {
-    title: 'Mi Panel',
-    items: [
-      { label: 'Dashboard',       path: '/profesor',           dotColor: 'bg-[#60a5fa]', exact: true },
-      { label: 'Registrar notas', path: '/profesor/notas',     dotColor: 'bg-[#fb923c]' },
-      { label: 'Asistencia',      path: '/profesor/asistencia',dotColor: 'bg-[#34d399]' },
-    ]
-  },
-  {
-    title: 'Consultas',
-    items: [
-      { label: 'Predicción IA', path: '/profesor/predicciones', dotColor: 'bg-[#a78bfa]' },
-      { label: 'Mi horario',    path: '/profesor/horario',       dotColor: 'bg-[#fbbf24]' },
-      { label: 'Reportes',      path: '/profesor/reportes',      dotColor: 'bg-[#9ca3af]' },
-    ]
-  }
-];
-
-// ─── Status helpers ───────────────────────────
-// Códigos del registro oficial: P presente, F falta, A atraso, L licencia.
-// En la BD la falta es AUSENTE y la licencia es JUSTIFICADO.
-const ESTADO_CONFIG = {
-  PRESENTE:    { label: 'P', nombre: 'Presente', activeClass: 'bg-[#d1fae5] text-[#065f46] border-[#34d399]' },
-  AUSENTE:     { label: 'F', nombre: 'Falta',    activeClass: 'bg-[#fee2e2] text-[#b91c1c] border-[#f87171]' },
-  ATRASO:      { label: 'A', nombre: 'Atraso',   activeClass: 'bg-[#ffedd5] text-[#9a3412] border-[#fb923c]' },
-  JUSTIFICADO: { label: 'L', nombre: 'Licencia', activeClass: 'bg-[#dbeafe] text-[#1e40af] border-[#60a5fa]' },
-};
-
-function AsistenciaToggle({ estado, onChange }) {
+// Botones P / F / A / L de cada estudiante
+function AsistenciaToggle({ estado, onChange, nombre }) {
   return (
-    <div className="inline-flex rounded-md overflow-hidden border border-slate-200">
-      {Object.entries(ESTADO_CONFIG).map(([key, cfg]) => (
-        <button
-          key={key}
-          onClick={() => onChange(key)}
-          title={cfg.nombre}
-          aria-label={cfg.nombre}
-          aria-pressed={estado === key}
-          className={`w-8 h-8 flex items-center justify-center text-[11px] font-bold border-r last:border-r-0 border-slate-200 transition-colors ${
-            estado === key ? cfg.activeClass : 'bg-white text-slate-400 hover:bg-slate-50'
-          }`}
-        >
-          {cfg.label}
-        </button>
-      ))}
+    <div className="inline-flex gap-1 p-1 rounded-xl" style={{ backgroundColor: 'var(--ios-bg)' }} role="group" aria-label={`Asistencia de ${nombre}`}>
+      {Object.entries(ESTADOS_ASISTENCIA).map(([key, cfg]) => {
+        const activo = estado === key;
+        return (
+          <button
+            key={key}
+            type="button"
+            onClick={() => onChange(key)}
+            title={cfg.nombre}
+            aria-label={cfg.nombre}
+            aria-pressed={activo}
+            className="w-9 h-9 rounded-lg flex items-center justify-center text-[12px] font-extrabold transition-all active:scale-95"
+            style={activo
+              ? { color: cfg.color, backgroundColor: tinte(cfg.color, 18), boxShadow: `inset 0 0 0 1.5px ${cfg.color}` }
+              : { color: 'var(--ios-tertiary)', backgroundColor: 'transparent' }}
+          >
+            {cfg.codigo}
+          </button>
+        );
+      })}
     </div>
   );
 }
 
-function BarraAsistencia({ porcentaje }) {
-  if (porcentaje === null) {
-    return <span className="text-[10px] text-slate-300 italic">Sin registros</span>;
-  }
-  const color = porcentaje >= 80 ? 'bg-green-500' : porcentaje >= 60 ? 'bg-amber-400' : 'bg-red-500';
-  return (
-    <div className="flex items-center gap-2 w-28">
-      <div className="flex-1 bg-slate-100 h-1.5 rounded-full overflow-hidden">
-        <div className={`h-full ${color} rounded-full`} style={{ width: `${porcentaje}%` }} />
-      </div>
-      <span className="text-[11px] font-bold text-slate-600 w-8 text-right">{porcentaje}%</span>
-    </div>
-  );
-}
+const Iniciales = ({ nombre }) => (
+  <span
+    className="w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-bold flex-shrink-0"
+    style={{ backgroundColor: 'var(--ios-surface-2)', color: 'var(--ios-secondary)' }}
+  >
+    {(nombre || '').split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase()}
+  </span>
+);
 
 // ─── Main Component ───────────────────────────
 export default function RegistroAsistencia() {
@@ -112,17 +90,10 @@ export default function RegistroAsistencia() {
   }, [materiaId, fecha]);
 
   useEffect(() => {
+    // Recarga la lista al cambiar de materia o fecha (muestra «Cargando…» mientras tanto)
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     cargarEstudiantes();
   }, [cargarEstudiantes]);
-
-  // KPIs en tiempo real
-  const kpis = {
-    presentes:    estudiantes.filter(e => e.estadoHoy === 'PRESENTE').length,
-    faltas:       estudiantes.filter(e => e.estadoHoy === 'AUSENTE').length,
-    atrasos:      estudiantes.filter(e => e.estadoHoy === 'ATRASO').length,
-    licencias:    estudiantes.filter(e => e.estadoHoy === 'JUSTIFICADO').length,
-    sinMarcar:    estudiantes.filter(e => e.estadoHoy === null).length,
-  };
 
   const handleEstadoChange = (idx, nuevoEstado) => {
     setEstudiantes(prev => {
@@ -168,18 +139,20 @@ export default function RegistroAsistencia() {
     }
   };
 
+  const materiaActual = materias.find((m) => m.id === materiaId);
+  const colorMensaje = message?.type === 'success' ? 'var(--ios-green)' : message?.type === 'error' ? 'var(--ios-red)' : 'var(--ios-blue)';
+
   // ─── Render ─────────────────────────────────
   return (
     <SidebarLayout
-      menuGroups={menuGroups}
-      sidebarColor="bg-[#8B0000]"
-      headerTitle="Registro de Asistencia"
-      headerSubtitle="Control diario por materia y curso"
+      menuGroups={MENU_PROFESOR}
+      headerTitle="Asistencia"
+      headerSubtitle="Registro diario por materia y curso"
     >
       <div className="space-y-5">
 
-        {/* Modalidad de registro: manual (P/A/J) o rápido por QR (solo PRESENTE) */}
-        <div className="inline-flex rounded-md overflow-hidden border border-slate-200 bg-white" role="tablist">
+        {/* Modalidad de registro: manual (P/F/A/L) o rápido por QR (solo PRESENTE) */}
+        <div className="inline-flex gap-1 p-1 rounded-2xl" style={{ backgroundColor: 'var(--ios-surface)', boxShadow: 'var(--ios-shadow)' }} role="tablist">
           {[
             { id: 'manual', label: 'Registro manual', Icono: ClipboardList },
             { id: 'qr',     label: 'Registro mediante QR', Icono: QrCode },
@@ -193,11 +166,12 @@ export default function RegistroAsistencia() {
                 if (id === 'manual' && modo === 'qr') cargarEstudiantes(); // muestra lo registrado por QR
                 setModo(id);
               }}
-              className={`px-4 py-2 text-[11px] font-bold flex items-center gap-2 border-r last:border-r-0 border-slate-200 transition-colors ${
-                modo === id ? 'bg-[#4a90e2] text-white' : 'text-slate-600 hover:bg-slate-50'
-              }`}
+              className="px-4 py-2 rounded-xl text-[12px] font-bold flex items-center gap-2 transition-all"
+              style={modo === id
+                ? { backgroundColor: 'var(--ios-blue)', color: '#FFFFFF' }
+                : { color: 'var(--ios-secondary)' }}
             >
-              <Icono size={14} /> {label}
+              <Icono size={15} /> {label}
             </button>
           ))}
         </div>
@@ -211,73 +185,62 @@ export default function RegistroAsistencia() {
           />
         ) : (<>
 
-        {/* KPI Cards */}
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-          {[
-            { label: 'Presentes',    value: kpis.presentes,    color: 'text-[#16a34a]' },
-            { label: 'Faltas',       value: kpis.faltas,       color: 'text-[#ef4444]' },
-            { label: 'Atrasos',      value: kpis.atrasos,      color: 'text-[#ea580c]' },
-            { label: 'Licencias',    value: kpis.licencias,    color: 'text-[#2563eb]' },
-            { label: 'Sin marcar',   value: kpis.sinMarcar,    color: 'text-[#9ca3af]' },
-          ].map(({ label, value, color }) => (
-            <div key={label} className="bg-white rounded-lg p-3 shadow-sm border border-slate-100 text-center">
-              <div className={`text-[22px] font-bold ${color}`}>{value}</div>
-              <div className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">{label}</div>
-            </div>
-          ))}
-        </div>
-
-        {/* Filters + Actions */}
-        <div className="bg-white p-4 rounded-lg shadow-sm border border-slate-100 flex flex-wrap gap-3 items-end">
-          <div className="flex-1 min-w-[200px]">
-            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Materia y Curso</label>
-            <select
-              value={materiaId}
-              onChange={e => setMateriaId(e.target.value)}
-              className="w-full border border-slate-200 rounded-md px-3 py-2 text-[12px] text-slate-600 outline-none focus:ring-1 focus:ring-red-500 bg-white"
-            >
-              {materias.map(m => (
-                <option key={m.id} value={m.id}>
-                  {m.curso.nivel}ro {m.curso.paralelo} — {m.materia.nombre}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1">Fecha</label>
-            <input
-              type="date"
-              value={fecha}
-              onChange={e => setFecha(e.target.value)}
-              className="border border-slate-200 rounded-md px-3 py-2 text-[12px] text-slate-600 outline-none focus:ring-1 focus:ring-red-500 bg-white"
-            />
-          </div>
-
+        <CabeceraAsistencia
+          materia={materiaActual}
+          fecha={fecha}
+          filtros={(
+            <>
+              <div className="flex-1 min-w-[200px]">
+                <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>Materia y curso</label>
+                <select
+                  value={materiaId}
+                  onChange={e => setMateriaId(e.target.value)}
+                  className="ios-input w-full text-[12px]"
+                >
+                  {materias.map(m => (
+                    <option key={m.id} value={m.id}>
+                      {m.curso.nivel}° {m.curso.paralelo} — {m.materia.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>Fecha</label>
+                <input
+                  type="date"
+                  value={fecha}
+                  max={today()}
+                  onChange={e => setFecha(e.target.value)}
+                  className="ios-input text-[12px]"
+                />
+              </div>
+            </>
+          )}
+        >
           <button
-            onClick={handleGuardar}
-            disabled={saving || loading}
-            className="bg-[#4a90e2] text-white text-[11px] font-bold px-5 py-2.5 rounded-md hover:bg-blue-600 transition-colors flex items-center gap-2 disabled:opacity-50"
-          >
-            <Save size={14} /> {saving ? 'Guardando...' : 'Guardar asistencia'}
-          </button>
-
-          <button
+            type="button"
             onClick={marcarTodosPresente}
             disabled={loading}
-            className="bg-white border border-slate-200 text-slate-600 text-[11px] font-bold px-5 py-2.5 rounded-md hover:bg-slate-50 transition-colors flex items-center gap-2 disabled:opacity-50"
+            className="ios-btn-ghost text-[12px] flex items-center gap-2"
           >
             <Users size={14} /> Marcar todos presente
           </button>
-        </div>
+          <button
+            type="button"
+            onClick={handleGuardar}
+            disabled={saving || loading}
+            className="ios-btn-primary text-[12px] flex items-center gap-2"
+          >
+            <Save size={14} /> {saving ? 'Guardando...' : 'Guardar asistencia'}
+          </button>
+        </CabeceraAsistencia>
 
-        {/* Message Banner */}
+        {/* Mensaje */}
         {message && (
-          <div className={`p-3 rounded-md flex items-center gap-3 text-[12px] font-medium ${
-            message.type === 'success' ? 'bg-green-50 text-green-700 border border-green-100' :
-            message.type === 'error'   ? 'bg-red-50 text-red-700 border border-red-100' :
-                                         'bg-blue-50 text-blue-700 border border-blue-100'
-          }`}>
+          <div
+            className="p-3 rounded-xl flex items-center gap-2 text-[12px] font-semibold"
+            style={{ color: colorMensaje, backgroundColor: tinte(colorMensaje, 12) }}
+          >
             {message.type === 'success' ? <CheckCircle size={15} /> :
              message.type === 'error'   ? <AlertCircle size={15} /> :
                                           <Info size={15} />}
@@ -285,27 +248,37 @@ export default function RegistroAsistencia() {
           </div>
         )}
 
-        {/* Attendance Table */}
-        <div className="bg-white rounded-lg shadow-sm border border-slate-100 overflow-hidden">
+        {!loading && estudiantes.length > 0 && <ResumenAsistenciaDia estudiantes={estudiantes} />}
+
+        {/* Lista del curso */}
+        <div className="ios-card overflow-x-auto p-0">
           <table className="w-full text-left">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-100">
-                <th className="px-5 py-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider w-2/5">Estudiante</th>
-                <th className="px-4 py-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider text-center">Estado hoy</th>
-                <th className="px-4 py-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider">Asistencia acum.</th>
-                <th className="px-4 py-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider text-center">Faltas</th>
+              <tr style={{ backgroundColor: 'var(--ios-bg)' }}>
+                {['N° · Estudiante', 'Asistencia de hoy', 'Asistencia acumulada', 'Faltas'].map((t, i) => (
+                  <th
+                    key={t}
+                    className={`px-4 py-3 text-[10px] font-bold uppercase tracking-wider ${i === 1 || i === 3 ? 'text-center' : ''}`}
+                    style={{ color: 'var(--ios-secondary)' }}
+                  >
+                    {t}
+                  </th>
+                ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-50">
+            <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="4" className="px-5 py-10 text-center text-slate-400 text-[12px]">
-                    Cargando estudiantes...
+                  <td colSpan="4" className="px-5 py-10">
+                    <div className="flex flex-col items-center gap-2">
+                      <Loader2 size={24} className="animate-spin" style={{ color: 'var(--ios-blue)' }} />
+                      <span className="text-[12px]" style={{ color: 'var(--ios-secondary)' }}>Cargando estudiantes...</span>
+                    </div>
                   </td>
                 </tr>
               ) : estudiantes.length === 0 ? (
                 <tr>
-                  <td colSpan="4" className="px-5 py-10 text-center text-slate-400 text-[12px]">
+                  <td colSpan="4" className="px-5 py-10 text-center text-[12px]" style={{ color: 'var(--ios-secondary)' }}>
                     No hay estudiantes registrados en este curso.
                   </td>
                 </tr>
@@ -315,38 +288,41 @@ export default function RegistroAsistencia() {
                   return (
                     <tr
                       key={est.id}
-                      className={`transition-colors ${enRiesgo ? 'bg-red-50 hover:bg-red-100/60' : 'hover:bg-slate-50/50'}`}
+                      style={{
+                        borderTop: '1px solid var(--ios-separator-2)',
+                        backgroundColor: enRiesgo ? tinte('var(--ios-red)', 7) : undefined,
+                      }}
                     >
-                      {/* Nombre */}
-                      <td className="px-5 py-3">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[12px] font-medium text-slate-700">{est.nombre}</span>
+                      <td className="px-4 py-2.5">
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-5 text-[11px] font-bold tabular-nums" style={{ color: 'var(--ios-tertiary)' }}>{idx + 1}</span>
+                          <Iniciales nombre={est.nombre} />
+                          <span className="text-[12.5px] font-semibold" style={{ color: 'var(--ios-label)' }}>{est.nombre}</span>
                           {enRiesgo && (
-                            <span className="text-[9px] font-bold bg-red-100 text-red-600 px-1.5 py-0.5 rounded uppercase tracking-wider">
-                              Límite
+                            <span
+                              className="flex items-center gap-1 text-[10px] font-bold px-1.5 py-0.5 rounded-md uppercase tracking-wide"
+                              style={{ color: 'var(--ios-red)', backgroundColor: tinte('var(--ios-red)', 14) }}
+                              title={`Supera el límite de ${LIMITE_FALTAS} faltas`}
+                            >
+                              <AlertTriangle size={11} /> Límite
                             </span>
                           )}
                         </div>
                       </td>
-
-                      {/* Toggle P/F/A/L */}
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-2.5">
                         <div className="flex justify-center">
                           <AsistenciaToggle
                             estado={est.estadoHoy}
+                            nombre={est.nombre}
                             onChange={nuevoEstado => handleEstadoChange(idx, nuevoEstado)}
                           />
                         </div>
                       </td>
-
-                      {/* Barra de asistencia */}
-                      <td className="px-4 py-3">
-                        <BarraAsistencia porcentaje={est.porcentajeAsistencia} />
+                      <td className="px-4 py-2.5">
+                        <BarraPorcentaje porcentaje={est.porcentajeAsistencia} />
                       </td>
-
-                      {/* Faltas */}
-                      <td className="px-4 py-3 text-center">
-                        <span className={`text-[13px] font-bold ${enRiesgo ? 'text-red-600' : 'text-slate-600'}`}>
+                      <td className="px-4 py-2.5 text-center">
+                        <span className="text-[13px] font-extrabold" style={{ color: enRiesgo ? 'var(--ios-red)' : 'var(--ios-label)' }}>
                           {est.faltas}
                         </span>
                       </td>
