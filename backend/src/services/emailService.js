@@ -86,7 +86,8 @@ exports.enviarNotificacionManual = async (emailDestino, estudianteNombre, tipoLa
 
 exports.enviarAlertaRiesgo = async (estudianteNombre, materia, riesgoInfo, emailDestino) => {
   try {
-    const probabilidad = (Number(riesgoInfo?.probabilidad) * 100).toFixed(1);
+    // Es la confianza del modelo en la categoría que predice, no la probabilidad de reprobar
+    const confianza = Math.round(Number(riesgoInfo?.probabilidad) * 100);
     return await enviar({
       to: emailDestino,
       subject: `Alerta Urgente de Rendimiento - ${textoPlano(estudianteNombre)}`,
@@ -99,9 +100,10 @@ exports.enviarAlertaRiesgo = async (estudianteNombre, materia, riesgoInfo, email
             <li style="margin-bottom: 10px;"><strong>Estudiante:</strong> ${escapeHtml(estudianteNombre)}</li>
             <li style="margin-bottom: 10px;"><strong>Materia:</strong> ${escapeHtml(materia)}</li>
             <li style="margin-bottom: 10px;"><strong>Nivel de Riesgo:</strong> <span style="color: #d32f2f; font-weight: bold;">ALTO</span></li>
-            <li><strong>Probabilidad calculada:</strong> ${escapeHtml(probabilidad)}%</li>
+            <li><strong>Confianza del modelo:</strong> ${escapeHtml(confianza)}% <span style="color: #666;">(qué tan seguro está el sistema de esta categoría; no es la probabilidad de reprobar)</span></li>
           </ul>
         </div>
+        <p>Riesgo Alto significa que, con las notas y la asistencia registradas hasta hoy, el estudiante podría terminar el año con 3 o más áreas reprobadas. Es una estimación orientativa: todavía hay tiempo para mejorar, y la valoración final es del docente y de la dirección.</p>
         <p>Le sugerimos ponerse en contacto con el docente o la dirección de la unidad educativa a la brevedad posible para conversar sobre estrategias de apoyo y mejorar la situación académica del estudiante.</p>
       `),
     });

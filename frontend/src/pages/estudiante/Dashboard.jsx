@@ -138,16 +138,15 @@ const EstudianteDashboard = () => {
     if (prediccion.nivelRiesgo === 'RIESGO_ALTO') {
       return caja('var(--ios-red-light)', 'var(--ios-red)', AlertTriangle, 'Riesgo Académico Alto', (
         <>
-          Probabilidad de reprobación: <strong>{(prediccion.probabilidad * 100).toFixed(1)}%</strong>.
-          Tu promedio de {prediccion.promedioNotas?.toFixed(1)} y asistencia de {prediccion.porcentajeAsistencia?.toFixed(1)}% activaron esta alerta. Contacta a tus profesores inmediatamente.
+          El modelo estima que podrías terminar el año con 3 o más áreas reprobadas (promedio {Math.round(prediccion.promedioNotas ?? 0)},
+          asistencia {Math.round(prediccion.porcentajeAsistencia ?? 0)}%). Todavía estás a tiempo: habla con tus profesores.
         </>
       ));
     }
     if (prediccion.nivelRiesgo === 'RIESGO_MEDIO') {
       return caja('var(--ios-orange-light)', 'var(--ios-orange)', AlertTriangle, 'Riesgo Académico Medio', (
         <>
-          Probabilidad de reprobación: <strong>{(prediccion.probabilidad * 100).toFixed(1)}%</strong>.
-          Estás en el límite. Mejora tu constancia y asistencia para evitar caer en riesgo alto.
+          El modelo estima que podrías terminar el año con 1 o 2 áreas reprobadas. Mejora tu constancia y asistencia para evitar caer en riesgo alto.
         </>
       ));
     }

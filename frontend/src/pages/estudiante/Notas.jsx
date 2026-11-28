@@ -366,7 +366,7 @@ const Notas = () => {
               </strong>.
             </p>
             <div className="mt-1.5 text-[11px]" style={{ color: 'var(--ios-tertiary)' }}>
-              Probabilidad estimada de dificultades: {(prediccion.probabilidad * 100).toFixed(1)}% · resultado orientativo: tus profesores y el director toman la decisión final.
+              Confianza del modelo en esta categoría: {Math.round(prediccion.probabilidad * 100)}% (no es la probabilidad de reprobar) · resultado orientativo: tus profesores y el director toman la decisión final.
             </div>
           </div>
         </div>
