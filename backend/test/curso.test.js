@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  validarDatosCurso, listarCursos, crearCurso, actualizarCurso,
+  validarDatosCurso, listarCursos, crearCurso, actualizarCurso, listarEstudiantesCurso,
 } = require('../src/services/cursoService');
 
 // BD simulada con lo que usa el servicio (incluye el índice único nivel + paralelo)
@@ -152,4 +152,35 @@ test('edición: no permite quedar igual a otro curso; curso inexistente → 404'
   assert.equal(db.datos.cursos.find((c) => c.id === 'c1').paralelo, 'A');
   assert.equal((await actualizarCurso(db, 'no-existe', { nivel: 5, paralelo: 'C' })).status, 404);
   assert.equal((await actualizarCurso(db, 'c1', { nivel: 9, paralelo: 'C' })).status, 400);
+});
+
+test('estudiantes del curso: solo activos, ordenados y solo con id y nombre', async () => {
+  const consultas = [];
+  const db = {
+    curso: { findUnique: async ({ where }) => (where.id === 'c1' ? { id: 'c1', nivel: 3, paralelo: 'A' } : null) },
+    estudiante: {
+      findMany: async (args) => {
+        consultas.push(args);
+        const filas = [
+          { id: 'e2', cursoId: 'c1', activo: true, usuario: { nombre: 'Zoe Quispe', email: 'z@x.bo' }, emailTutor: 't@x.bo' },
+          { id: 'e1', cursoId: 'c1', activo: true, usuario: { nombre: 'Ana Mamani', email: 'a@x.bo' }, emailTutor: 't@x.bo' },
+          { id: 'e3', cursoId: 'c1', activo: false, usuario: { nombre: 'Luis Inactivo', email: 'l@x.bo' }, emailTutor: 't@x.bo' },
+          { id: 'e4', cursoId: 'c2', activo: true, usuario: { nombre: 'Otro Curso', email: 'o@x.bo' }, emailTutor: 't@x.bo' },
+        ];
+        return filas
+          .filter((e) => e.cursoId === args.where.cursoId && e.activo === args.where.usuario.activo)
+          .sort((a, b) => a.usuario.nombre.localeCompare(b.usuario.nombre))
+          .map((e) => ({ id: e.id, usuario: { nombre: e.usuario.nombre } }));
+      },
+    },
+  };
+  const r = await listarEstudiantesCurso(db, 'c1');
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.curso, { id: 'c1', nivel: 3, paralelo: 'A' });
+  assert.deepEqual(r.body.estudiantes, [{ id: 'e1', nombre: 'Ana Mamani' }, { id: 'e2', nombre: 'Zoe Quispe' }]);
+  // La consulta pide solo activos y solo el nombre (nunca correos, tutor, notas ni asistencia)
+  assert.deepEqual(consultas[0].where, { cursoId: 'c1', usuario: { activo: true } });
+  assert.deepEqual(consultas[0].select, { id: true, usuario: { select: { nombre: true } } });
+  assert.equal((await listarEstudiantesCurso(db, 'no-existe')).status, 404);
+  assert.equal((await listarEstudiantesCurso(db, '')).status, 400);
 });

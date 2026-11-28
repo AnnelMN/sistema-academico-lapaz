@@ -63,6 +63,17 @@ const createCurso = async (req, res) => {
   }
 };
 
+// Estudiantes activos del curso: solo nombre (services/cursoService.js)
+const getEstudiantesCurso = async (req, res) => {
+  try {
+    const { status, body } = await cursoService.listarEstudiantesCurso(prisma, req.params.id);
+    res.status(status).json(body);
+  } catch (error) {
+    console.error('Error fetching estudiantes del curso:', error);
+    res.status(500).json({ error: 'No se pudo cargar la lista de estudiantes' });
+  }
+};
+
 const updateCurso = async (req, res) => {
   try {
     const { status, body } = await cursoService.actualizarCurso(prisma, req.params.id, req.body);
@@ -246,6 +257,7 @@ module.exports = {
   getCursos,
   createCurso,
   updateCurso,
+  getEstudiantesCurso,
   getDocentes,
   getDirectorDashboard,
 };

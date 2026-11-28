@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Plus, Search, School, Users, Edit2, X, Loader2, CheckCircle, AlertCircle, CalendarClock, Info, Lock,
+  Plus, Search, School, Users, Edit2, X, Loader2, CheckCircle, AlertCircle, CalendarClock, Info, Lock, ChevronRight,
 } from 'lucide-react';
-import { getCursos, createCurso, updateCurso } from '../../services/academico.service';
+import { getCursos, createCurso, updateCurso, getEstudiantesCurso } from '../../services/academico.service';
 
 // Gestión de cursos (rol ADMINISTRATIVO). Los datos vienen del servidor:
 // GET /api/academico/cursos devuelve cada curso con sus estudiantes activos y materias programadas.
@@ -41,6 +41,21 @@ export default function Cursos() {
   const [form, setForm] = useState({ nivel: null, paralelo: null });
   const [errorForm, setErrorForm] = useState('');
   const [guardando, setGuardando] = useState(false);
+
+  // Lista de estudiantes activos de un curso: { curso, estudiantes, cargando, error }
+  const [lista, setLista] = useState(null);
+  const [filtroLista, setFiltroLista] = useState('');
+
+  const verEstudiantes = async (curso) => {
+    setFiltroLista('');
+    setLista({ curso, estudiantes: [], cargando: true, error: '' });
+    try {
+      const data = await getEstudiantesCurso(curso.id);
+      setLista({ curso, estudiantes: data.estudiantes || [], cargando: false, error: '' });
+    } catch (err) {
+      setLista({ curso, estudiantes: [], cargando: false, error: err.response?.data?.error || 'No se pudo cargar la lista de estudiantes' });
+    }
+  };
 
   const cargar = async () => {
     try {
@@ -291,9 +306,22 @@ export default function Cursos() {
                               </button>
                             </div>
                             <div className="mt-3 space-y-1 text-[11.5px] font-semibold">
-                              <div className="flex items-center gap-1.5" style={{ color: c.estudiantesActivos ? 'var(--ios-label)' : 'var(--ios-tertiary)' }}>
-                                <Users size={13} /> {plural(c.estudiantesActivos ?? 0, 'estudiante', 'estudiantes')}
-                              </div>
+                              {c.estudiantesActivos ? (
+                                <button
+                                  type="button"
+                                  onClick={() => verEstudiantes(c)}
+                                  className="w-full flex items-center gap-1.5 -mx-1 px-1 py-0.5 rounded-md text-left transition-all hover:underline"
+                                  style={{ color: 'var(--ios-blue)' }}
+                                  title={`Ver estudiantes de ${nombreCurso(c)}`}
+                                >
+                                  <Users size={13} /> {plural(c.estudiantesActivos, 'estudiante', 'estudiantes')}
+                                  <ChevronRight size={13} className="ml-auto" />
+                                </button>
+                              ) : (
+                                <div className="flex items-center gap-1.5" style={{ color: 'var(--ios-tertiary)' }}>
+                                  <Users size={13} /> 0 estudiantes
+                                </div>
+                              )}
                               <div className="flex items-center gap-1.5" style={{ color: 'var(--ios-tertiary)' }}>
                                 <CalendarClock size={13} /> {plural(c.materiasProgramadas ?? 0, 'materia', 'materias')} en horario
                               </div>
@@ -311,6 +339,86 @@ export default function Cursos() {
             </div>
           )}
         </>
+      )}
+
+      {/* Lista de estudiantes activos del curso */}
+      {lista && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(0,0,0,0.35)', backdropFilter: 'blur(4px)' }}
+          role="dialog" aria-modal="true" aria-labelledby="titulo-lista-curso"
+          onClick={() => setLista(null)}>
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl max-h-[85vh] flex flex-col overflow-hidden"
+            style={{ backgroundColor: 'var(--ios-surface)', boxShadow: 'var(--ios-shadow-md)' }}
+          >
+            <div className="px-6 py-4 flex items-center justify-between gap-3" style={{ borderBottom: '1px solid var(--ios-separator-2)' }}>
+              <div className="flex items-center gap-3">
+                <span className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ color: 'var(--ios-green)', backgroundColor: 'var(--ios-green-light)' }}>
+                  <Users size={17} />
+                </span>
+                <div>
+                  <h3 id="titulo-lista-curso" className="text-[16px] font-bold" style={{ color: 'var(--ios-label)' }}>
+                    Estudiantes de {nombreCurso(lista.curso)}
+                  </h3>
+                  <p className="text-[11px]" style={{ color: 'var(--ios-secondary)' }}>
+                    {lista.cargando ? 'Cargando…' : `${plural(lista.estudiantes.length, 'estudiante activo', 'estudiantes activos')} · orden alfabético`}
+                  </p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setLista(null)} aria-label="Cerrar" className="p-2 rounded-xl" style={{ color: 'var(--ios-secondary)', backgroundColor: 'var(--ios-bg)' }}>
+                <X size={16} />
+              </button>
+            </div>
+
+            {lista.estudiantes.length > 8 && (
+              <div className="px-6 pt-4">
+                <div className="relative">
+                  <input
+                    type="search"
+                    value={filtroLista}
+                    onChange={(e) => setFiltroLista(e.target.value)}
+                    placeholder="Buscar estudiante…"
+                    className="ios-input pl-10"
+                    aria-label="Buscar estudiante"
+                  />
+                  <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--ios-tertiary)' }} />
+                </div>
+              </div>
+            )}
+
+            <div className="p-4 overflow-y-auto">
+              {lista.cargando ? (
+                <div className="flex flex-col items-center gap-2 py-8">
+                  <Loader2 size={24} className="animate-spin" style={{ color: 'var(--ios-blue)' }} />
+                  <span className="text-[12px]" style={{ color: 'var(--ios-secondary)' }}>Cargando estudiantes…</span>
+                </div>
+              ) : lista.error ? (
+                <div role="alert" className="p-3 rounded-xl flex items-start gap-2 text-[12px] font-semibold" style={{ color: 'var(--ios-red)', backgroundColor: 'var(--ios-red-light)' }}>
+                  <AlertCircle size={15} className="flex-shrink-0 mt-0.5" /> {lista.error}
+                </div>
+              ) : lista.estudiantes.length === 0 ? (
+                <p className="text-center text-[13px] py-8" style={{ color: 'var(--ios-secondary)' }}>Este curso no tiene estudiantes activos.</p>
+              ) : (
+                <ol className="space-y-1">
+                  {lista.estudiantes
+                    .map((e, i) => ({ ...e, n: i + 1 }))
+                    .filter((e) => normalizar(e.nombre).includes(normalizar(filtroLista.trim())))
+                    .map((e) => (
+                      <li key={e.id} className="flex items-center gap-3 px-3 py-2 rounded-xl" style={{ backgroundColor: 'var(--ios-bg)' }}>
+                        <span className="w-6 text-[11px] font-bold tabular-nums text-right" style={{ color: 'var(--ios-tertiary)' }}>{e.n}</span>
+                        <span className="w-8 h-8 rounded-full flex items-center justify-center text-[11px] font-bold flex-shrink-0"
+                          style={{ color: 'var(--ios-green)', backgroundColor: 'var(--ios-green-light)' }}>
+                          {e.nombre.split(' ').filter(Boolean).slice(0, 2).map((x) => x[0]).join('').toUpperCase()}
+                        </span>
+                        <span className="text-[13px] font-semibold" style={{ color: 'var(--ios-label)' }}>{e.nombre}</span>
+                      </li>
+                    ))}
+                </ol>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Modal nuevo / editar */}

@@ -146,6 +146,26 @@ async function actualizarCurso(db, id, body) {
   }
 }
 
+// Estudiantes ACTIVOS de un curso: solo id y nombre (ni correos, ni notas, ni asistencia).
+// Lo usa la pantalla de Cursos del Administrativo para saber quiénes están en el curso.
+async function listarEstudiantesCurso(db, id) {
+  if (typeof id !== 'string' || !id) return { status: 400, body: { error: 'Curso no válido.' } };
+  const curso = await db.curso.findUnique({ where: { id }, select: { id: true, nivel: true, paralelo: true } });
+  if (!curso) return { status: 404, body: { error: 'El curso no existe.' } };
+  const filas = await db.estudiante.findMany({
+    where: { cursoId: id, usuario: { activo: true } },
+    select: { id: true, usuario: { select: { nombre: true } } },
+    orderBy: { usuario: { nombre: 'asc' } },
+  });
+  return {
+    status: 200,
+    body: {
+      curso: { id: curso.id, nivel: curso.nivel, paralelo: curso.paralelo },
+      estudiantes: filas.map((e) => ({ id: e.id, nombre: e.usuario.nombre })),
+    },
+  };
+}
+
 module.exports = {
-  NIVELES, PARALELOS, validarDatosCurso, listarCursos, crearCurso, actualizarCurso,
+  NIVELES, PARALELOS, validarDatosCurso, listarCursos, crearCurso, actualizarCurso, listarEstudiantesCurso,
 };
