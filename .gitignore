@@ -60,3 +60,13 @@ microservicio-ia/dataset_original/
 
 # Documentos de la tesis (Word): se trabajan fuera del repositorio
 *.docx
+
+# Documentación de trabajo: tesis, entrevista y registros reales de estudiantes (menores): NUNCA subir
+Documentacion/
+
+# Dataset sintético generado (se vuelve a crear con dataset_sintetico/generar_dataset.py)
+microservicio-ia/dataset_sintetico/dataset_*.csv
+microservicio-ia/dataset_sintetico/DATASET_*.xlsx
+
+# Respaldos de modelos anteriores (en el repositorio solo va el modelo en uso)
+microservicio-ia/model/respaldo_*/
