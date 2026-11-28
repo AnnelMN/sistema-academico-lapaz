@@ -1,5 +1,8 @@
 import { useState, useEffect } from 'react';
-import { Plus, Edit2, Search, Power, X } from 'lucide-react';
+import {
+  Plus, Edit2, Search, Power, X, Users, GraduationCap, BookOpen, Briefcase, ShieldCheck, UserX,
+  Loader2, AlertCircle, Eye, EyeOff, Mail, School,
+} from 'lucide-react';
 import { getUsuarios, createUsuario, updateUsuario, toggleEstadoUsuario } from '../../services/usuarios.service';
 import { getCursos } from '../../services/academico.service';
 
@@ -11,19 +14,70 @@ const ETIQUETA_ROL = {
   ESTUDIANTE: 'Estudiante',
 };
 
+// Color e ícono de cada rol (el rojo queda reservado para avisos y desactivar)
+const ESTILO_ROL = {
+  DIRECTOR:       { color: '#8B5CF6',          icon: ShieldCheck,   plural: 'Director' },
+  PROFESOR:       { color: 'var(--ios-blue)',   icon: BookOpen,      plural: 'Docentes' },
+  ADMINISTRATIVO: { color: 'var(--ios-orange)', icon: Briefcase,     plural: 'Administrativos' },
+  ESTUDIANTE:     { color: 'var(--ios-green)',  icon: GraduationCap, plural: 'Estudiantes' },
+};
+
 // Roles que el Director puede crear (la cuenta de Director no se crea desde aquí)
 const ROLES_CREABLES = ['ESTUDIANTE', 'PROFESOR', 'ADMINISTRATIVO'];
 
 const FORM_VACIO = { nombre: '', email: '', password: '', rol: 'ESTUDIANTE', cursoId: '', emailTutor: '', especialidad: '' };
 
-const getRolBadge = (rol) => {
-  switch (rol) {
-    case 'DIRECTOR':      return 'ios-badge ios-badge-info';
-    case 'PROFESOR':      return 'ios-badge ios-badge-danger';
-    case 'ADMINISTRATIVO':return 'ios-badge ios-badge-warning';
-    case 'ESTUDIANTE':    return 'ios-badge ios-badge-success';
-    default:              return 'ios-badge ios-badge-neutral';
+const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+const iniciales = (nombre) => (nombre || '').split(' ').filter(Boolean).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
+
+const InsigniaRol = ({ rol }) => {
+  const estilo = ESTILO_ROL[rol];
+  if (!estilo) return <span className="ios-badge ios-badge-neutral">{rol}</span>;
+  const Icono = estilo.icon;
+  return (
+    <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full"
+      style={{ color: estilo.color, backgroundColor: tinte(estilo.color) }}>
+      <Icono size={11} /> {ETIQUETA_ROL[rol]}
+    </span>
+  );
+};
+
+const InsigniaEstado = ({ activo }) => (
+  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2 py-0.5 rounded-full"
+    style={{ color: activo ? 'var(--ios-green)' : 'var(--ios-tertiary)', backgroundColor: activo ? tinte('var(--ios-green)') : 'var(--ios-surface-2)' }}>
+    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: 'currentColor' }} />
+    {activo ? 'Activo' : 'Inactivo'}
+  </span>
+);
+
+const Avatar = ({ user }) => {
+  const color = ESTILO_ROL[user.rol]?.color || 'var(--ios-secondary)';
+  return (
+    <span className="w-9 h-9 rounded-full flex items-center justify-center text-[12px] font-bold flex-shrink-0"
+      style={{ color, backgroundColor: tinte(color, 16), opacity: user.activo ? 1 : 0.55 }}>
+      {iniciales(user.nombre)}
+    </span>
+  );
+};
+
+// Curso (y correo del tutor) del estudiante o especialidad del docente
+const DetalleUsuario = ({ user }) => {
+  if (user.estudiante?.curso) {
+    return (
+      <div className="text-[12px]" style={{ color: 'var(--ios-label)' }}>
+        <span className="flex items-center gap-1.5 font-semibold"><School size={12} /> {user.estudiante.curso.nivel}° {user.estudiante.curso.paralelo}</span>
+        {user.estudiante.emailTutor && (
+          <span className="flex items-center gap-1.5 text-[11px] mt-0.5" style={{ color: 'var(--ios-secondary)' }} title="Correo del tutor">
+            <Mail size={11} /> Tutor: {user.estudiante.emailTutor}
+          </span>
+        )}
+      </div>
+    );
   }
+  if (user.docente?.especialidad) {
+    return <span className="text-[12px]" style={{ color: 'var(--ios-label)' }}>{user.docente.especialidad}</span>;
+  }
+  return <span className="text-[12px]" style={{ color: 'var(--ios-tertiary)' }}>—</span>;
 };
 
 const etiquetaCampo = 'block text-[11px] font-semibold uppercase tracking-wider mb-1.5';
@@ -42,6 +96,7 @@ const Usuarios = () => {
   const [guardando, setGuardando]     = useState(false);
   const [confirmarEstado, setConfirmarEstado] = useState(null); // usuario a activar/desactivar
   const [errorPagina, setErrorPagina] = useState('');
+  const [verPassword, setVerPassword] = useState(false);
 
   const fetchUsuarios = async () => {
     try {
@@ -167,36 +222,115 @@ const Usuarios = () => {
     && (!filtroEstado || (filtroEstado === 'ACTIVO' ? u.activo : !u.activo))
   );
 
+  const conteo = (rol) => usuarios.filter((u) => u.rol === rol).length;
+  const inactivos = usuarios.filter((u) => !u.activo).length;
+  const pestanas = [
+    { valor: '', texto: 'Todos', n: usuarios.length },
+    ...['ESTUDIANTE', 'PROFESOR', 'ADMINISTRATIVO', 'DIRECTOR'].map((rol) => ({ valor: rol, texto: ESTILO_ROL[rol].plural, n: conteo(rol) })),
+  ];
+
+  const acciones = (user) => (
+    <div className="flex justify-end gap-1">
+      <button
+        type="button"
+        onClick={() => handleOpenModal(user)}
+        title="Editar"
+        aria-label={`Editar a ${user.nombre}`}
+        className="p-2 rounded-xl transition-all active:scale-95"
+        style={{ color: 'var(--ios-blue)', backgroundColor: 'var(--ios-blue-light)' }}
+      >
+        <Edit2 size={14} />
+      </button>
+      {user.rol !== 'DIRECTOR' && (
+        <button
+          type="button"
+          onClick={() => setConfirmarEstado(user)}
+          title={user.activo ? 'Desactivar' : 'Activar'}
+          aria-label={`${user.activo ? 'Desactivar' : 'Activar'} a ${user.nombre}`}
+          className="p-2 rounded-xl transition-all active:scale-95"
+          style={user.activo
+            ? { color: 'var(--ios-red)', backgroundColor: 'var(--ios-red-light)' }
+            : { color: 'var(--ios-green)', backgroundColor: 'var(--ios-green-light)' }}
+        >
+          <Power size={14} />
+        </button>
+      )}
+    </div>
+  );
+
   return (
     <div className="space-y-5">
 
-      {/* Header */}
-      <div className="flex justify-between items-center">
-        <div>
-          <h2 className="text-[20px] font-bold" style={{ color: 'var(--ios-label)' }}>
-            Gestión de Usuarios
-          </h2>
-          <p className="text-[13px] mt-0.5" style={{ color: 'var(--ios-secondary)' }}>
-            Crea docentes, administrativos y estudiantes, y activa o desactiva su acceso
-          </p>
+      {/* Encabezado */}
+      <div className="ios-card p-5 flex flex-wrap items-start justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <span className="w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0"
+            style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-blue)' }}>
+            <Users size={20} />
+          </span>
+          <div>
+            <h2 className="text-[18px] font-extrabold leading-tight" style={{ color: 'var(--ios-label)' }}>Gestión de usuarios</h2>
+            <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--ios-secondary)' }}>
+              Crea docentes, administrativos y estudiantes, y activa o desactiva su acceso
+            </p>
+          </div>
         </div>
-        <button
-          id="btn-nuevo-usuario"
-          onClick={() => handleOpenModal()}
-          className="ios-btn-primary text-[13px]"
-        >
+        <button id="btn-nuevo-usuario" onClick={() => handleOpenModal()} className="ios-btn-primary text-[13px] flex items-center gap-2">
           <Plus size={15} /> Nuevo usuario
         </button>
       </div>
 
       {errorPagina && (
-        <div className="ios-card p-3 text-[12px] text-red-600">{errorPagina}</div>
+        <div className="p-3 rounded-xl flex items-center gap-2 text-[12px] font-semibold" style={{ color: 'var(--ios-red)', backgroundColor: 'var(--ios-red-light)' }}>
+          <AlertCircle size={15} /> {errorPagina}
+        </div>
       )}
 
-      {/* Search + Filters + Stats */}
-      <div className="ios-card p-4 flex flex-col md:flex-row gap-4 items-center justify-between">
-        <div className="flex flex-col sm:flex-row gap-3 w-full md:w-auto">
-          <div className="relative w-full md:w-72">
+      {/* Indicadores */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {[
+          { icon: GraduationCap, texto: 'Estudiantes', valor: conteo('ESTUDIANTE'), color: ESTILO_ROL.ESTUDIANTE.color },
+          { icon: BookOpen, texto: 'Docentes', valor: conteo('PROFESOR'), color: ESTILO_ROL.PROFESOR.color },
+          { icon: Briefcase, texto: 'Administrativos', valor: conteo('ADMINISTRATIVO'), color: ESTILO_ROL.ADMINISTRATIVO.color },
+          { icon: UserX, texto: 'Inactivos', valor: inactivos, color: 'var(--ios-secondary)' },
+        ].map(({ icon: Icono, texto: t, valor, color }) => (
+          <div key={t} className="ios-card p-4 flex items-center gap-3">
+            <span className="w-10 h-10 rounded-2xl flex items-center justify-center flex-shrink-0" style={{ color, backgroundColor: tinte(color) }}>
+              <Icono size={19} />
+            </span>
+            <div>
+              <div className="text-[22px] font-extrabold leading-none" style={{ color: 'var(--ios-label)' }}>{loading ? '—' : valor}</div>
+              <div className="text-[10px] font-semibold uppercase tracking-wide mt-1" style={{ color: 'var(--ios-tertiary)' }}>{t}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Filtros */}
+      <div className="ios-card p-4 space-y-3">
+        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filtrar por rol">
+          {pestanas.map(({ valor, texto: t, n }) => {
+            const activa = filtroRol === valor;
+            return (
+              <button
+                key={t}
+                type="button"
+                role="tab"
+                aria-selected={activa}
+                onClick={() => setFiltroRol(valor)}
+                className="px-3 py-1.5 rounded-xl text-[12px] font-bold flex items-center gap-1.5 transition-all"
+                style={activa
+                  ? { backgroundColor: 'var(--ios-blue)', color: '#FFFFFF' }
+                  : { backgroundColor: 'var(--ios-bg)', color: 'var(--ios-secondary)' }}
+              >
+                {t}
+                <span className="text-[10px] px-1.5 rounded-md" style={{ backgroundColor: activa ? 'rgba(255,255,255,0.25)' : 'var(--ios-surface-2)' }}>{n}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1">
             <input
               type="text"
               placeholder="Buscar por nombre o correo..."
@@ -204,141 +338,133 @@ const Usuarios = () => {
               onChange={(e) => setSearch(e.target.value)}
               className="ios-input pl-10"
             />
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2" size={14}
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2" size={15}
               style={{ color: 'var(--ios-tertiary)' }} />
           </div>
-          <select value={filtroRol} onChange={(e) => setFiltroRol(e.target.value)} className="ios-select" aria-label="Filtrar por rol">
-            <option value="">Todos los roles</option>
-            {Object.entries(ETIQUETA_ROL).map(([valor, etiqueta]) => (
-              <option key={valor} value={valor}>{etiqueta}</option>
-            ))}
-          </select>
           <select value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)} className="ios-select" aria-label="Filtrar por estado">
             <option value="">Todos los estados</option>
             <option value="ACTIVO">Activos</option>
             <option value="INACTIVO">Inactivos</option>
           </select>
         </div>
-        <div className="flex gap-6">
-          <div className="text-center">
-            <div className="text-[18px] font-bold" style={{ color: 'var(--ios-label)' }}>{usuarios.length}</div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ios-secondary)' }}>Total</div>
+        {!loading && (
+          <div className="text-[11px] font-medium" style={{ color: 'var(--ios-tertiary)' }}>
+            Mostrando {filtered.length} de {usuarios.length} usuario{usuarios.length === 1 ? '' : 's'}
           </div>
-          <div className="text-center">
-            <div className="text-[18px] font-bold" style={{ color: 'var(--ios-green)' }}>
-              {usuarios.filter(u => u.activo).length}
-            </div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ios-secondary)' }}>Activos</div>
-          </div>
-        </div>
+        )}
       </div>
 
-      {/* Table */}
-      <div className="ios-card overflow-x-auto">
-        <table className="ios-table">
-          <thead>
-            <tr>
-              <th>Nombre y correo</th>
-              <th>Curso / especialidad</th>
-              <th>Rol</th>
-              <th>Estado</th>
-              <th className="text-right">Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={5} className="text-center py-8" style={{ color: 'var(--ios-secondary)' }}>
-                  Cargando usuarios...
-                </td>
-              </tr>
-            ) : filtered.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="text-center py-8" style={{ color: 'var(--ios-secondary)' }}>
-                  No se encontraron resultados
-                </td>
-              </tr>
-            ) : (
-              filtered.map((user) => (
-                <tr key={user.id}>
-                  <td>
-                    <div className="font-semibold text-[13px]" style={{ color: 'var(--ios-label)' }}>{user.nombre}</div>
-                    <div className="text-[11px]" style={{ color: 'var(--ios-secondary)' }}>{user.email}</div>
-                  </td>
-                  <td className="text-[12px]">
-                    {user.estudiante?.curso
-                      ? `${user.estudiante.curso.nivel}° ${user.estudiante.curso.paralelo}`
-                      : user.docente?.especialidad || '-'}
-                  </td>
-                  <td>
-                    <span className={getRolBadge(user.rol)}>{ETIQUETA_ROL[user.rol] || user.rol}</span>
-                  </td>
-                  <td>
-                    <span
-                      className="text-[12px] font-semibold"
-                      style={{ color: user.activo ? 'var(--ios-green)' : 'var(--ios-red)' }}
-                    >
-                      {user.activo ? '● Activo' : '● Inactivo'}
-                    </span>
-                  </td>
-                  <td className="text-right">
-                    <div className="flex justify-end gap-1">
-                      <button
-                        onClick={() => handleOpenModal(user)}
-                        title="Editar"
-                        aria-label={`Editar a ${user.nombre}`}
-                        className="p-2 rounded-xl transition-all hover:bg-[#EAF4FF]"
-                        style={{ color: 'var(--ios-secondary)' }}
-                      >
-                        <Edit2 size={14} />
-                      </button>
-                      {user.rol !== 'DIRECTOR' && (
-                        <button
-                          onClick={() => setConfirmarEstado(user)}
-                          title={user.activo ? 'Desactivar' : 'Activar'}
-                          aria-label={`${user.activo ? 'Desactivar' : 'Activar'} a ${user.nombre}`}
-                          className="p-2 rounded-xl transition-all"
-                          style={{ color: user.activo ? 'var(--ios-secondary)' : 'var(--ios-green)' }}
-                          onMouseEnter={e => { e.currentTarget.style.backgroundColor = user.activo ? '#FFECEB' : '#E8F8ED'; e.currentTarget.style.color = user.activo ? 'var(--ios-red)' : 'var(--ios-green)'; }}
-                          onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'transparent'; e.currentTarget.style.color = user.activo ? 'var(--ios-secondary)' : 'var(--ios-green)'; }}
-                        >
-                          <Power size={14} />
-                        </button>
-                      )}
-                    </div>
-                  </td>
+      {/* Lista */}
+      {loading ? (
+        <div className="flex flex-col items-center justify-center h-48 gap-3">
+          <Loader2 size={28} className="animate-spin" style={{ color: 'var(--ios-blue)' }} />
+          <p className="text-[13px] font-medium" style={{ color: 'var(--ios-secondary)' }}>Cargando usuarios...</p>
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="ios-card p-8 text-center">
+          <Search size={26} className="mx-auto mb-3" style={{ color: 'var(--ios-tertiary)' }} />
+          <p className="text-[13px]" style={{ color: 'var(--ios-secondary)' }}>No se encontraron resultados</p>
+        </div>
+      ) : (
+        <>
+          {/* Computadora: tabla */}
+          <div className="ios-card overflow-x-auto p-0 hidden md:block">
+            <table className="w-full text-left">
+              <thead>
+                <tr style={{ backgroundColor: 'var(--ios-bg)' }}>
+                  {['Usuario', 'Curso / especialidad', 'Rol', 'Estado', ''].map((t, i) => (
+                    <th key={i} className={`px-5 py-3 text-[10px] font-bold uppercase tracking-wider ${i === 4 ? 'text-right' : ''}`} style={{ color: 'var(--ios-secondary)' }}>
+                      {t || 'Acciones'}
+                    </th>
+                  ))}
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+              </thead>
+              <tbody>
+                {filtered.map((user) => (
+                  <tr key={user.id} style={{ borderTop: '1px solid var(--ios-separator-2)' }}>
+                    <td className="px-5 py-3">
+                      <div className="flex items-center gap-3">
+                        <Avatar user={user} />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[13px] truncate" style={{ color: user.activo ? 'var(--ios-label)' : 'var(--ios-secondary)' }}>{user.nombre}</div>
+                          <div className="text-[11px] truncate" style={{ color: 'var(--ios-secondary)' }}>{user.email}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-5 py-3"><DetalleUsuario user={user} /></td>
+                    <td className="px-5 py-3"><InsigniaRol rol={user.rol} /></td>
+                    <td className="px-5 py-3"><InsigniaEstado activo={user.activo} /></td>
+                    <td className="px-5 py-3">{acciones(user)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Celular: tarjetas */}
+          <div className="md:hidden space-y-3">
+            {filtered.map((user) => (
+              <div key={user.id} className="ios-card p-4">
+                <div className="flex items-start gap-3">
+                  <Avatar user={user} />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold text-[13px] truncate" style={{ color: 'var(--ios-label)' }}>{user.nombre}</div>
+                    <div className="text-[11px] truncate" style={{ color: 'var(--ios-secondary)' }}>{user.email}</div>
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      <InsigniaRol rol={user.rol} />
+                      <InsigniaEstado activo={user.activo} />
+                    </div>
+                  </div>
+                  {acciones(user)}
+                </div>
+                <div className="mt-3 pt-3" style={{ borderTop: '1px solid var(--ios-separator-2)' }}>
+                  <DetalleUsuario user={user} />
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
 
       {/* Confirmación de activar / desactivar */}
       {confirmarEstado && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(4px)' }}>
-          <div className="w-full max-w-md p-6 space-y-4"
-            style={{ backgroundColor: 'var(--ios-surface)', borderRadius: 'var(--ios-radius-lg)', boxShadow: 'var(--ios-shadow-md)' }}>
-            <h3 className="text-[16px] font-semibold" style={{ color: 'var(--ios-label)' }}>
-              {confirmarEstado.activo ? 'Desactivar' : 'Activar'} a {confirmarEstado.nombre}
-            </h3>
-            <p className="text-[13px]" style={{ color: 'var(--ios-secondary)' }}>
-              {confirmarEstado.activo
-                ? (confirmarEstado.rol === 'ESTUDIANTE'
-                  ? 'No podrá ingresar al sistema y dejará de aparecer en las listas de notas y asistencia del docente. Su historial académico se conserva.'
-                  : 'No podrá ingresar al sistema y se cerrarán sus sesiones abiertas. Sus datos se conservan.')
-                : (confirmarEstado.rol === 'ESTUDIANTE'
-                  ? 'Podrá volver a ingresar y aparecerá otra vez en las listas del docente, con todo su historial.'
-                  : 'Podrá volver a ingresar al sistema.')}
-            </p>
-            <div className="flex gap-3 justify-end">
-              <button type="button" onClick={() => setConfirmarEstado(null)}
-                className="px-5 py-2.5 text-[13px] font-semibold rounded-xl transition-all hover:bg-[#F2F2F7]"
-                style={{ color: 'var(--ios-secondary)' }}>
+          style={{ backgroundColor: 'rgba(0,0,0,0.35)', backdropFilter: 'blur(4px)' }}
+          role="dialog" aria-modal="true">
+          <div className="w-full max-w-md p-6 space-y-4 rounded-3xl"
+            style={{ backgroundColor: 'var(--ios-surface)', boxShadow: 'var(--ios-shadow-md)' }}>
+            <div className="flex items-start gap-3">
+              <span className="w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0"
+                style={confirmarEstado.activo
+                  ? { color: 'var(--ios-red)', backgroundColor: 'var(--ios-red-light)' }
+                  : { color: 'var(--ios-green)', backgroundColor: 'var(--ios-green-light)' }}>
+                <Power size={20} />
+              </span>
+              <div>
+                <h3 className="text-[16px] font-bold" style={{ color: 'var(--ios-label)' }}>
+                  {confirmarEstado.activo ? 'Desactivar' : 'Activar'} a {confirmarEstado.nombre}
+                </h3>
+                <p className="text-[13px] mt-1.5 leading-relaxed" style={{ color: 'var(--ios-secondary)' }}>
+                  {confirmarEstado.activo
+                    ? (confirmarEstado.rol === 'ESTUDIANTE'
+                      ? 'No podrá ingresar al sistema y dejará de aparecer en las listas de notas y asistencia del docente. Su historial académico se conserva.'
+                      : 'No podrá ingresar al sistema y se cerrarán sus sesiones abiertas. Sus datos se conservan.')
+                    : (confirmarEstado.rol === 'ESTUDIANTE'
+                      ? 'Podrá volver a ingresar y aparecerá otra vez en las listas del docente, con todo su historial.'
+                      : 'Podrá volver a ingresar al sistema.')}
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button type="button" onClick={() => setConfirmarEstado(null)} className="ios-btn-ghost text-[13px]">
                 Cancelar
               </button>
-              <button type="button" onClick={handleToggle} className="ios-btn-primary text-[13px]">
+              <button
+                type="button"
+                onClick={handleToggle}
+                className="text-[13px] font-bold px-5 py-2.5 rounded-xl text-white transition-all active:scale-95"
+                style={{ backgroundColor: confirmarEstado.activo ? 'var(--ios-red)' : 'var(--ios-green)' }}
+              >
                 {confirmarEstado.activo ? 'Desactivar' : 'Activar'}
               </button>
             </div>
@@ -346,46 +472,71 @@ const Usuarios = () => {
         </div>
       )}
 
-      {/* Modal crear / editar */}
+      {/* Formulario crear / editar */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ backgroundColor: 'rgba(0,0,0,0.3)', backdropFilter: 'blur(4px)' }}>
+          style={{ backgroundColor: 'rgba(0,0,0,0.35)', backdropFilter: 'blur(4px)' }}
+          role="dialog" aria-modal="true">
           <div
-            className="w-full max-w-md overflow-hidden max-h-[90vh] overflow-y-auto"
-            style={{
-              backgroundColor: 'var(--ios-surface)',
-              borderRadius: 'var(--ios-radius-lg)',
-              boxShadow: 'var(--ios-shadow-md)',
-            }}
+            className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl"
+            style={{ backgroundColor: 'var(--ios-surface)', boxShadow: 'var(--ios-shadow-md)' }}
           >
-            {/* Modal Header */}
-            <div className="px-6 py-4 flex justify-between items-center"
-              style={{ borderBottom: '1px solid var(--ios-separator)' }}>
-              <h3 className="text-[16px] font-semibold" style={{ color: 'var(--ios-label)' }}>
-                {editingUser ? 'Editar usuario' : 'Nuevo usuario'}
-              </h3>
-              <button onClick={() => setIsModalOpen(false)}
-                aria-label="Cerrar"
-                className="p-1.5 rounded-full transition-all hover:bg-[#F2F2F7]"
-                style={{ color: 'var(--ios-secondary)' }}>
-                <X size={18} />
+            <div className="px-6 py-4 flex justify-between items-center gap-3"
+              style={{ borderBottom: '1px solid var(--ios-separator-2)' }}>
+              <div className="flex items-center gap-3 min-w-0">
+                {editingUser ? <Avatar user={editingUser} /> : (
+                  <span className="w-9 h-9 rounded-full flex items-center justify-center"
+                    style={{ color: 'var(--ios-blue)', backgroundColor: 'var(--ios-blue-light)' }}>
+                    <Plus size={18} />
+                  </span>
+                )}
+                <div className="min-w-0">
+                  <h3 className="text-[16px] font-bold" style={{ color: 'var(--ios-label)' }}>
+                    {editingUser ? 'Editar usuario' : 'Nuevo usuario'}
+                  </h3>
+                  {editingUser && <p className="text-[11px] truncate" style={{ color: 'var(--ios-secondary)' }}>{editingUser.email}</p>}
+                </div>
+              </div>
+              <button type="button" onClick={() => setIsModalOpen(false)} aria-label="Cerrar"
+                className="p-2 rounded-xl" style={{ color: 'var(--ios-secondary)', backgroundColor: 'var(--ios-bg)' }}>
+                <X size={16} />
               </button>
             </div>
 
-            {/* Modal Form */}
             <form onSubmit={handleSubmit} className="p-6 space-y-4">
               <div>
                 <label className={etiquetaCampo} style={{ color: 'var(--ios-secondary)' }}>Rol</label>
-                <select name="rol" value={formData.rol} onChange={handleInputChange}
-                  disabled={!rolEditable} className="ios-select w-full">
-                  {opcionesRol.map((rol) => (
-                    <option key={rol} value={rol}>{ETIQUETA_ROL[rol]}</option>
-                  ))}
-                </select>
-                {editingUser && !rolEditable && (
-                  <div className="text-[11px] mt-1" style={{ color: 'var(--ios-tertiary)' }}>
-                    El rol de este usuario no se puede cambiar.
+                {rolEditable ? (
+                  <div className={`grid gap-2 ${opcionesRol.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`} role="radiogroup" aria-label="Rol">
+                    {opcionesRol.map((rol) => {
+                      const estilo = ESTILO_ROL[rol];
+                      const Icono = estilo.icon;
+                      const elegido = formData.rol === rol;
+                      return (
+                        <button
+                          key={rol}
+                          type="button"
+                          role="radio"
+                          aria-checked={elegido}
+                          onClick={() => handleInputChange({ target: { name: 'rol', value: rol } })}
+                          className="flex flex-col items-center gap-1.5 py-3 rounded-2xl text-[12px] font-bold transition-all"
+                          style={elegido
+                            ? { color: estilo.color, backgroundColor: tinte(estilo.color, 14), boxShadow: `inset 0 0 0 1.5px ${estilo.color}` }
+                            : { color: 'var(--ios-secondary)', backgroundColor: 'var(--ios-bg)' }}
+                        >
+                          <Icono size={18} />
+                          {ETIQUETA_ROL[rol]}
+                        </button>
+                      );
+                    })}
                   </div>
+                ) : (
+                  <>
+                    <InsigniaRol rol={formData.rol} />
+                    <div className="text-[11px] mt-1.5" style={{ color: 'var(--ios-tertiary)' }}>
+                      El rol de este usuario no se puede cambiar.
+                    </div>
+                  </>
                 )}
               </div>
 
@@ -404,9 +555,20 @@ const Usuarios = () => {
                 <label className={etiquetaCampo} style={{ color: 'var(--ios-secondary)' }}>
                   {editingUser ? 'Nueva contraseña (opcional)' : 'Contraseña inicial'}
                 </label>
-                <input type="password" name="password" value={formData.password}
-                  onChange={handleInputChange} required={!editingUser} autoComplete="new-password"
-                  className="ios-input" />
+                <div className="relative">
+                  <input type={verPassword ? 'text' : 'password'} name="password" value={formData.password}
+                    onChange={handleInputChange} required={!editingUser} autoComplete="new-password"
+                    className="ios-input pr-12" />
+                  <button
+                    type="button"
+                    onClick={() => setVerPassword((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1"
+                    style={{ color: 'var(--ios-tertiary)' }}
+                    aria-label={verPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                  >
+                    {verPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
                 <div className="text-[11px] mt-1" style={{ color: 'var(--ios-tertiary)' }}>
                   {editingUser
                     ? 'La contraseña actual no se puede ver. Déjelo vacío para no cambiarla; si asigna una nueva, se cerrarán sus sesiones.'
@@ -415,7 +577,7 @@ const Usuarios = () => {
               </div>
 
               {formData.rol === 'ESTUDIANTE' && (
-                <>
+                <div className="p-4 rounded-2xl space-y-4" style={{ backgroundColor: tinte(ESTILO_ROL.ESTUDIANTE.color, 7) }}>
                   <div>
                     <label className={etiquetaCampo} style={{ color: 'var(--ios-secondary)' }}>Curso</label>
                     <select name="cursoId" value={formData.cursoId || ''} onChange={handleInputChange}
@@ -434,11 +596,11 @@ const Usuarios = () => {
                       Recibe los avisos de riesgo académico y de exceso de faltas.
                     </div>
                   </div>
-                </>
+                </div>
               )}
 
               {formData.rol === 'PROFESOR' && (
-                <div>
+                <div className="p-4 rounded-2xl" style={{ backgroundColor: tinte(ESTILO_ROL.PROFESOR.color, 7) }}>
                   <label className={etiquetaCampo} style={{ color: 'var(--ios-secondary)' }}>Especialidad</label>
                   <input type="text" name="especialidad" value={formData.especialidad}
                     onChange={handleInputChange} required maxLength={100} className="ios-input" />
@@ -446,16 +608,17 @@ const Usuarios = () => {
               )}
 
               {localError && (
-                <div className="text-[11px] text-red-600 mt-1">{localError}</div>
+                <div className="p-3 rounded-xl flex items-start gap-2 text-[12px] font-semibold" style={{ color: 'var(--ios-red)', backgroundColor: 'var(--ios-red-light)' }}>
+                  <AlertCircle size={15} className="flex-shrink-0 mt-0.5" /> {localError}
+                </div>
               )}
 
-              <div className="pt-2 flex gap-3 justify-end">
-                <button type="button" onClick={() => setIsModalOpen(false)}
-                  className="px-5 py-2.5 text-[13px] font-semibold rounded-xl transition-all hover:bg-[#F2F2F7]"
-                  style={{ color: 'var(--ios-secondary)' }}>
+              <div className="pt-2 flex gap-2 justify-end">
+                <button type="button" onClick={() => setIsModalOpen(false)} className="ios-btn-ghost text-[13px]">
                   Cancelar
                 </button>
-                <button type="submit" disabled={guardando} className="ios-btn-primary text-[13px]">
+                <button type="submit" disabled={guardando} className="ios-btn-primary text-[13px] flex items-center gap-2">
+                  {guardando && <Loader2 size={14} className="animate-spin" />}
                   {guardando ? 'Guardando...' : editingUser ? 'Guardar cambios' : 'Crear usuario'}
                 </button>
               </div>
