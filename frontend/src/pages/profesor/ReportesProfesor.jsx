@@ -1,8 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FileText, Printer } from 'lucide-react';
+import {
+  FileText, Printer, BarChart3, Users, TrendingUp, CheckCircle2, XCircle, CalendarCheck, Loader2, AlertCircle, BookOpen,
+} from 'lucide-react';
 import SidebarLayout from '../../components/layout/SidebarLayout';
 import BotonRegistroExcel from '../../components/notas/BotonRegistroExcel';
 import { MENU_PROFESOR } from '../../constants/menuProfesor';
+import { COLOR_DIMENSION } from '../../constants/coloresNotas';
+import EscalaNotas from '../../components/notas/EscalaNotas';
+
+const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 import { getMisMaterias, getPeriodoActual, getPlanilla } from '../../services/notas.service';
 
 // Reporte de notas y asistencia de UNA materia del docente en un trimestre.
@@ -27,10 +33,16 @@ const celdaSegura = (valor) => {
 
 const nombreMateria = (m) => `${m.materia?.nombre ?? '—'} — ${m.curso ? `${m.curso.nivel}° ${m.curso.paralelo}` : '—'}`;
 
-const Kpi = ({ valor, etiqueta, color }) => (
-  <div className="ios-card p-4 text-center print:shadow-none print:border print:border-gray-300">
-    <div className="text-[24px] font-bold" style={{ color }}>{valor ?? '—'}</div>
-    <div className="text-[10px] font-semibold uppercase tracking-wider mt-1" style={{ color: 'var(--ios-secondary)' }}>{etiqueta}</div>
+const Kpi = ({ valor, etiqueta, color, icon: Icono, detalle }) => (
+  <div className="ios-card p-4 flex items-center gap-3 print:shadow-none print:border print:border-gray-300">
+    <span className="w-10 h-10 rounded-2xl flex items-center justify-center flex-shrink-0 print:hidden" style={{ color, backgroundColor: tinte(color) }}>
+      <Icono size={19} />
+    </span>
+    <div className="min-w-0">
+      <div className="text-[22px] font-extrabold leading-none" style={{ color: 'var(--ios-label)' }}>{valor ?? '—'}</div>
+      <div className="text-[10px] font-semibold uppercase tracking-wide mt-1" style={{ color: 'var(--ios-tertiary)' }}>{etiqueta}</div>
+      {detalle && <div className="text-[10.5px]" style={{ color: 'var(--ios-secondary)' }}>{detalle}</div>}
+    </div>
   </div>
 );
 
@@ -127,19 +139,6 @@ export default function ReportesProfesor() {
     URL.revokeObjectURL(url);
   };
 
-  const controles = materias && materias.length > 0 && (
-    <div className="flex flex-wrap items-center gap-2 print:hidden">
-      <select value={materiaId} onChange={(e) => setMateriaId(e.target.value)} className="ios-select" aria-label="Materia">
-        {materias.map((m) => <option key={m.id} value={m.id}>{nombreMateria(m)}</option>)}
-      </select>
-      <select value={trimestre || ''} onChange={(e) => setTrimestre(Number(e.target.value))} className="ios-select" aria-label="Trimestre">
-        {[1, 2, 3].map((t) => (
-          <option key={t} value={t}>Trimestre {t}{periodo?.trimestre === t ? ' (activo)' : ''}</option>
-        ))}
-      </select>
-    </div>
-  );
-
   return (
     <SidebarLayout
       menuGroups={MENU_PROFESOR}
@@ -147,30 +146,78 @@ export default function ReportesProfesor() {
       headerSubtitle="Notas y asistencia de tus materias"
     >
       <div className="space-y-5">
-        {error && <div className="ios-card p-4 text-[13px]" style={{ color: 'var(--ios-red)' }}>{error}</div>}
+        {error && (
+          <div className="p-3 rounded-xl flex items-center gap-2 text-[12px] font-semibold print:hidden" style={{ color: 'var(--ios-red)', backgroundColor: 'var(--ios-red-light)' }}>
+            <AlertCircle size={15} /> {error}
+          </div>
+        )}
 
         {!materias && !error && (
-          <div className="text-center py-12 text-[13px]" style={{ color: 'var(--ios-secondary)' }}>Cargando...</div>
+          <div className="flex flex-col items-center justify-center h-48 gap-3">
+            <Loader2 size={28} className="animate-spin" style={{ color: 'var(--ios-blue)' }} />
+            <p className="text-[13px] font-medium" style={{ color: 'var(--ios-secondary)' }}>Cargando tus materias...</p>
+          </div>
         )}
 
         {materias && materias.length === 0 && (
-          <div className="ios-card p-8 text-center text-[13px]" style={{ color: 'var(--ios-secondary)' }}>
-            Aún no tienes materias asignadas en esta gestión.
+          <div className="ios-card p-8 text-center">
+            <BookOpen size={28} className="mx-auto mb-3" style={{ color: 'var(--ios-tertiary)' }} />
+            <p className="text-[13px]" style={{ color: 'var(--ios-secondary)' }}>Aún no tienes materias asignadas en esta gestión.</p>
           </div>
         )}
 
         {materias && materias.length > 0 && (
           <>
-            <div className="flex flex-wrap justify-between items-center gap-3">
-              {controles}
-              <div className="flex flex-wrap items-start gap-2 print:hidden">
-                <BotonRegistroExcel materia={materia} />
-                <button type="button" onClick={exportarCSV} disabled={!filas.length} className="ios-btn-ghost text-[13px]">
-                  <FileText size={14} /> Exportar CSV
-                </button>
-                <button type="button" onClick={() => window.print()} disabled={!planilla} className="ios-btn-ghost text-[13px]">
-                  <Printer size={14} /> Imprimir / PDF
-                </button>
+            {/* Encabezado, filtros y acciones (no se imprimen) */}
+            <div className="ios-card overflow-hidden print:hidden">
+              <div className="p-5 flex flex-wrap items-start justify-between gap-4">
+                <div className="flex items-start gap-3 min-w-0">
+                  <span className="w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0"
+                    style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-blue)' }}>
+                    <BarChart3 size={20} />
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-[18px] font-extrabold leading-tight" style={{ color: 'var(--ios-label)' }}>
+                        {materia?.materia?.nombre ?? 'Reporte'}
+                      </h2>
+                      {materia?.curso && (
+                        <span className="text-[12px] font-bold px-2.5 py-0.5 rounded-lg" style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-blue)' }}>
+                          {materia.curso.nivel}° {materia.curso.paralelo}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--ios-secondary)' }}>
+                      Trimestre {trimestre}{materia?.gestion ? ` · Gestión ${materia.gestion}` : ''} · solo estudiantes activos
+                    </p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-start gap-2">
+                  <BotonRegistroExcel materia={materia} className="ios-btn-ghost text-[12px] flex items-center gap-2" />
+                  <button type="button" onClick={exportarCSV} disabled={!filas.length} className="ios-btn-ghost text-[12px] flex items-center gap-2">
+                    <FileText size={14} /> Exportar CSV
+                  </button>
+                  <button type="button" onClick={() => window.print()} disabled={!planilla} className="ios-btn-primary text-[12px] flex items-center gap-2">
+                    <Printer size={14} /> Imprimir / PDF
+                  </button>
+                </div>
+              </div>
+              <div className="px-5 pb-4"><EscalaNotas umbral={planilla?.umbralAprobacion ?? 51} /></div>
+              <div className="px-5 py-4 flex flex-wrap gap-3 items-end border-t" style={{ borderColor: 'var(--ios-separator-2)', backgroundColor: 'var(--ios-surface-2)' }}>
+                <div className="flex-1 min-w-[220px]">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>Materia y curso</label>
+                  <select value={materiaId} onChange={(e) => setMateriaId(e.target.value)} className="ios-input w-full text-[12px]" aria-label="Materia">
+                    {materias.map((m) => <option key={m.id} value={m.id}>{nombreMateria(m)}</option>)}
+                  </select>
+                </div>
+                <div className="w-44">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>Trimestre</label>
+                  <select value={trimestre || ''} onChange={(e) => setTrimestre(Number(e.target.value))} className="ios-input w-full text-[12px]" aria-label="Trimestre">
+                    {[1, 2, 3].map((t) => (
+                      <option key={t} value={t}>Trimestre {t}{periodo?.trimestre === t ? ' (activo)' : ''}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
             </div>
 
@@ -185,63 +232,73 @@ export default function ReportesProfesor() {
             </div>
 
             {!planilla && !error && (
-              <div className="text-center py-8 text-[13px]" style={{ color: 'var(--ios-secondary)' }}>Cargando reporte...</div>
+              <div className="flex flex-col items-center justify-center h-40 gap-3">
+                <Loader2 size={26} className="animate-spin" style={{ color: 'var(--ios-blue)' }} />
+                <p className="text-[13px] font-medium" style={{ color: 'var(--ios-secondary)' }}>Cargando reporte...</p>
+              </div>
             )}
 
             {planilla && (
               <>
-                <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-                  <Kpi valor={resumen.estudiantes} etiqueta="Estudiantes" color="var(--ios-blue)" />
-                  <Kpi valor={resumen.promedio} etiqueta="Promedio" color="var(--ios-label)" />
-                  <Kpi valor={resumen.aprobados} etiqueta="Aprobados" color="var(--ios-green)" />
-                  <Kpi valor={resumen.reprobados} etiqueta={resumen.pendientes ? `Reprobados · ${resumen.pendientes} pendiente(s)` : 'Reprobados'} color="var(--ios-red)" />
-                  <Kpi valor={resumen.asistencia === null ? null : `${resumen.asistencia}%`} etiqueta="Asistencia" color="var(--ios-orange)" />
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                  <Kpi icon={Users} valor={resumen.estudiantes} etiqueta="Estudiantes" color="var(--ios-blue)" />
+                  <Kpi icon={TrendingUp} valor={resumen.promedio} etiqueta="Promedio" detalle="sobre 100" color="var(--ios-blue)" />
+                  <Kpi icon={CheckCircle2} valor={resumen.aprobados} etiqueta="Aprobados" color="var(--ios-green)" />
+                  <Kpi icon={XCircle} valor={resumen.reprobados} etiqueta="Reprobados"
+                    detalle={resumen.pendientes ? `${resumen.pendientes} pendiente${resumen.pendientes === 1 ? '' : 's'}` : null} color="var(--ios-red)" />
+                  <Kpi icon={CalendarCheck} valor={resumen.asistencia === null ? null : `${resumen.asistencia}%`} etiqueta="Asistencia" color="var(--ios-orange)" />
                 </div>
 
-                <div className="ios-card overflow-x-auto print:shadow-none print:border print:border-gray-300">
-                  <table className="ios-table">
+                <div className="ios-card overflow-x-auto p-0 print:shadow-none print:border print:border-gray-300">
+                  <table className="w-full text-left">
                     <thead>
-                      <tr>
-                        <th>N°</th>
-                        <th>Estudiante</th>
-                        <th className="text-center">SER<br /><span className="font-normal">/10</span></th>
-                        <th className="text-center">SABER<br /><span className="font-normal">/45</span></th>
-                        <th className="text-center">HACER<br /><span className="font-normal">/40</span></th>
-                        <th className="text-center">AUTO<br /><span className="font-normal">/5</span></th>
-                        <th className="text-center">Total<br /><span className="font-normal">/100</span></th>
-                        <th className="text-center">Estado</th>
-                        <th className="text-center">Asistencia</th>
-                        <th className="text-center">Faltas</th>
+                      <tr style={{ backgroundColor: 'var(--ios-bg)' }}>
+                        {[
+                          ['N°', null], ['Estudiante', null], ['SER', '/10', COLOR_DIMENSION.SER], ['SABER', '/45', COLOR_DIMENSION.SABER],
+                          ['HACER', '/40', COLOR_DIMENSION.HACER], ['AUTO', '/5', COLOR_DIMENSION.AUTOEVALUACION], ['Total', '/100'],
+                          ['Estado', null], ['Asistencia', null], ['Faltas', null],
+                        ].map(([t, sub, color], i) => (
+                          <th key={t} className={`px-3 py-3 text-[10px] font-extrabold uppercase tracking-wider ${i >= 2 ? 'text-center' : ''}`}
+                            style={{ color: color || 'var(--ios-secondary)' }}>
+                            {t}{sub && <><br /><span className="font-semibold">{sub}</span></>}
+                          </th>
+                        ))}
                       </tr>
                     </thead>
                     <tbody>
                       {filas.length === 0 ? (
                         <tr>
-                          <td colSpan={10} className="text-center py-8" style={{ color: 'var(--ios-secondary)' }}>
+                          <td colSpan={10} className="text-center py-8 text-[12px]" style={{ color: 'var(--ios-secondary)' }}>
                             No hay estudiantes activos en este curso.
                           </td>
                         </tr>
                       ) : filas.map((f) => (
-                        <tr key={f.n}>
-                          <td className="text-[12px]">{f.n}</td>
-                          <td className="text-[12px] font-medium">{f.nombre}</td>
-                          <td className="text-center text-[12px]">{f.tieneNota ? (f.ser ?? 'Pend.') : '—'}</td>
-                          <td className="text-center text-[12px]">{f.tieneNota ? (f.saber ?? 'Pend.') : '—'}</td>
-                          <td className="text-center text-[12px]">{f.tieneNota ? (f.hacer ?? 'Pend.') : '—'}</td>
-                          <td className="text-center text-[12px]">{f.autoevaluacion ?? '—'}</td>
-                          <td className="text-center text-[13px] font-bold"
-                            style={{ color: !f.completa ? 'var(--ios-tertiary)' : f.aprobado ? 'var(--ios-green)' : 'var(--ios-red)' }}>
-                            {f.completa ? f.total : '—'}
+                        <tr key={f.n} style={{ borderTop: '1px solid var(--ios-separator-2)' }}>
+                          <td className="px-3 py-2.5 text-[11px] font-bold tabular-nums" style={{ color: 'var(--ios-tertiary)' }}>{f.n}</td>
+                          <td className="px-3 py-2.5 text-[12.5px] font-semibold" style={{ color: 'var(--ios-label)' }}>{f.nombre}</td>
+                          {[f.tieneNota ? (f.ser ?? 'Pend.') : '—', f.tieneNota ? (f.saber ?? 'Pend.') : '—', f.tieneNota ? (f.hacer ?? 'Pend.') : '—', f.autoevaluacion ?? '—'].map((v, i) => (
+                            <td key={i} className="px-3 py-2.5 text-center text-[12px]" style={{ color: typeof v === 'number' ? 'var(--ios-label)' : 'var(--ios-tertiary)' }}>{v}</td>
+                          ))}
+                          <td className="px-3 py-2.5 text-center">
+                            {f.completa ? (
+                              <span className="inline-block min-w-[38px] px-2 py-0.5 rounded-lg text-[13px] font-extrabold tabular-nums"
+                                style={{ color: f.aprobado ? 'var(--ios-green)' : 'var(--ios-red)', backgroundColor: tinte(f.aprobado ? 'var(--ios-green)' : 'var(--ios-red)', 14) }}>
+                                {f.total}
+                              </span>
+                            ) : <span style={{ color: 'var(--ios-tertiary)' }}>—</span>}
                           </td>
-                          <td className="text-center">
+                          <td className="px-3 py-2.5 text-center">
                             {f.completa ? (
                               <span className={f.aprobado ? 'ios-badge ios-badge-success' : 'ios-badge ios-badge-danger'}>
                                 {f.aprobado ? 'Aprobado' : 'Reprobado'}
                               </span>
                             ) : <span className="ios-badge ios-badge-neutral">{f.pendiente ? 'Calificación pendiente' : 'Sin notas'}</span>}
                           </td>
-                          <td className="text-center text-[12px]">{f.asistencia === null ? 'Sin clases' : `${f.asistencia}%`}</td>
-                          <td className="text-center text-[12px]">{f.faltas}</td>
+                          <td className="px-3 py-2.5 text-center text-[12px] font-semibold"
+                            style={{ color: f.asistencia === null ? 'var(--ios-tertiary)' : f.asistencia < 80 ? 'var(--ios-red)' : 'var(--ios-label)' }}>
+                            {f.asistencia === null ? 'Sin clases' : `${f.asistencia}%`}
+                          </td>
+                          <td className="px-3 py-2.5 text-center text-[12px] font-semibold" style={{ color: f.faltas ? 'var(--ios-red)' : 'var(--ios-label)' }}>{f.faltas}</td>
                         </tr>
                       ))}
                     </tbody>
