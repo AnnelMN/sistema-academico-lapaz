@@ -11,6 +11,7 @@ router.use(authMiddleware(['ADMINISTRATIVO', 'DIRECTOR']));
 // Materias
 router.get('/materias', academicoController.getMaterias);
 router.post('/materias', academicoController.createMateria);
+router.put('/materias/:id', academicoController.updateMateria);
 
 // Cursos
 router.get('/cursos', academicoController.getCursos);

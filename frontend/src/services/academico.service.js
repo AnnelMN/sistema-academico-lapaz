@@ -15,6 +15,11 @@ export const createMateria = async (materiaData) => {
   return response.data;
 };
 
+export const updateMateria = async (id, materiaData) => {
+  const response = await api.put(`/api/academico/materias/${encodeURIComponent(id)}`, materiaData);
+  return response.data;
+};
+
 export const getCursos = async () => {
   const response = await api.get('/api/academico/cursos');
   return response.data;

@@ -3,42 +3,36 @@ const { iaHabilitada, PREDICCION_NO_DISPONIBLE } = require('../services/iaServic
 const { idsUltimasPredicciones } = require('../services/prediccionesService');
 const { periodoActivo } = require('../services/periodoService');
 const cursoService = require('../services/cursoService');
+const materiaService = require('../services/materiaService');
 
 // MATERIAS
+// Materias con su número de programaciones (services/materiaService.js)
 const getMaterias = async (req, res) => {
   try {
-    const materias = await prisma.materia.findMany({
-      orderBy: { nombre: 'asc' }
-    });
-    // Formato sugerido por el frontend: agregar un 'estado' ficticio si no existe en BD, o activo por defecto
-    const materiasMapped = materias.map(m => ({
-      ...m,
-      estado: 'Activa' // Según el mockup, la mayoría están Activas
-    }));
-    res.json(materiasMapped);
+    res.json(await materiaService.listarMaterias(prisma));
   } catch (error) {
     console.error('Error fetching materias:', error);
-    res.status(500).json({ error: 'Server error' });
+    res.status(500).json({ error: 'No se pudieron cargar las materias' });
   }
 };
 
 const createMateria = async (req, res) => {
   try {
-    const { nombre, nivel, cargaHoraria } = req.body;
-    if (!nombre || !nivel || !cargaHoraria) {
-      return res.status(400).json({ error: 'Faltan datos obligatorios' });
-    }
-    const nuevaMateria = await prisma.materia.create({
-      data: {
-        nombre,
-        nivel: parseInt(nivel),
-        cargaHoraria: parseInt(cargaHoraria)
-      }
-    });
-    res.status(201).json(nuevaMateria);
+    const { status, body } = await materiaService.crearMateria(prisma, req.body);
+    res.status(status).json(body);
   } catch (error) {
     console.error('Error creating materia:', error);
-    res.status(500).json({ error: 'Server error' });
+    res.status(500).json({ error: 'No se pudo registrar la materia. Inténtalo de nuevo.' });
+  }
+};
+
+const updateMateria = async (req, res) => {
+  try {
+    const { status, body } = await materiaService.actualizarMateria(prisma, req.params.id, req.body);
+    res.status(status).json(body);
+  } catch (error) {
+    console.error('Error updating materia:', error);
+    res.status(500).json({ error: 'No se pudo guardar la materia. Inténtalo de nuevo.' });
   }
 };
 
@@ -254,6 +248,7 @@ const getDirectorDashboard = async (req, res) => {
 module.exports = {
   getMaterias,
   createMateria,
+  updateMateria,
   getCursos,
   createCurso,
   updateCurso,
