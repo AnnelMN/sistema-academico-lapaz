@@ -81,7 +81,8 @@ exports.getMisNotas = async (req, res) => {
             // Vacía = aún no calificada (deja el componente pendiente); un 0 sí cuenta
             const propio = misValores.get(c.id);
             const calificada = Number.isInteger(propio);
-            return { nombre: c.nombre, orden: c.orden, esAsistencia: false, valor: calificada ? propio : null, cuenta: calificada };
+            const noPresentado = Boolean(ctx.noPresentadosPorEstudiante?.get(estudiante.id)?.has(c.id));
+            return { nombre: c.nombre, orden: c.orden, esAsistencia: false, valor: calificada ? propio : null, cuenta: calificada, noPresentado };
           });
       }
 

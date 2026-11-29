@@ -9,7 +9,7 @@ import CabeceraPlanilla from '../../components/notas/CabeceraPlanilla';
 import ResumenPlanilla from '../../components/notas/ResumenPlanilla';
 import { MENU_PROFESOR } from '../../constants/menuProfesor';
 import { getMisMaterias, getPeriodoActual, getPlanilla, guardarCalificaciones } from '../../services/notas.service';
-import { leerEntero, MAX_AUTOEVALUACION, MAX_CASILLA } from '../../utils/calculoNotas';
+import { leerEntero, leerCasilla, MAX_AUTOEVALUACION, MAX_CASILLA } from '../../utils/calculoNotas';
 
 // Registro de notas por casillas (escala SER 10 · SABER 45 · HACER 40 · AUTOEVALUACIÓN 5).
 // El docente configura sus casillas, califica cada una en la escala de su dimensión
@@ -42,7 +42,7 @@ function calcularPendientes(planilla, cambios) {
       }
     } else {
       const [estudianteId, casillaId] = clave.split('|');
-      const valor = leerEntero(texto, maximoDe.get(casillaId) ?? 0);
+      const valor = leerCasilla(texto, maximoDe.get(casillaId) ?? 0); // entero, 'NP' o null
       if (Number.isNaN(valor)) { resultado.invalidos += 1; continue; }
       if (valor !== (porId.get(estudianteId)?.valores[casillaId] ?? null)) {
         resultado.calificaciones.push({ estudianteId, casillaId, valor });
@@ -107,7 +107,7 @@ export default function RegistroNotas() {
 
   const guardar = async () => {
     if (pendientes.invalidos > 0) {
-      setResultado({ tipo: 'error', texto: `Hay ${pendientes.invalidos} casilla(s) con valores no válidos (en rojo): SER 0 a 10, SABER 0 a 45, HACER 0 a 40; autoevaluación 0 a 5. Corrígelas para guardar.` });
+      setResultado({ tipo: 'error', texto: `Hay ${pendientes.invalidos} casilla(s) con valores no válidos (en rojo): SER 0 a 10, SABER 0 a 45, HACER 0 a 40 (o NP si no presentó); autoevaluación 0 a 5. Corrígelas para guardar.` });
       return;
     }
     if (cantidadCambios === 0) return;

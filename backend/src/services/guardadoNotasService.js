@@ -11,7 +11,7 @@ const { accionDe, registrarCambios } = require('./auditoriaService');
 
 /**
  * tx: transacción en curso.
- * calificaciones: [{ estudianteId, casillaId, valor }]  (valor null = borrar)
+ * calificaciones: [{ estudianteId, casillaId, valor }]  (valor null = borrar; 'NP' = no presentó → 0)
  * autoPorEstudiante: Map(estudianteId → valor | null)
  * afectados: ids de los estudiantes que aparecen en los cambios
  * origen: opcional ('EXCEL'); queda en la auditoría junto al valor nuevo
@@ -26,7 +26,7 @@ async function escribirCalificaciones(tx, {
     calificaciones.length
       ? tx.calificacionCasilla.findMany({
         where: { casillaId: { in: [...new Set(calificaciones.map((c) => c.casillaId))] }, estudianteId: { in: afectados } },
-        select: { casillaId: true, estudianteId: true, valor: true },
+        select: { casillaId: true, estudianteId: true, valor: true, noPresentado: true },
       })
       : [],
     autoPorEstudiante.size
@@ -36,7 +36,7 @@ async function escribirCalificaciones(tx, {
       })
       : [],
   ]);
-  const valorPrevio = new Map(previas.map((p) => [`${p.estudianteId}|${p.casillaId}`, p.valor]));
+  const valorPrevio = new Map(previas.map((p) => [`${p.estudianteId}|${p.casillaId}`, p.noPresentado ? 'NP' : p.valor]));
   const autoPrevias = new Map(notasPrevias.map((n) => [n.estudianteId, n.autoevaluacion]));
   const extra = origen ? { origen } : {};
 
@@ -74,11 +74,13 @@ async function escribirCalificaciones(tx, {
   }
   if (aGuardar.length) {
     await tx.$executeRaw`
-      INSERT INTO calificaciones_casilla (id, "casillaId", "estudianteId", valor, "registradoPorId", "creadoEn", "actualizadoEn")
-      SELECT gen_random_uuid()::text, t.c, t.e, t.v, ${usuarioId}, now(), now()
-      FROM unnest(${aGuardar.map((c) => c.casillaId)}::text[], ${aGuardar.map((c) => c.estudianteId)}::text[], ${aGuardar.map((c) => c.valor)}::int[]) AS t(c, e, v)
+      INSERT INTO calificaciones_casilla (id, "casillaId", "estudianteId", valor, "noPresentado", "registradoPorId", "creadoEn", "actualizadoEn")
+      SELECT gen_random_uuid()::text, t.c, t.e, t.v, t.np, ${usuarioId}, now(), now()
+      FROM unnest(${aGuardar.map((c) => c.casillaId)}::text[], ${aGuardar.map((c) => c.estudianteId)}::text[],
+        ${aGuardar.map((c) => (c.valor === 'NP' ? 0 : c.valor))}::int[], ${aGuardar.map((c) => c.valor === 'NP')}::boolean[]) AS t(c, e, v, np)
       ON CONFLICT ("casillaId", "estudianteId") DO UPDATE SET
-        valor = EXCLUDED.valor, "registradoPorId" = EXCLUDED."registradoPorId", "actualizadoEn" = now()`;
+        valor = EXCLUDED.valor, "noPresentado" = EXCLUDED."noPresentado",
+        "registradoPorId" = EXCLUDED."registradoPorId", "actualizadoEn" = now()`;
   }
   // Se recalcula a TODO el curso: calificar por primera vez una casilla hace
   // que cuente también para quienes aún no tienen nota en ella (quedan pendientes).

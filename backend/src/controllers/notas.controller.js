@@ -65,6 +65,13 @@ async function prepararAcceso(user, materiaProgramadaId, { paraEscribir }) {
   return { programacion, activo, trimestreActivo };
 }
 
+// Valores de las casillas para la planilla: «NP» si el docente marcó «no presentó»
+const valoresParaPlanilla = (ctx, estudianteId) => {
+  const np = ctx.noPresentadosPorEstudiante?.get(estudianteId);
+  return Object.fromEntries([...(ctx.valoresPorEstudiante.get(estudianteId) || [])]
+    .map(([casillaId, valor]) => [casillaId, np?.has(casillaId) ? 'NP' : valor]));
+};
+
 // Fila de un estudiante DESACTIVADO (solo la ve el Director): su nota guardada,
 // congelada como historial, sin recalcular.
 const filaHistorica = (ctx, e) => {
@@ -74,7 +81,7 @@ const filaHistorica = (ctx, e) => {
     id: e.id,
     nombre: e.usuario.nombre,
     activo: false,
-    valores: Object.fromEntries(ctx.valoresPorEstudiante.get(e.id) || []),
+    valores: valoresParaPlanilla(ctx, e.id),
     asistencia: { ...asistencia, valor: valorAsistencia(asistencia) },
     autoevaluacion: nota?.autoevaluacion ?? null,
     // null = pendiente (o sin nota): nunca se inventa un 0
@@ -118,7 +125,7 @@ async function construirPlanilla(materiaProgramadaId, trimestre, { editable, mot
         id: e.id,
         nombre: e.usuario.nombre,
         activo: true,
-        valores: Object.fromEntries(ctx.valoresPorEstudiante.get(e.id) || []),
+        valores: valoresParaPlanilla(ctx, e.id),
         asistencia: { ...asistencia, valor: calculo.asistencia },
         autoevaluacion: calculo.autoevaluacion,
         ser: calculo.ser,
@@ -482,8 +489,9 @@ exports.guardarCalificaciones = async (req, res) => {
       if (!casilla) throw new ErrorValidacion(400, 'La casilla no pertenece a esta materia y trimestre');
       if (casilla.esAsistencia) throw new ErrorValidacion(400, 'La casilla de asistencia se calcula automáticamente y no se puede editar');
       const maximo = MAX_CASILLA[casilla.dimension];
-      if (c.valor !== null && !esEnteroEnRango(c.valor, 0, maximo)) {
-        throw new ErrorValidacion(400, `Las casillas de ${casilla.dimension} deben ser números enteros entre 0 y ${maximo}`);
+      // «NP» = no presentó (cuenta como 0 y avisa al tutor)
+      if (c.valor !== null && c.valor !== 'NP' && !esEnteroEnRango(c.valor, 0, maximo)) {
+        throw new ErrorValidacion(400, `Las casillas de ${casilla.dimension} deben ser números enteros entre 0 y ${maximo}, o NP (no presentó)`);
       }
       const par = `${c.estudianteId}|${c.casillaId}`;
       if (pares.has(par)) throw new ErrorValidacion(400, 'Hay calificaciones repetidas para el mismo estudiante y casilla');

@@ -24,6 +24,9 @@ const EscalaNotas = ({ umbral = 51 }) => (
     <span style={{ color: 'var(--ios-tertiary)' }}>=</span>
     <span className="px-2 py-0.5 rounded-md" style={{ color: 'var(--ios-label)', backgroundColor: 'var(--ios-surface-2)' }}>100</span>
     <span className="font-semibold ml-1" style={{ color: 'var(--ios-secondary)' }}>· aprueba con {umbral}</span>
+    <span className="font-semibold ml-1" style={{ color: 'var(--ios-secondary)' }} title="El docente escribe NP en la casilla: vale 0 y se avisa al tutor">
+      · <span style={{ color: 'var(--ios-orange)' }}>NP</span> = no presentó (vale 0)
+    </span>
   </div>
 );
 

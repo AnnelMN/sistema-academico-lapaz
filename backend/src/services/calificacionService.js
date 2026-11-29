@@ -141,7 +141,7 @@ async function cargarContexto(materiaProgramadaId, trimestre, cliente = prisma, 
     cliente.casilla.findMany({
       where: { materiaProgramadaId, trimestre },
       orderBy: [{ dimension: 'asc' }, { orden: 'asc' }],
-      include: { calificaciones: { select: { estudianteId: true, valor: true } } },
+      include: { calificaciones: { select: { estudianteId: true, valor: true, noPresentado: true } } },
     }),
     // Todos los del curso (también los desactivados, para que el Director vea su
     // historial); los cálculos y la planilla del docente usan solo los activos.
@@ -182,11 +182,17 @@ async function cargarContexto(materiaProgramadaId, trimestre, cliente = prisma, 
       .map((c) => c.id)
   );
 
+  // «NP» (no presentó) se guarda como valor 0 + noPresentado: en el cálculo vale 0
   const valoresPorEstudiante = new Map();
+  const noPresentadosPorEstudiante = new Map(); // estudianteId → Set(casillaId)
   for (const c of casillas) {
     for (const cal of c.calificaciones) {
       if (!valoresPorEstudiante.has(cal.estudianteId)) valoresPorEstudiante.set(cal.estudianteId, new Map());
       valoresPorEstudiante.get(cal.estudianteId).set(c.id, cal.valor);
+      if (cal.noPresentado) {
+        if (!noPresentadosPorEstudiante.has(cal.estudianteId)) noPresentadosPorEstudiante.set(cal.estudianteId, new Set());
+        noPresentadosPorEstudiante.get(cal.estudianteId).add(c.id);
+      }
     }
   }
 
@@ -199,6 +205,7 @@ async function cargarContexto(materiaProgramadaId, trimestre, cliente = prisma, 
     idsActivos,
     notasPorEstudiante: new Map(notas.map((n) => [n.estudianteId, n])),
     valoresPorEstudiante,
+    noPresentadosPorEstudiante,
     asistenciaPorEstudiante,
     umbral: config?.umbralAprobacion || UMBRAL_POR_DEFECTO,
     periodo: rango ? { fechaInicio: rango.fechaInicio, fechaFin: rango.fechaFin } : null,

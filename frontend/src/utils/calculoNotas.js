@@ -69,6 +69,16 @@ export const textoPendientes = (pendientes = []) => (pendientes.length
   : '');
 
 // Convierte lo escrito en una celda: '' → null; entero en rango → número; otro → NaN (inválido)
+// «NP» = no presentó: se guarda así y en el cálculo vale 0 (igual que el servidor)
+export const NP = 'NP';
+export const valorNumerico = (v) => (v === NP ? 0 : v);
+
+// Texto de una casilla: 'NP', entero en rango, null (vacía) o NaN (no válido)
+export function leerCasilla(texto, max) {
+  if (/^\s*np\s*$/i.test(String(texto ?? ''))) return NP;
+  return leerEntero(texto, max);
+}
+
 export function leerEntero(texto, max) {
   if (texto === '' || texto === null || texto === undefined) return null;
   if (!/^\d+$/.test(String(texto).trim())) return Number.NaN;

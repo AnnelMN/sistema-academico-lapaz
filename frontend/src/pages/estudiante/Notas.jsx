@@ -61,7 +61,7 @@ function DetalleCasillas({ materia }) {
                         )}
                       </span>
                       <span className="font-semibold flex-shrink-0" style={!c.cuenta && !c.esAsistencia ? { color: 'var(--ios-orange)' } : undefined}>
-                        {c.cuenta ? `${c.valor}/${puntos}` : (c.esAsistencia ? 'sin listas aún' : 'pendiente')}
+                        {c.noPresentado ? `No presentó · 0/${puntos}` : c.cuenta ? `${c.valor}/${puntos}` : (c.esAsistencia ? 'sin listas aún' : 'pendiente')}
                       </span>
                     </div>
                     {c.cuenta && (

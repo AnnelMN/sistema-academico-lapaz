@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import {
-  DIMENSIONES, PESOS, MAX_CASILLA, MAX_AUTOEVALUACION, calcularFila, leerEntero, claveCelda, claveAuto, textoPendientes,
+  DIMENSIONES, PESOS, MAX_CASILLA, MAX_AUTOEVALUACION, calcularFila, leerEntero, leerCasilla, valorNumerico, claveCelda, claveAuto, textoPendientes,
 } from '../../utils/calculoNotas';
 import { COLOR_DIMENSION } from '../../constants/coloresNotas';
 
@@ -16,15 +16,22 @@ const fondoFila = (i) => (i % 2 === 0 ? 'var(--ios-surface)' : 'color-mix(in srg
 
 const celdaBase = 'px-1.5 py-2 text-center text-[12px] whitespace-nowrap';
 
-function Entrada({ valor, max, onChange, invalido, pendiente, etiqueta }) {
+// Casillas: números o «NP» (no presentó). Autoevaluación: solo números.
+const limpiarTexto = (texto, permiteNP) => {
+  const t = texto.toUpperCase().replace(/\s/g, '');
+  if (permiteNP && t.startsWith('N')) return t.slice(0, 2).replace(/[^NP]/g, '');
+  return t.replace(/[^\d]/g, '').slice(0, 3);
+};
+
+function Entrada({ valor, max, onChange, invalido, pendiente, etiqueta, permiteNP = false }) {
   return (
     <input
       type="text"
-      inputMode="numeric"
+      inputMode={permiteNP ? 'text' : 'numeric'}
       aria-label={etiqueta}
       title={pendiente && !invalido ? `${etiqueta} — sin guardar` : etiqueta}
       value={valor}
-      onChange={(e) => onChange(e.target.value.replace(/[^\d]/g, '').slice(0, 3))}
+      onChange={(e) => onChange(limpiarTexto(e.target.value, permiteNP))}
       className="w-12 rounded-lg px-1 py-1.5 text-center text-[12.5px] font-semibold outline-none transition-shadow focus:ring-2 focus:ring-blue-400/40"
       style={{
         border: `1px solid ${invalido ? 'var(--ios-red)' : pendiente ? 'var(--ios-orange)' : 'var(--ios-separator)'}`,
@@ -56,10 +63,10 @@ export default function PlanillaNotas({ planilla, editable, cambios = {}, onCamb
   const valorDe = (estudiante, casillaId) => {
     const clave = claveCelda(estudiante.id, casillaId);
     if (clave in cambios) {
-      const v = leerEntero(cambios[clave], maximoDe.get(casillaId));
-      return Number.isNaN(v) ? null : v;
+      const v = leerCasilla(cambios[clave], maximoDe.get(casillaId));
+      return Number.isNaN(v) ? null : valorNumerico(v);
     }
-    return estudiante.valores[casillaId] ?? null;
+    return valorNumerico(estudiante.valores[casillaId] ?? null);
   };
 
   const autoDe = (estudiante) => {
@@ -221,7 +228,7 @@ export default function PlanillaNotas({ planilla, editable, cambios = {}, onCamb
                       }
                       const texto = textoCelda(est, c.id);
                       const maximo = MAX_CASILLA[dimension];
-                      const invalido = Number.isNaN(leerEntero(texto, maximo));
+                      const invalido = Number.isNaN(leerCasilla(texto, maximo));
                       return (
                         <td key={c.id} className={celdaBase} style={borde}>
                           {editable ? (
@@ -230,11 +237,13 @@ export default function PlanillaNotas({ planilla, editable, cambios = {}, onCamb
                               max={maximo}
                               invalido={invalido}
                               pendiente={texto !== guardadoCelda(est, c.id)}
-                              etiqueta={`${est.nombre} — ${dimension} — ${c.nombre || `Casilla ${i + 1}`} (0 a ${maximo})`}
+                              etiqueta={`${est.nombre} — ${dimension} — ${c.nombre || `Casilla ${i + 1}`} (0 a ${maximo}, o NP si no presentó)`}
                               onChange={(t) => onCambio(claveCelda(est.id, c.id), t)}
+                              permiteNP
                             />
                           ) : (
-                            <span style={{ color: 'var(--ios-label)' }}>{texto || '—'}</span>
+                            <span style={texto === 'NP' ? { color: 'var(--ios-orange)', fontWeight: 700 } : { color: 'var(--ios-label)' }}
+                              title={texto === 'NP' ? 'No presentó (vale 0)' : undefined}>{texto || '—'}</span>
                           )}
                         </td>
                       );
