@@ -52,11 +52,6 @@ export const getProgramaciones = async (cursoId = null) => {
   return response.data;
 };
 
-export const createProgramacion = async (programacionData) => {
-  const response = await api.post('/api/academico/programaciones', programacionData);
-  return response.data;
-};
-
 // ── Horario por períodos ─────────────────────────────────────────────
 export const getHorarioCurso = async (cursoId) => {
   const response = await api.get(`/api/academico/horarios/curso/${encodeURIComponent(cursoId)}`);

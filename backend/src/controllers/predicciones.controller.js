@@ -4,11 +4,6 @@ const { verificarAccesoProgramacion } = require('../lib/acceso');
 const { idsUltimasPredicciones } = require('../services/prediccionesService');
 const { periodoActivo, hoyLaPaz } = require('../services/periodoService');
 
-// GET /api/predicciones/estado — cualquier usuario autenticado puede saber si están disponibles
-const getEstadoPredicciones = (req, res) => {
-  res.json(iaHabilitada() ? { disponible: true } : PREDICCION_NO_DISPONIBLE);
-};
-
 const RIESGO_ORDEN = {
   RIESGO_ALTO: 0,
   RIESGO_MEDIO: 1,
@@ -190,7 +185,6 @@ const getPrediccionesProfesor = async (req, res) => {
 };
 
 module.exports = {
-  getEstadoPredicciones,
   getPrediccionesEstudiantes,
   getPrediccionesProfesor,
 };
