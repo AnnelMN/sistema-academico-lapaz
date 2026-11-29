@@ -21,7 +21,7 @@ import DirectorNotas from './pages/director/DirectorNotas';
 import DirectorAsistencia from './pages/director/DirectorAsistencia';
 import DirectorPredicciones from './pages/director/DirectorPredicciones';
 import DirectorReportes from './pages/director/DirectorReportes';
-import DirectorAuditoria from './pages/director/Auditoria';
+import DirectorAjustes from './pages/director/Ajustes';
 import Notificaciones from './pages/shared/Notificaciones';
 import TwoFactorSetup from './pages/shared/TwoFactorSetup';
 
@@ -68,7 +68,9 @@ function App() {
         <Route path="predicciones" element={<DirectorPredicciones />} />
         <Route path="reportes" element={<DirectorReportes />} />
         <Route path="notificaciones" element={<Notificaciones />} />
-        <Route path="auditoria" element={<DirectorAuditoria />} />
+        <Route path="ajustes" element={<DirectorAjustes />} />
+        {/* La auditoría ahora está dentro de Ajustes (enlaces antiguos siguen funcionando) */}
+        <Route path="auditoria" element={<Navigate to="/director/ajustes?seccion=auditoria" replace />} />
         </Route>
       </Route>
 

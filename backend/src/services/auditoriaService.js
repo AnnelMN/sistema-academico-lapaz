@@ -3,7 +3,7 @@
 // los dos o ninguno. Solo el Director puede consultarla (GET /api/auditoria) y
 // no existe ninguna ruta para editarla ni borrarla.
 
-const ENTIDADES = Object.freeze(['CALIFICACION_CASILLA', 'AUTOEVALUACION', 'CASILLA', 'ASISTENCIA']);
+const ENTIDADES = Object.freeze(['CALIFICACION_CASILLA', 'AUTOEVALUACION', 'CASILLA', 'ASISTENCIA', 'PERIODO_TRIMESTRAL']);
 
 // Determina la acción a partir del valor anterior y el nuevo (null = no existía / se borró)
 const accionDe = (anterior, nuevo) => {

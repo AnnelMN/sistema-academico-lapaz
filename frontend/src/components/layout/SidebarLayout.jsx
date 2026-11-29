@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import {
   LogOut, ShieldCheck, Menu, X,
   LayoutDashboard, Clock, CalendarCheck, BookOpen, BrainCircuit, FileBarChart,
-  Users, Bell, QrCode, School, Library, Circle, History,
+  Users, Bell, QrCode, School, Library, Circle, History, Settings,
 } from 'lucide-react';
 import ThemeToggle from '../ThemeToggle';
 import escudo from '../../assets/escudo.png';
@@ -25,6 +25,7 @@ const iconosPorRuta = {
   cursos: School,
   materias: Library,
   auditoria: History,
+  ajustes: Settings,
 };
 
 const iconoDe = (item) => {

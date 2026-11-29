@@ -15,6 +15,7 @@ const ENTIDADES = {
   AUTOEVALUACION: 'Autoevaluación',
   CASILLA: 'Casilla',
   ASISTENCIA: 'Asistencia',
+  PERIODO_TRIMESTRAL: 'Trimestre',
 };
 const ACCIONES = {
   CREAR: { texto: 'Creó', color: 'var(--ios-green)' },
@@ -26,6 +27,7 @@ const ESTADOS = { PRESENTE: 'Presente', AUSENTE: 'Falta', ATRASO: 'Atraso', JUST
 const CAMPOS = {
   valor: 'valor', estado: 'estado', dimension: 'dimensión', trimestre: 'trimestre', nombre: 'nombre',
   fecha: 'fecha', motivo: 'motivo', esAsistencia: 'asistencia', calificaciones: 'calificaciones', origen: 'origen',
+  gestion: 'gestión', fechaInicio: 'inicio', fechaFin: 'fin',
 };
 
 const fechaHora = (v) => new Intl.DateTimeFormat('es-BO', {
