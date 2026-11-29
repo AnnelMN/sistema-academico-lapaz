@@ -102,11 +102,28 @@ model Docente {
   id           String  @id @default(uuid())
   usuarioId    String  @unique
   usuario      Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  // Texto con los nombres de las materias que dicta (se completa desde `especialidades`)
   especialidad String
 
-  materias MateriaProgramada[]
+  materias       MateriaProgramada[]
+  // Materias que dicta el docente, elegidas por el Director (010)
+  especialidades DocenteMateria[]
 
   @@map("docentes")
+}
+
+// Materia que dicta un docente (su especialidad). No es una asignación a un curso:
+// eso es MateriaProgramada.
+model DocenteMateria {
+  docenteId String
+  docente   Docente  @relation(fields: [docenteId], references: [id], onDelete: Cascade)
+  materiaId String
+  materia   Materia  @relation(fields: [materiaId], references: [id], onDelete: Restrict)
+  creadoEn  DateTime @default(now())
+
+  @@id([docenteId, materiaId])
+  @@index([materiaId])
+  @@map("docente_materias")
 }
 
 // ─────────────────────────────────────────────
@@ -138,6 +155,7 @@ model Materia {
   niveles      Int[]  @default([])
 
   programaciones MateriaProgramada[]
+  docentes       DocenteMateria[]
 
   @@map("materias")
 }

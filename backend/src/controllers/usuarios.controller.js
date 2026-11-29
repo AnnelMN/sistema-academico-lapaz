@@ -4,13 +4,19 @@ const { esIdValido } = require('../lib/acceso');
 const {
   MENSAJE_CONTRASENA, COSTO_BCRYPT, normalizarEmail, esContrasenaRobusta, normalizarNombre, esRolGestionable,
 } = require('../lib/validaciones');
+const {
+  ErrorEspecialidad, materiasElegidas, datosCrearDocente, datosActualizarDocente,
+} = require('../services/especialidadService');
 
 // Gestión de usuarios (solo DIRECTOR; ver usuarios.routes.js).
 // - El Director crea Docentes (PROFESOR), Administrativos y Estudiantes; no puede
 //   crear otro Director ni asignar ese rol.
 // - Las contraseñas se guardan SOLO como hash bcrypt y nunca se devuelven: el
 //   Director puede asignar una nueva, pero no ver la actual de nadie.
-// - Estudiante: curso y correo del tutor obligatorios. Docente: especialidad.
+// - Estudiante: curso y correo del tutor obligatorios.
+// - Docente: su especialidad son las materias que dicta (una o varias), elegidas de
+//   las materias registradas (`materiasIds`). El texto `especialidad` se completa
+//   con sus nombres. Por compatibilidad se acepta aún `especialidad` como texto.
 // - No se cambia el rol de un Estudiante o Docente (sus notas, asistencia o
 //   materias dependen de ese perfil): se crea un usuario nuevo.
 // - Desactivar no borra nada: el usuario no puede ingresar, deja de aparecer en
@@ -31,7 +37,12 @@ const SELECT_USUARIO = {
       curso: { select: { id: true, nivel: true, paralelo: true } },
     },
   },
-  docente: { select: { especialidad: true } },
+  docente: {
+    select: {
+      especialidad: true,
+      especialidades: { select: { materia: { select: { id: true, nombre: true, nivel: true, niveles: true } } } },
+    },
+  },
 };
 
 const esEmailDuplicado = (error) => error?.code === 'P2002';
@@ -65,7 +76,7 @@ function emailTutorValido(valor, emailEstudiante) {
 }
 
 const responderError = (res, error, contexto, mensaje) => {
-  if (error instanceof ErrorUsuario) return res.status(error.status).json({ error: error.message });
+  if (error instanceof ErrorUsuario || error instanceof ErrorEspecialidad) return res.status(error.status).json({ error: error.message });
   if (esEmailDuplicado(error)) return res.status(409).json({ error: 'Ya existe un usuario con ese correo' });
   console.error(`Error en ${contexto}:`, error);
   return res.status(500).json({ error: mensaje });
@@ -117,9 +128,14 @@ const createUsuario = async (req, res) => {
         },
       };
     } else if (rol === 'PROFESOR') {
-      const especialidad = normalizarEspecialidad(body.especialidad);
-      if (!especialidad) throw new ErrorUsuario(400, 'La especialidad del docente es obligatoria (máximo 100 caracteres)');
-      data.docente = { create: { especialidad } };
+      if (body.materiasIds !== undefined) {
+        data.docente = { create: datosCrearDocente(await materiasElegidas(prisma, body.materiasIds)) };
+      } else {
+        // Compatibilidad: especialidad como texto (scripts y seeds anteriores)
+        const especialidad = normalizarEspecialidad(body.especialidad);
+        if (!especialidad) throw new ErrorUsuario(400, 'Elige al menos una materia que dicte el docente.');
+        data.docente = { create: { especialidad } };
+      }
     }
 
     const nuevo = await prisma.usuario.create({ data, select: SELECT_USUARIO });
@@ -201,18 +217,26 @@ const updateUsuario = async (req, res) => {
       if (Object.keys(cambios).length) updateData.estudiante = { update: cambios };
     }
 
-    // Perfil de docente: especialidad (obligatoria al pasar de Administrativo a Docente)
+    // Perfil de docente: materias que dicta (obligatorias al pasar de Administrativo a Docente)
     if (actual.docente || crearDocente) {
-      let especialidad;
-      if (body.especialidad !== undefined && body.especialidad !== '') {
-        especialidad = normalizarEspecialidad(body.especialidad);
-        if (!especialidad) throw new ErrorUsuario(400, 'La especialidad no es válida (máximo 100 caracteres)');
-      }
-      if (crearDocente) {
-        if (!especialidad) throw new ErrorUsuario(400, 'La especialidad del docente es obligatoria');
-        updateData.docente = { create: { especialidad } };
-      } else if (especialidad) {
-        updateData.docente = { update: { especialidad } };
+      if (body.materiasIds !== undefined) {
+        const materias = await materiasElegidas(prisma, body.materiasIds);
+        updateData.docente = crearDocente
+          ? { create: datosCrearDocente(materias) }
+          : { update: datosActualizarDocente(materias) };
+      } else {
+        // Compatibilidad: especialidad como texto
+        let especialidad;
+        if (body.especialidad !== undefined && body.especialidad !== '') {
+          especialidad = normalizarEspecialidad(body.especialidad);
+          if (!especialidad) throw new ErrorUsuario(400, 'La especialidad no es válida (máximo 100 caracteres)');
+        }
+        if (crearDocente) {
+          if (!especialidad) throw new ErrorUsuario(400, 'Elige al menos una materia que dicte el docente.');
+          updateData.docente = { create: { especialidad } };
+        } else if (especialidad) {
+          updateData.docente = { update: { especialidad } };
+        }
       }
     }
 

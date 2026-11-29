@@ -4,7 +4,7 @@ import {
   Loader2, AlertCircle, Eye, EyeOff, Mail, School,
 } from 'lucide-react';
 import { getUsuarios, createUsuario, updateUsuario, toggleEstadoUsuario } from '../../services/usuarios.service';
-import { getCursos } from '../../services/academico.service';
+import { getCursos, getMaterias } from '../../services/academico.service';
 
 // Etiquetas visibles de cada rol (en la base de datos el docente es PROFESOR)
 const ETIQUETA_ROL = {
@@ -25,7 +25,11 @@ const ESTILO_ROL = {
 // Roles que el Director puede crear (la cuenta de Director no se crea desde aquí)
 const ROLES_CREABLES = ['ESTUDIANTE', 'PROFESOR', 'ADMINISTRATIVO'];
 
-const FORM_VACIO = { nombre: '', email: '', password: '', rol: 'ESTUDIANTE', cursoId: '', emailTutor: '', especialidad: '' };
+const FORM_VACIO = { nombre: '', email: '', password: '', rol: 'ESTUDIANTE', cursoId: '', emailTutor: '', materiasIds: [] };
+
+// Materias que dicta el docente (su especialidad, 010)
+const materiasDelDocente = (user) => (user?.docente?.especialidades || []).map((e) => e.materia).sort((a, b) => a.nombre.localeCompare(b.nombre));
+const nivelesDeMateria = (m) => (Array.isArray(m.niveles) && m.niveles.length ? m.niveles : [m.nivel]);
 
 const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 const iniciales = (nombre) => (nombre || '').split(' ').filter(Boolean).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
@@ -74,8 +78,21 @@ const DetalleUsuario = ({ user }) => {
       </div>
     );
   }
+  const materias = materiasDelDocente(user);
+  if (materias.length) {
+    return (
+      <div className="flex flex-wrap gap-1">
+        {materias.map((m) => (
+          <span key={m.id} className="text-[10.5px] font-bold px-2 py-0.5 rounded-md"
+            style={{ color: ESTILO_ROL.PROFESOR.color, backgroundColor: tinte(ESTILO_ROL.PROFESOR.color, 12) }}>
+            {m.nombre}
+          </span>
+        ))}
+      </div>
+    );
+  }
   if (user.docente?.especialidad) {
-    return <span className="text-[12px]" style={{ color: 'var(--ios-label)' }}>{user.docente.especialidad}</span>;
+    return <span className="text-[12px]" style={{ color: 'var(--ios-label)' }} title="Especialidad registrada como texto: edita al docente para marcar sus materias">{user.docente.especialidad}</span>;
   }
   return <span className="text-[12px]" style={{ color: 'var(--ios-tertiary)' }}>—</span>;
 };
@@ -85,6 +102,8 @@ const etiquetaCampo = 'block text-[11px] font-semibold uppercase tracking-wider 
 const Usuarios = () => {
   const [usuarios, setUsuarios]       = useState([]);
   const [cursos, setCursos]           = useState([]);
+  const [materias, setMaterias]       = useState([]);
+  const [buscarMateria, setBuscarMateria] = useState('');
   const [loading, setLoading]         = useState(true);
   const [search, setSearch]           = useState('');
   const [filtroRol, setFiltroRol]     = useState('');
@@ -113,9 +132,10 @@ const Usuarios = () => {
   useEffect(() => {
     const cargar = async () => {
       try {
-        const [listaUsuarios, listaCursos] = await Promise.all([getUsuarios(), getCursos()]);
+        const [listaUsuarios, listaCursos, listaMaterias] = await Promise.all([getUsuarios(), getCursos(), getMaterias()]);
         setUsuarios(listaUsuarios);
         setCursos(listaCursos || []);
+        setMaterias((listaMaterias || []).sort((a, b) => a.nombre.localeCompare(b.nombre)));
       } catch (err) {
         console.error(err);
         setErrorPagina(err.response?.data?.error || 'No se pudieron cargar los usuarios');
@@ -142,15 +162,29 @@ const Usuarios = () => {
         rol: user.rol,
         cursoId: user.estudiante?.curso?.id || '',
         emailTutor: user.estudiante?.emailTutor || '',
-        especialidad: user.docente?.especialidad || '',
+        materiasIds: materiasDelDocente(user).map((m) => m.id),
       });
     } else {
       setEditingUser(null);
       setFormData(FORM_VACIO);
     }
     setLocalError('');
+    setBuscarMateria('');
     setIsModalOpen(true);
   };
+
+  const alternarMateria = (id) => {
+    setFormData((prev) => ({
+      ...prev,
+      materiasIds: prev.materiasIds.includes(id) ? prev.materiasIds.filter((x) => x !== id) : [...prev.materiasIds, id],
+    }));
+    setLocalError('');
+  };
+
+  // Docente antiguo con especialidad solo en texto: puede guardarse sin marcar materias
+  const especialidadSoloTexto = editingUser?.rol === 'PROFESOR' && !materiasDelDocente(editingUser).length
+    ? editingUser.docente?.especialidad || ''
+    : '';
 
   // Solo un Administrativo puede pasar a Docente; los demás roles no cambian
   const rolEditable = !editingUser || editingUser.rol === 'ADMINISTRATIVO';
@@ -171,8 +205,8 @@ const Usuarios = () => {
       setLocalError('Ingrese el correo del tutor: recibe los avisos de riesgo y de faltas');
       return;
     }
-    if (rol === 'PROFESOR' && !formData.especialidad.trim()) {
-      setLocalError('Ingrese la especialidad del docente');
+    if (rol === 'PROFESOR' && !formData.materiasIds.length && !especialidadSoloTexto) {
+      setLocalError('Elige al menos una materia que dicte el docente');
       return;
     }
 
@@ -183,7 +217,8 @@ const Usuarios = () => {
       datos.cursoId = formData.cursoId;
       datos.emailTutor = formData.emailTutor;
     }
-    if (rol === 'PROFESOR') datos.especialidad = formData.especialidad;
+    // Materias del docente (si es un docente antiguo y no se marcó ninguna, se conserva su texto)
+    if (rol === 'PROFESOR' && formData.materiasIds.length) datos.materiasIds = formData.materiasIds;
 
     try {
       setGuardando(true);
@@ -600,10 +635,62 @@ const Usuarios = () => {
               )}
 
               {formData.rol === 'PROFESOR' && (
-                <div className="p-4 rounded-2xl" style={{ backgroundColor: tinte(ESTILO_ROL.PROFESOR.color, 7) }}>
-                  <label className={etiquetaCampo} style={{ color: 'var(--ios-secondary)' }}>Especialidad</label>
-                  <input type="text" name="especialidad" value={formData.especialidad}
-                    onChange={handleInputChange} required maxLength={100} className="ios-input" />
+                <div className="p-4 rounded-2xl space-y-2.5" style={{ backgroundColor: tinte(ESTILO_ROL.PROFESOR.color, 7) }}>
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className={`${etiquetaCampo} mb-0`} style={{ color: 'var(--ios-secondary)' }}>Especialidad · materias que dicta</span>
+                    <span className="text-[11px] font-bold" style={{ color: ESTILO_ROL.PROFESOR.color }}>
+                      {formData.materiasIds.length} elegida{formData.materiasIds.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+
+                  {especialidadSoloTexto && (
+                    <div className="text-[11px] p-2 rounded-lg" style={{ color: 'var(--ios-secondary)', backgroundColor: 'var(--ios-surface)' }}>
+                      Especialidad anterior: «{especialidadSoloTexto}». Marca las materias que dicta para actualizarla.
+                    </div>
+                  )}
+
+                  {materias.length === 0 ? (
+                    <div className="text-[12px] p-3 rounded-xl" style={{ color: 'var(--ios-orange)', backgroundColor: 'var(--ios-orange-light)' }}>
+                      Aún no hay materias registradas. El Administrativo debe registrarlas en Materias para poder elegirlas aquí.
+                    </div>
+                  ) : (
+                    <>
+                      {materias.length > 6 && (
+                        <div className="relative">
+                          <input type="search" value={buscarMateria} onChange={(e) => setBuscarMateria(e.target.value)}
+                            placeholder="Buscar materia…" className="ios-input pl-9 text-[12px]" aria-label="Buscar materia" />
+                          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--ios-tertiary)' }} />
+                        </div>
+                      )}
+                      <div className="flex flex-wrap gap-1.5 max-h-48 overflow-y-auto" role="group" aria-label="Materias que dicta">
+                        {materias
+                          .filter((m) => m.nombre.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                            .includes(buscarMateria.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')))
+                          .map((m) => {
+                            const elegida = formData.materiasIds.includes(m.id);
+                            return (
+                              <button
+                                key={m.id}
+                                type="button"
+                                aria-pressed={elegida}
+                                onClick={() => alternarMateria(m.id)}
+                                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[12px] font-bold transition-all active:scale-95"
+                                style={elegida
+                                  ? { color: '#FFFFFF', backgroundColor: ESTILO_ROL.PROFESOR.color }
+                                  : { color: 'var(--ios-label)', backgroundColor: 'var(--ios-surface)', boxShadow: 'inset 0 0 0 1px var(--ios-separator)' }}
+                                title={`Niveles: ${nivelesDeMateria(m).map((n) => `${n}°`).join(', ')}`}
+                              >
+                                {elegida ? <X size={12} /> : <Plus size={12} />}
+                                {m.nombre}
+                              </button>
+                            );
+                          })}
+                      </div>
+                      <div className="text-[11px]" style={{ color: 'var(--ios-tertiary)' }}>
+                        Toca las materias que dicta el docente (puedes elegir varias). Si falta alguna, el Administrativo puede registrarla en Materias.
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 
