@@ -60,3 +60,6 @@ microservicio-ia/dataset_original/
 
 # Documentos de la tesis (Word): se trabajan fuera del repositorio
 *.docx
+
+# Configuración local de herramientas del editor (no se sube)
+.claude/
