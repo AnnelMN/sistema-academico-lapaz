@@ -24,6 +24,13 @@ const activate2FA = async (tempToken, code) => {
   return response.data;
 };
 
+// Primer ingreso con contraseña temporal: crea la personal y devuelve el paso de 2FA
+const primerIngreso = async (tempToken, nuevaPassword) => (await api.post('/api/auth/primer-ingreso', { tempToken, nuevaPassword })).data;
+
+// Invitación por correo (página /activar)
+const verificarInvitacion = async (token) => (await api.post('/api/auth/invitacion/verificar', { token })).data;
+const aceptarInvitacion = async (token, password) => (await api.post('/api/auth/invitacion/aceptar', { token, password })).data;
+
 const forgotPassword = async (email) => {
   const response = await api.post('/api/auth/forgot-password', { email });
   return response.data;
@@ -76,6 +83,9 @@ const authService = {
   getMe,
   logout,
   cerrarSesiones,
+  primerIngreso,
+  verificarInvitacion,
+  aceptarInvitacion,
 };
 
 export default authService;

@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import Login from './pages/Login';
 import Privacidad from './pages/Privacidad';
+import Activar from './pages/Activar';
 import PrivateRoute from './routes/PrivateRoute';
 import DirectorLayout from './pages/director/DirectorLayout';
 import DirectorDashboard from './pages/director/Dashboard';
@@ -50,6 +51,8 @@ function App() {
 
       {/* Política de privacidad: pública (con o sin sesión). Google la exige para la API de Gmail */}
       <Route path="/privacidad" element={<Privacidad />} />
+      {/* Activación de cuentas nuevas con el enlace de la invitación (pública) */}
+      <Route path="/activar" element={<Activar />} />
 
       {/* Redirección raíz */}
       <Route 

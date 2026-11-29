@@ -250,6 +250,22 @@ const CONTENIDOS = {
         lineas: [`Hola, ${datos.nombre || ''}:`, '', `Código para verificar su correo: ${datos.codigo || ''}`, `Vence en ${datos.minutos || 15} minutos. Si no lo solicitó, ignore este correo.`],
       };
     }
+    if (datos.subtipo === 'INVITACION') {
+      const ROL = { DIRECTOR: 'Dirección', PROFESOR: 'Docente', ADMINISTRATIVO: 'Personal administrativo', ESTUDIANTE: 'Estudiante' };
+      return {
+        asunto: 'Invitación al sistema académico – U.E. La Paz "A"',
+        titulo: 'Bienvenido/a al sistema académico',
+        color: COLORES.azul,
+        cuerpo: hola
+          + parrafo(`La Dirección de la unidad educativa creó su cuenta en el sistema académico con el perfil de <strong>${escapeHtml(ROL[datos.rol] || '')}</strong>. Su correo de inicio de sesión es <strong>${escapeHtml(datos.email || '')}</strong>.`)
+          + parrafo('Para activarla, cree su contraseña personal con el siguiente botón:')
+          + `<div style="margin:8px 0 22px;text-align:center;"><a href="${escapeHtml(datos.enlace || '#')}" style="display:inline-block;padding:13px 26px;border-radius:10px;background:#1E3A8A;color:#FFFFFF;font-size:15px;font-weight:700;text-decoration:none;">Crear mi contraseña</a></div>`
+          + parrafo(`El enlace <strong>vence en ${escapeHtml(datos.horas || 72)} horas</strong> y sirve una sola vez. Nadie más conocerá su contraseña, ni siquiera la Dirección.`)
+          + nota('Al ingresar por primera vez el sistema le pedirá activar la verificación en dos pasos con una aplicación como Google Authenticator. Si usted no esperaba este correo, ignórelo.', COLORES.gris),
+        lineas: [`Hola, ${datos.nombre || ''}:`, '', `La Dirección creó su cuenta en el sistema académico (${ROL[datos.rol] || ''}). Correo de inicio de sesión: ${datos.email || ''}.`,
+          `Cree su contraseña en este enlace (vence en ${datos.horas || 72} horas, un solo uso):`, datos.enlace || ''],
+      };
+    }
     if (datos.subtipo === 'CAMBIO_CORREO') {
       return {
         asunto: 'Se cambió el correo de su cuenta – Gestión Académica',
@@ -319,7 +335,7 @@ function resumenHistorial(tipo, datos = {}) {
     case 'SEGUIMIENTO_MITAD': return `Seguimiento de mitad del trimestre ${datos.trimestre}`;
     case 'SEGUIMIENTO_FIN': return `Resumen de fin del trimestre ${datos.trimestre}`;
     case 'PRUEBA': return 'Correo de prueba de la configuración';
-    case 'CUENTA': return ({ CODIGO_CORREO: 'Código para verificar un correo nuevo', CAMBIO_CORREO: 'Aviso: cambio del correo de inicio de sesión', CAMBIO_CONTRASENA: 'Aviso: cambio de contraseña' })[datos.subtipo] || 'Correo de la cuenta';
+    case 'CUENTA': return ({ INVITACION: 'Invitación para crear la contraseña', CODIGO_CORREO: 'Código para verificar un correo nuevo', CAMBIO_CORREO: 'Aviso: cambio del correo de inicio de sesión', CAMBIO_CONTRASENA: 'Aviso: cambio de contraseña' })[datos.subtipo] || 'Correo de la cuenta';
     default:
       if (tipo === 'RIESGO_ALTO') return `Riesgo alto estimado (orientativo) en el trimestre ${datos.trimestre}`;
       if (tipo === 'EXCESO_FALTAS') return `Exceso de faltas en ${datos.materia}: ${datos.faltas}/${datos.limite}`;

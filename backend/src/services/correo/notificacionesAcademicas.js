@@ -6,6 +6,10 @@ const { cargarContexto, calcularDesdeContexto } = require('../calificacionServic
 const { esFechaLectiva, periodosLectivos } = require('../../lib/fechasLectivas');
 const { encolar } = require('./colaCorreos');
 const { descifrar } = require('../../lib/cifrado');
+const { origenesPermitidos } = require('../../config/entorno');
+
+// Dirección pública del sistema (la primera de FRONTEND_URL) para los enlaces de los correos
+const urlFrontend = () => String(origenesPermitidos()[0] || 'http://localhost:5173').replace(/\/+$/, '');
 
 // ════════════════════════════════════════════════════════════════════
 // Qué se avisa a los tutores, cuándo, y la comprobación justo antes de enviar.
@@ -166,12 +170,19 @@ async function prepararEnvio(n, db = prisma) {
 async function prepararCorreoCuenta(n, db) {
   const datos = { ...(n.datos || {}) };
   const { codigoCifrado, ...historial } = datos;
+  const { tokenCifrado, ...sinToken } = historial;
+  const vigente = (proposito) => db.codigoVerificacion.findFirst({
+    where: { usuarioId: datos.usuarioId, proposito, usado: false, expiraEn: { gt: new Date() } }, select: { id: true },
+  });
   if (datos.subtipo === 'CODIGO_CORREO') {
-    const vigente = await db.codigoVerificacion.findFirst({
-      where: { usuarioId: datos.usuarioId, proposito: 'CAMBIO_CORREO', usado: false, expiraEn: { gt: new Date() } }, select: { id: true },
-    });
-    if (!vigente || !codigoCifrado) return { cancelar: 'El código ya venció o fue reemplazado por otro' };
+    if (!(await vigente('CAMBIO_CORREO')) || !codigoCifrado) return { cancelar: 'El código ya venció o fue reemplazado por otro' };
     return { destino: n.emailDestino, estudiante: datos.nombre, datos: { ...historial, codigo: descifrar(codigoCifrado) }, datosHistorial: historial };
+  }
+  if (datos.subtipo === 'INVITACION') {
+    // El enlace se arma recién al enviar (el token nunca queda en el historial)
+    if (!(await vigente('INVITACION')) || !tokenCifrado) return { cancelar: 'La invitación ya se usó, venció o fue reemplazada' };
+    const enlace = `${urlFrontend()}/activar#token=${descifrar(tokenCifrado)}`;
+    return { destino: n.emailDestino, estudiante: datos.nombre, datos: { ...sinToken, enlace }, datosHistorial: sinToken };
   }
   return { destino: n.emailDestino, estudiante: datos.nombre, datos: historial, datosHistorial: historial };
 }

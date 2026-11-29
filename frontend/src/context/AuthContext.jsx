@@ -35,7 +35,7 @@ export const AuthProvider = ({ children }) => {
     try {
       setError(null);
       const data = await authService.login(email.trim().toLowerCase(), password);
-      if (data.requires2FA || data.requiresSetup2FA) return data;
+      if (data.requires2FA || data.requiresSetup2FA || data.requiresPasswordChange) return data;
       setUser(data.user);
       return data;
     } catch (err) {

@@ -21,6 +21,12 @@ const enviarCodigoCorreo = ({ usuarioId, nombre, email, codigo, minutos = 15 }) 
   datos: { subtipo: 'CODIGO_CORREO', usuarioId, nombre, minutos, codigoCifrado: cifrar(codigo) },
 });
 
+// Invitación para crear la contraseña (el enlace se arma al enviar; aquí va cifrado)
+const enviarInvitacion = ({ usuarioId, nombre, email, rol, token, horas = 72 }) => encolarYEnviar({
+  emailDestino: email,
+  datos: { subtipo: 'INVITACION', usuarioId, nombre, email, rol, horas, tokenCifrado: cifrar(token) },
+});
+
 // Aviso al correo ANTERIOR cuando cambia el correo de inicio de sesión (siempre)
 const avisarCambioCorreo = ({ usuarioId, nombre, anterior, nuevo }) => encolarYEnviar({
   emailDestino: anterior,
@@ -33,4 +39,4 @@ const avisarCambioContrasena = ({ usuarioId, nombre, email }) => encolarYEnviar(
   datos: { subtipo: 'CAMBIO_CONTRASENA', usuarioId, nombre },
 });
 
-module.exports = { enviarCodigoCorreo, avisarCambioCorreo, avisarCambioContrasena, _internos: { ocultar } };
+module.exports = { enviarInvitacion, enviarCodigoCorreo, avisarCambioCorreo, avisarCambioContrasena, _internos: { ocultar } };

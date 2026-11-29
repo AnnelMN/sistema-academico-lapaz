@@ -34,7 +34,8 @@ app.use(cors({ origin: origenesPermitidos() }));
 app.use('/api', limiteGeneral);
 app.use(
   ['/api/auth/login', '/api/auth/2fa/authenticate', '/api/auth/2fa/setup-authenticate',
-    '/api/auth/forgot-password', '/api/auth/reset-password'],
+    '/api/auth/forgot-password', '/api/auth/reset-password',
+    '/api/auth/primer-ingreso', '/api/auth/invitacion/verificar', '/api/auth/invitacion/aceptar'],
   limiteAutenticacion
 );
 // Límite explícito del cuerpo JSON: 1 MB alcanza para guardar de una sola vez

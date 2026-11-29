@@ -54,25 +54,64 @@ const Login = () => {
     try {
       setLoading(true);
       const data = await login(email, password);
-      if (data.requires2FA) {
-        setTempToken(data.tempToken);
-        setRequiresSetup(false);
-        setCode('');
-        setStep(2);
-        return;
-      }
-      if (data.requiresSetup2FA) {
-        setTempToken(data.tempToken);
-        setRequiresSetup(true);
-        setSetupQr(data.qrDataUrl || '');
-        setManualKey(data.manualKey || '');
-        setCode('');
-        setStep(2);
-        return;
-      }
-      if (dashboardRoutes[data.user.rol]) navigate(dashboardRoutes[data.user.rol]);
+      siguientePaso(data);
     } catch (err) {
       setLocalError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Después de la contraseña: crear la personal (si era temporal) y luego 2FA
+  const siguientePaso = (data) => {
+    if (data.requiresPasswordChange) {
+      setTempToken(data.tempToken);
+      setNewPassword('');
+      setConfirmPassword('');
+      setStep(3);
+      return;
+    }
+    if (data.requires2FA) {
+      setTempToken(data.tempToken);
+      setRequiresSetup(false);
+      setCode('');
+      setStep(2);
+      return;
+    }
+    if (data.requiresSetup2FA) {
+      setTempToken(data.tempToken);
+      setRequiresSetup(true);
+      setSetupQr(data.qrDataUrl || '');
+      setManualKey(data.manualKey || '');
+      setCode('');
+      setStep(2);
+      return;
+    }
+    if (data.user && dashboardRoutes[data.user.rol]) navigate(dashboardRoutes[data.user.rol]);
+  };
+
+  // Primer ingreso con contraseña temporal: la persona crea su contraseña personal
+  const handleNuevaClave = async (e) => {
+    e.preventDefault();
+    setLocalError('');
+    if (newPassword.length < 10 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      setLocalError('La contraseña debe tener al menos 10 caracteres, una letra y un número');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setLocalError('Las contraseñas no coinciden');
+      return;
+    }
+    try {
+      setLoading(true);
+      const data = await authService.primerIngreso(tempToken, newPassword);
+      setNewPassword('');
+      setConfirmPassword('');
+      setPassword('');
+      setFormMessage('Contraseña personal creada.');
+      siguientePaso(data);
+    } catch (err) {
+      setLocalError(err.response?.data?.error || 'No se pudo guardar la contraseña');
     } finally {
       setLoading(false);
     }
@@ -178,13 +217,17 @@ const Login = () => {
     setLocalError('');
   };
 
-  const titulo = mode === 'forgot-email'
+  const titulo = mode === 'login' && step === 3
+    ? 'Crea tu contraseña'
+    : mode === 'forgot-email'
     ? 'Recuperar contraseña'
     : mode === 'forgot-reset'
       ? 'Verificar recuperación'
       : requiresSetup ? 'Configurar 2FA' : 'Verificación en dos pasos';
 
-  const subtitulo = mode === 'forgot-email'
+  const subtitulo = mode === 'login' && step === 3
+    ? 'Su contraseña temporal solo sirve para este primer ingreso. Cree una personal que solo usted conozca.'
+    : mode === 'forgot-email'
     ? 'No se envía ningún correo; se usará el código de Authenticator.'
     : mode === 'forgot-reset'
       ? 'Ingrese el código de 6 dígitos de su app y una nueva contraseña.'
@@ -332,6 +375,55 @@ const Login = () => {
               <button type="button" onClick={resetForgot} className="login-back">
                 <ArrowLeft size={14} />
                 Cancelar
+              </button>
+            </div>
+          </form>
+        ) : step === 3 ? (
+          <form onSubmit={handleNuevaClave} className="login-form">
+            <div>
+              <label className="login-label" htmlFor="primer-nueva">Nueva contraseña</label>
+              <div className="login-field">
+                <Lock size={17} className="login-field-icon" />
+                <input
+                  id="primer-nueva"
+                  type={showNewPassword ? 'text' : 'password'}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Mínimo 10 caracteres"
+                  className="login-input login-input--icon login-input--action"
+                  autoComplete="new-password"
+                  autoFocus
+                />
+                <button type="button" onClick={() => setShowNewPassword((value) => !value)} className="login-eye"
+                  aria-label={showNewPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}>
+                  {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+              <p className="login-hint">Debe tener al menos 10 caracteres, una letra y un número.</p>
+            </div>
+            <div>
+              <label className="login-label" htmlFor="primer-repetir">Confirmar contraseña</label>
+              <div className="login-field">
+                <Lock size={17} className="login-field-icon" />
+                <input
+                  id="primer-repetir"
+                  type={showNewPassword ? 'text' : 'password'}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Repite la contraseña"
+                  className="login-input login-input--icon"
+                  autoComplete="new-password"
+                />
+              </div>
+            </div>
+            {alertaError(localError)}
+            <div>
+              <button type="submit" disabled={loading} className="login-btn">
+                {loading ? 'Guardando...' : 'Guardar y continuar'}
+              </button>
+              <button type="button" onClick={resetLogin} className="login-back">
+                <ArrowLeft size={14} />
+                Volver
               </button>
             </div>
           </form>

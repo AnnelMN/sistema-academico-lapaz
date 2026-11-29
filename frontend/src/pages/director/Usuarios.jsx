@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react';
 import {
   Plus, Edit2, Search, Power, X, Users, GraduationCap, BookOpen, Briefcase, ShieldCheck, UserX,
-  Loader2, AlertCircle, Eye, EyeOff, Mail, School,
+  Loader2, AlertCircle, Mail, School, KeyRound, Send, Copy, CheckCircle, Clock,
 } from 'lucide-react';
-import { getUsuarios, createUsuario, updateUsuario, toggleEstadoUsuario } from '../../services/usuarios.service';
+import {
+  getUsuarios, createUsuario, updateUsuario, toggleEstadoUsuario, getOpcionesAcceso, reenviarInvitacion, generarContrasenaTemporal,
+} from '../../services/usuarios.service';
 import { getCursos, getMaterias } from '../../services/academico.service';
 
 // Etiquetas visibles de cada rol (en la base de datos el docente es PROFESOR)
@@ -25,7 +27,16 @@ const ESTILO_ROL = {
 // Roles que el Director puede crear (la cuenta de Director no se crea desde aquí)
 const ROLES_CREABLES = ['ESTUDIANTE', 'PROFESOR', 'ADMINISTRATIVO'];
 
-const FORM_VACIO = { nombre: '', email: '', password: '', rol: 'ESTUDIANTE', cursoId: '', emailTutor: '', materiasIds: [] };
+const FORM_VACIO = { nombre: '', email: '', rol: 'ESTUDIANTE', cursoId: '', emailTutor: '', materiasIds: [], acceso: 'INVITACION' };
+
+// Estado del acceso de cada cuenta (invitación o contraseña temporal pendientes)
+const ESTADO_ACCESO = {
+  INVITACION_PENDIENTE: { texto: 'Invitación enviada', color: 'var(--ios-blue)' },
+  INVITACION_VENCIDA: { texto: 'Invitación vencida', color: 'var(--ios-orange)' },
+  TEMPORAL_PENDIENTE: { texto: 'Contraseña temporal', color: 'var(--ios-blue)' },
+  TEMPORAL_VENCIDA: { texto: 'Temporal vencida', color: 'var(--ios-orange)' },
+};
+const fechaHora = (v) => (v ? new Intl.DateTimeFormat('es-BO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/La_Paz' }).format(new Date(v)) : '');
 
 // Materias que dicta el docente (su especialidad, 010)
 const materiasDelDocente = (user) => (user?.docente?.especialidades || []).map((e) => e.materia).sort((a, b) => a.nombre.localeCompare(b.nombre));
@@ -42,6 +53,17 @@ const InsigniaRol = ({ rol }) => {
     <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full"
       style={{ color: estilo.color, backgroundColor: tinte(estilo.color) }}>
       <Icono size={11} /> {ETIQUETA_ROL[rol]}
+    </span>
+  );
+};
+
+const InsigniaAcceso = ({ acceso }) => {
+  const e = acceso && ESTADO_ACCESO[acceso.estado];
+  if (!e) return null;
+  return (
+    <span className="inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded-full whitespace-nowrap"
+      style={{ color: e.color, backgroundColor: tinte(e.color) }} title={acceso.expiraEn ? `Vence: ${fechaHora(acceso.expiraEn)}` : undefined}>
+      <Clock size={10} /> {e.texto}
     </span>
   );
 };
@@ -115,7 +137,10 @@ const Usuarios = () => {
   const [guardando, setGuardando]     = useState(false);
   const [confirmarEstado, setConfirmarEstado] = useState(null); // usuario a activar/desactivar
   const [errorPagina, setErrorPagina] = useState('');
-  const [verPassword, setVerPassword] = useState(false);
+  const [opcionesAcceso, setOpcionesAcceso] = useState({ invitacionDisponible: false, envioCorreos: 'desactivado' });
+  const [resultadoAcceso, setResultadoAcceso] = useState(null); // { usuario, acceso } tras crear o restablecer
+  const [confirmarAcceso, setConfirmarAcceso] = useState(null); // { usuario, metodo }
+  const [copiada, setCopiada] = useState(false);
 
   const fetchUsuarios = async () => {
     try {
@@ -132,8 +157,11 @@ const Usuarios = () => {
   useEffect(() => {
     const cargar = async () => {
       try {
-        const [listaUsuarios, listaCursos, listaMaterias] = await Promise.all([getUsuarios(), getCursos(), getMaterias()]);
+        const [listaUsuarios, listaCursos, listaMaterias, opciones] = await Promise.all([
+          getUsuarios(), getCursos(), getMaterias(), getOpcionesAcceso().catch(() => null),
+        ]);
         setUsuarios(listaUsuarios);
+        if (opciones) setOpcionesAcceso(opciones);
         setCursos(listaCursos || []);
         setMaterias((listaMaterias || []).sort((a, b) => a.nombre.localeCompare(b.nombre)));
       } catch (err) {
@@ -158,7 +186,6 @@ const Usuarios = () => {
       setFormData({
         nombre: user.nombre,
         email: user.email,
-        password: '', // la contraseña actual nunca se muestra: solo se puede asignar una nueva
         rol: user.rol,
         cursoId: user.estudiante?.curso?.id || '',
         emailTutor: user.estudiante?.emailTutor || '',
@@ -166,7 +193,7 @@ const Usuarios = () => {
       });
     } else {
       setEditingUser(null);
-      setFormData(FORM_VACIO);
+      setFormData({ ...FORM_VACIO, acceso: opcionesAcceso.invitacionDisponible ? 'INVITACION' : 'TEMPORAL' });
     }
     setLocalError('');
     setBuscarMateria('');
@@ -212,7 +239,7 @@ const Usuarios = () => {
 
     // Solo se envían los campos que corresponden al rol
     const datos = { nombre: formData.nombre, email: formData.email, rol };
-    if (formData.password) datos.password = formData.password;
+    if (!editingUser) datos.acceso = formData.acceso;
     if (rol === 'ESTUDIANTE') {
       datos.cursoId = formData.cursoId;
       datos.emailTutor = formData.emailTutor;
@@ -225,7 +252,9 @@ const Usuarios = () => {
       if (editingUser) {
         await updateUsuario(editingUser.id, datos);
       } else {
-        await createUsuario(datos);
+        const nuevo = await createUsuario(datos);
+        setCopiada(false);
+        setResultadoAcceso({ usuario: nuevo, acceso: nuevo.acceso, creado: true });
       }
       setIsModalOpen(false);
       fetchUsuarios();
@@ -248,6 +277,25 @@ const Usuarios = () => {
       console.error(err);
       setErrorPagina(err.response?.data?.error || 'No se pudo cambiar el estado del usuario');
     }
+  };
+
+  // Reenviar invitación o generar contraseña temporal (tras confirmar)
+  const handleAcceso = async () => {
+    const { usuario, metodo } = confirmarAcceso;
+    setConfirmarAcceso(null);
+    setErrorPagina('');
+    try {
+      const r = metodo === 'TEMPORAL' ? await generarContrasenaTemporal(usuario.id) : await reenviarInvitacion(usuario.id);
+      setCopiada(false);
+      setResultadoAcceso({ usuario, acceso: r });
+      fetchUsuarios();
+    } catch (err) {
+      setErrorPagina(err.response?.data?.mensaje || err.response?.data?.error || 'No se pudo restablecer el acceso');
+    }
+  };
+
+  const copiarTemporal = async (texto) => {
+    try { await navigator.clipboard.writeText(texto); setCopiada(true); } catch { setCopiada(false); }
   };
 
   const texto = search.toLowerCase();
@@ -276,6 +324,30 @@ const Usuarios = () => {
       >
         <Edit2 size={14} />
       </button>
+      {user.rol !== 'DIRECTOR' && user.activo && opcionesAcceso.invitacionDisponible && (
+        <button
+          type="button"
+          onClick={() => setConfirmarAcceso({ usuario: user, metodo: 'INVITACION' })}
+          title="Enviar invitación por correo"
+          aria-label={`Enviar invitación a ${user.nombre}`}
+          className="p-2 rounded-xl transition-all active:scale-95"
+          style={{ color: 'var(--ios-blue)', backgroundColor: 'var(--ios-blue-light)' }}
+        >
+          <Send size={14} />
+        </button>
+      )}
+      {user.rol !== 'DIRECTOR' && user.activo && (
+        <button
+          type="button"
+          onClick={() => setConfirmarAcceso({ usuario: user, metodo: 'TEMPORAL' })}
+          title="Generar contraseña temporal"
+          aria-label={`Generar contraseña temporal para ${user.nombre}`}
+          className="p-2 rounded-xl transition-all active:scale-95"
+          style={{ color: 'var(--ios-orange)', backgroundColor: tinte('var(--ios-orange)') }}
+        >
+          <KeyRound size={14} />
+        </button>
+      )}
       {user.rol !== 'DIRECTOR' && (
         <button
           type="button"
@@ -428,7 +500,7 @@ const Usuarios = () => {
                     </td>
                     <td className="px-5 py-3"><DetalleUsuario user={user} /></td>
                     <td className="px-5 py-3"><InsigniaRol rol={user.rol} /></td>
-                    <td className="px-5 py-3"><InsigniaEstado activo={user.activo} /></td>
+                    <td className="px-5 py-3"><div className="flex flex-wrap gap-1.5"><InsigniaEstado activo={user.activo} /><InsigniaAcceso acceso={user.acceso} /></div></td>
                     <td className="px-5 py-3">{acciones(user)}</td>
                   </tr>
                 ))}
@@ -448,6 +520,7 @@ const Usuarios = () => {
                     <div className="flex flex-wrap gap-1.5 mt-2">
                       <InsigniaRol rol={user.rol} />
                       <InsigniaEstado activo={user.activo} />
+                      <InsigniaAcceso acceso={user.acceso} />
                     </div>
                   </div>
                   {acciones(user)}
@@ -502,6 +575,81 @@ const Usuarios = () => {
               >
                 {confirmarEstado.activo ? 'Desactivar' : 'Activar'}
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmación: reenviar invitación o generar contraseña temporal */}
+      {confirmarAcceso && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(0,0,0,0.35)', backdropFilter: 'blur(4px)' }} role="dialog" aria-modal="true">
+          <div className="w-full max-w-md p-6 space-y-4 rounded-3xl" style={{ backgroundColor: 'var(--ios-surface)', boxShadow: 'var(--ios-shadow-md)' }}>
+            <div className="flex items-start gap-3">
+              <span className="w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0"
+                style={{ color: confirmarAcceso.metodo === 'TEMPORAL' ? 'var(--ios-orange)' : 'var(--ios-blue)', backgroundColor: confirmarAcceso.metodo === 'TEMPORAL' ? tinte('var(--ios-orange)') : 'var(--ios-blue-light)' }}>
+                {confirmarAcceso.metodo === 'TEMPORAL' ? <KeyRound size={20} /> : <Send size={20} />}
+              </span>
+              <div>
+                <h3 className="text-[16px] font-bold" style={{ color: 'var(--ios-label)' }}>
+                  {confirmarAcceso.metodo === 'TEMPORAL' ? 'Generar contraseña temporal' : 'Enviar invitación'} · {confirmarAcceso.usuario.nombre}
+                </h3>
+                <p className="text-[13px] mt-1.5 leading-relaxed" style={{ color: 'var(--ios-secondary)' }}>
+                  {confirmarAcceso.metodo === 'TEMPORAL'
+                    ? 'Su contraseña actual dejará de funcionar y se cerrarán sus sesiones. La temporal se mostrará una sola vez y deberá cambiarla al ingresar.'
+                    : `Se enviará a ${confirmarAcceso.usuario.email} un enlace para crear una nueva contraseña (vence en 72 horas). Las invitaciones anteriores dejan de valer.`}
+                </p>
+              </div>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <button type="button" onClick={() => setConfirmarAcceso(null)} className="ios-btn-ghost text-[13px]">Cancelar</button>
+              <button type="button" onClick={handleAcceso} className="ios-btn-primary text-[13px]">
+                {confirmarAcceso.metodo === 'TEMPORAL' ? 'Generar' : 'Enviar invitación'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Resultado: invitación enviada o contraseña temporal (se muestra UNA sola vez) */}
+      {resultadoAcceso && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: 'rgba(0,0,0,0.35)', backdropFilter: 'blur(4px)' }} role="dialog" aria-modal="true">
+          <div className="w-full max-w-md p-6 space-y-4 rounded-3xl" style={{ backgroundColor: 'var(--ios-surface)', boxShadow: 'var(--ios-shadow-md)' }}>
+            <div className="flex items-start gap-3">
+              <span className="w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0" style={{ color: 'var(--ios-green)', backgroundColor: 'var(--ios-green-light)' }}>
+                <CheckCircle size={20} />
+              </span>
+              <div className="min-w-0">
+                <h3 className="text-[16px] font-bold" style={{ color: 'var(--ios-label)' }}>
+                  {resultadoAcceso.creado ? 'Usuario creado' : 'Acceso restablecido'}
+                </h3>
+                <p className="text-[12px] truncate" style={{ color: 'var(--ios-secondary)' }}>{resultadoAcceso.usuario.nombre} · {resultadoAcceso.usuario.email}</p>
+              </div>
+            </div>
+            {resultadoAcceso.acceso?.metodo === 'TEMPORAL' ? (
+              <div className="space-y-2">
+                <p className="text-[12.5px]" style={{ color: 'var(--ios-secondary)' }}>Contraseña temporal (entréguela en persona; <strong>no se volverá a mostrar</strong>):</p>
+                <div className="flex items-center gap-2">
+                  <code className="flex-1 px-3 py-2.5 rounded-xl text-[17px] font-bold tracking-wider text-center select-all" style={{ backgroundColor: 'var(--ios-bg)', color: 'var(--ios-label)' }}>
+                    {resultadoAcceso.acceso.contrasenaTemporal}
+                  </code>
+                  <button type="button" onClick={() => copiarTemporal(resultadoAcceso.acceso.contrasenaTemporal)} className="ios-btn-ghost text-[12px] flex items-center gap-1.5">
+                    {copiada ? <CheckCircle size={14} /> : <Copy size={14} />} {copiada ? 'Copiada' : 'Copiar'}
+                  </button>
+                </div>
+                <p className="text-[11.5px]" style={{ color: 'var(--ios-tertiary)' }}>
+                  Vence: {fechaHora(resultadoAcceso.acceso.expiraEn)}. En su primer ingreso deberá crear su contraseña personal y activar la verificación en dos pasos.
+                </p>
+              </div>
+            ) : (
+              <div className="p-3 rounded-xl flex items-start gap-2 text-[12.5px] font-semibold"
+                style={resultadoAcceso.acceso?.enviada ? { color: 'var(--ios-green)', backgroundColor: 'var(--ios-green-light)' } : { color: 'var(--ios-orange)', backgroundColor: tinte('var(--ios-orange)') }}>
+                <Mail size={15} className="flex-shrink-0 mt-0.5" /> {resultadoAcceso.acceso?.mensaje}
+              </div>
+            )}
+            <div className="flex justify-end">
+              <button type="button" onClick={() => setResultadoAcceso(null)} className="ios-btn-primary text-[13px]">Listo</button>
             </div>
           </div>
         </div>
@@ -586,30 +734,36 @@ const Usuarios = () => {
                 </div>
               ))}
 
-              <div>
-                <label className={etiquetaCampo} style={{ color: 'var(--ios-secondary)' }}>
-                  {editingUser ? 'Nueva contraseña (opcional)' : 'Contraseña inicial'}
-                </label>
-                <div className="relative">
-                  <input type={verPassword ? 'text' : 'password'} name="password" value={formData.password}
-                    onChange={handleInputChange} required={!editingUser} autoComplete="new-password"
-                    className="ios-input pr-12" />
-                  <button
-                    type="button"
-                    onClick={() => setVerPassword((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1"
-                    style={{ color: 'var(--ios-tertiary)' }}
-                    aria-label={verPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                  >
-                    {verPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
+              {editingUser ? (
+                <div className="p-3 rounded-xl text-[11.5px] flex items-start gap-2" style={{ backgroundColor: 'var(--ios-bg)', color: 'var(--ios-secondary)' }}>
+                  <KeyRound size={14} className="flex-shrink-0 mt-0.5" />
+                  La contraseña es personal: nadie puede verla ni escribirla por el usuario. Si perdió el acceso, use en la lista «Enviar invitación» o «Contraseña temporal».
                 </div>
-                <div className="text-[11px] mt-1" style={{ color: 'var(--ios-tertiary)' }}>
-                  {editingUser
-                    ? 'La contraseña actual no se puede ver. Déjelo vacío para no cambiarla; si asigna una nueva, se cerrarán sus sesiones.'
-                    : 'Mínimo 10 caracteres, con al menos una letra y un número.'}
+              ) : (
+                <div>
+                  <span className={etiquetaCampo} style={{ color: 'var(--ios-secondary)' }}>Acceso a la cuenta</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" role="radiogroup" aria-label="Acceso a la cuenta">
+                    {[
+                      { valor: 'INVITACION', icono: Send, titulo: 'Invitación por correo', detalle: opcionesAcceso.invitacionDisponible ? 'La persona crea su contraseña con un enlace (vence en 72 h).' : 'No disponible: el envío de correos está desactivado.', disponible: opcionesAcceso.invitacionDisponible },
+                      { valor: 'TEMPORAL', icono: KeyRound, titulo: 'Contraseña temporal', detalle: 'Se muestra una sola vez; la persona la cambia en su primer ingreso (vence en 72 h).', disponible: true },
+                    ].map(({ valor, icono: Icono, titulo, detalle, disponible }) => {
+                      const elegido = formData.acceso === valor;
+                      return (
+                        <button key={valor} type="button" role="radio" aria-checked={elegido} disabled={!disponible}
+                          onClick={() => setFormData((prev) => ({ ...prev, acceso: valor }))}
+                          className="text-left p-3 rounded-2xl transition-all disabled:opacity-50"
+                          style={elegido ? { backgroundColor: 'var(--ios-blue-light)', boxShadow: 'inset 0 0 0 1.5px var(--ios-blue)' } : { backgroundColor: 'var(--ios-bg)' }}>
+                          <span className="flex items-center gap-1.5 text-[12.5px] font-bold" style={{ color: elegido ? 'var(--ios-blue)' : 'var(--ios-label)' }}><Icono size={14} /> {titulo}</span>
+                          <span className="block text-[11px] mt-1" style={{ color: 'var(--ios-secondary)' }}>{detalle}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {opcionesAcceso.envioCorreos === 'prueba' && formData.acceso === 'INVITACION' && (
+                    <p className="text-[11px] mt-1.5" style={{ color: 'var(--ios-orange)' }}>Modo prueba: la invitación llegará al correo de prueba configurado, no a la persona.</p>
+                  )}
                 </div>
-              </div>
+              )}
 
               {formData.rol === 'ESTUDIANTE' && (
                 <div className="p-4 rounded-2xl space-y-4" style={{ backgroundColor: tinte(ESTILO_ROL.ESTUDIANTE.color, 7) }}>

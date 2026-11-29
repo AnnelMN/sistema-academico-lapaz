@@ -81,6 +81,10 @@ model Usuario {
   fotoActualizadaEn DateTime?
   preferencias      Json      @default("{}") // { avisosSeguridad: boolean }
 
+  // --- Acceso inicial (014): contraseña temporal que debe cambiarse al ingresar ---
+  debeCambiarPassword    Boolean   @default(false)
+  passwordTemporalExpira DateTime?
+
   estudiante Estudiante?
   docente    Docente?
 
@@ -436,7 +440,7 @@ model CodigoVerificacion {
   usuarioId  String
   usuario    Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
   codigoHash String
-  // LOGIN | CAMBIO_CORREO (013); dato: valor asociado CIFRADO (p. ej. el correo nuevo)
+  // LOGIN | CAMBIO_CORREO (013) | INVITACION (014); dato: valor asociado CIFRADO
   proposito  String   @default("LOGIN")
   dato       String?
   expiraEn   DateTime
