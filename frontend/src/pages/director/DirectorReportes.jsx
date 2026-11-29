@@ -101,9 +101,27 @@ export default function DirectorReportes() {
     cargarReporte();
   }, [cargarReporte]);
 
-  const exportarCSV = () => {
+  const [exportando, setExportando] = useState(false);
+
+  // Exporta TODAS las notas del filtro (el servidor las envía con ?exportar=1)
+  const exportarCSV = async () => {
     if (!reporte?.recientes?.length) return;
-    const filas = reporte.recientes.map((r) => [
+    setExportando(true);
+    let todas;
+    try {
+      const params = { exportar: '1' };
+      if (filtros.cursoId) params.cursoId = filtros.cursoId;
+      if (filtros.materiaId) params.materiaId = filtros.materiaId;
+      if (filtros.trimestre) params.trimestre = filtros.trimestre;
+      if (filtros.gestion) params.gestion = filtros.gestion;
+      todas = (await getReporteConsolidado(params)).todas || [];
+    } catch (err) {
+      setError(err.response?.data?.error || 'No se pudo exportar el reporte');
+      setExportando(false);
+      return;
+    }
+    setExportando(false);
+    const filas = todas.map((r) => [
       r.estudiante,
       r.curso,
       r.materia,
@@ -188,9 +206,9 @@ export default function DirectorReportes() {
             <button type="button" onClick={cargarReporte} disabled={loading} className="ios-btn-ghost text-[12px] flex items-center gap-2">
               <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Actualizar
             </button>
-            <button type="button" onClick={exportarCSV} disabled={loading || !recientes.length} className="ios-btn-primary text-[12px] flex items-center gap-2"
-              title="Exporta a CSV las últimas notas registradas que se muestran abajo">
-              <FileText size={14} /> Exportar últimas notas (CSV)
+            <button type="button" onClick={exportarCSV} disabled={loading || exportando || !recientes.length} className="ios-btn-primary text-[12px] flex items-center gap-2"
+              title="Exporta a CSV todas las notas con los filtros elegidos">
+              {exportando ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />} {exportando ? 'Exportando…' : 'Exportar notas (CSV)'}
             </button>
           </div>
         </div>
@@ -302,7 +320,7 @@ export default function DirectorReportes() {
             <div className="px-5 pt-4 pb-3">
               <div className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>Últimas notas registradas</div>
               <div className="text-[11px]" style={{ color: 'var(--ios-secondary)' }}>
-                Las {recientes.length} más recientes con estos filtros · son las que se exportan a CSV
+                Las {recientes.length} más recientes de {reporte?.totalNotasFiltro ?? recientes.length} con estos filtros · el CSV incluye todas
               </div>
             </div>
             <table className="w-full text-left">
