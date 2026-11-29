@@ -1,6 +1,7 @@
 const prisma = require('../lib/prisma');
 const { enviarNotificacionManual } = require('../services/emailService');
 const { esIdValido } = require('../lib/acceso');
+const { hoyLaPaz } = require('../services/periodoService');
 
 // Longitud máxima del mensaje manual a los tutores
 const MAX_MENSAJE = 2000;
@@ -12,11 +13,13 @@ const TIPO_LABELS = {
 
 const getNotificaciones = async (req, res) => {
   try {
-    const now = new Date();
-    const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const startMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    // Inicio de hoy y del mes en hora de La Paz (UTC−4, sin horario de verano): el
+    // servidor puede estar en UTC y «hoy» empezaría a las 20:00 del día anterior.
+    const hoy = hoyLaPaz();
+    const startToday = new Date(`${hoy}T00:00:00-04:00`);
+    const startMonth = new Date(`${hoy.slice(0, 7)}-01T00:00:00-04:00`);
 
-    const [historial, enviadasHoy, esteMes, pendientes, estudiantes] = await Promise.all([
+    const [historial, enviadasHoy, esteMes, pendientes, fallidas, estudiantes] = await Promise.all([
       prisma.notificacion.findMany({
         orderBy: { enviadoEn: 'desc' },
         take: 100,
@@ -36,6 +39,7 @@ const getNotificaciones = async (req, res) => {
         where: { estadoEnvio: 'ENVIADO', enviadoEn: { gte: startMonth } },
       }),
       prisma.notificacion.count({ where: { estadoEnvio: 'PENDIENTE' } }),
+      prisma.notificacion.count({ where: { estadoEnvio: 'FALLIDO' } }),
       prisma.estudiante.findMany({
         where: {
           emailTutor: { not: '' },
@@ -55,6 +59,7 @@ const getNotificaciones = async (req, res) => {
         enviadasHoy,
         esteMes,
         pendientes,
+        fallidas,
         padresRegistrados: estudiantes.length,
       },
       historial: historial.map((notificacion) => ({
