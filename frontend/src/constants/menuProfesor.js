@@ -16,4 +16,10 @@ export const MENU_PROFESOR = [
       { label: 'Reportes',        path: '/profesor/reportes' },
     ],
   },
+  {
+    title: 'Cuenta',
+    items: [
+      { label: 'Ajustes',         path: '/profesor/ajustes' },
+    ],
+  },
 ];

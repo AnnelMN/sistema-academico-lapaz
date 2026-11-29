@@ -1,11 +1,13 @@
 import { useSearchParams } from 'react-router-dom';
-import { CalendarRange, History, Settings } from 'lucide-react';
+import { CalendarRange, History, Settings, UserCircle } from 'lucide-react';
 import GestionTrimestres from '../../components/ajustes/GestionTrimestres';
 import Auditoria from './Auditoria';
+import MiPerfil from '../shared/MiPerfil';
 
 // Ajustes del Director: reúne la configuración institucional. La auditoría es el
 // mismo módulo de siempre (no se duplica); solo cambió de lugar en el menú.
 const SECCIONES = [
+  { id: 'perfil', label: 'Mi perfil', icon: UserCircle, componente: MiPerfil },
   { id: 'trimestres', label: 'Trimestres', icon: CalendarRange, componente: GestionTrimestres },
   { id: 'auditoria', label: 'Auditoría', icon: History, componente: Auditoria },
 ];

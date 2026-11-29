@@ -94,3 +94,14 @@ test('nombre de la actividad no presentada: el de la casilla o su posición', ()
   assert.equal(na.nombreActividad({ nombre: 'Práctica 3', dimension: 'HACER', orden: 2 }), 'Práctica 3');
   assert.equal(na.nombreActividad({ nombre: null, dimension: 'SABER', orden: 4 }), 'SABER – casilla 4');
 });
+
+test('correos de la cuenta: código visible solo en el correo y avisos de seguridad', () => {
+  const codigo = armarCorreo({ tipo: 'CUENTA', datos: { subtipo: 'CODIGO_CORREO', nombre: 'Docente Ficticio', codigo: '482913', minutos: 15 } });
+  assert.match(codigo.html, /482913/);
+  assert.match(codigo.html, /vence en <strong>15 minutos/);
+  const aviso = armarCorreo({ tipo: 'CUENTA', datos: { subtipo: 'CAMBIO_CORREO', nombre: 'Docente Ficticio', nuevoOculto: 'nu***@example.com' } });
+  assert.match(aviso.asunto, /Se cambió el correo/);
+  assert.match(aviso.html, /nu\*\*\*@example\.com/);
+  const { resumenHistorial } = require('../src/services/correo/plantillas');
+  assert.ok(!resumenHistorial('CUENTA', { subtipo: 'CODIGO_CORREO', codigo: '482913' }).includes('482913'), 'el historial no guarda el código');
+});

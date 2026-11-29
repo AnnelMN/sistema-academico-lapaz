@@ -54,6 +54,7 @@ app.use('/api/predicciones', prediccionesRoutes);
 app.use('/api/reportes', reportesRoutes);
 app.use('/api/auditoria', require('./routes/auditoria.routes'));
 app.use('/api/configuracion', require('./routes/configuracion.routes'));
+app.use('/api/perfil', require('./routes/perfil.routes'));
 
 // Global error handler
 app.use((err, req, res, next) => {

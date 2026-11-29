@@ -237,7 +237,8 @@ async function procesarCola({
       await repo.marcarEnviado(n.id, {
         ahora: reloj(), asunto: correo.asunto, destino: preparado.destino || destino,
         destinoReal: usarPrueba && n.tipo !== 'PRUEBA' ? destino : null, messageId: info?.messageId,
-        datos: preparado.datos, mensaje: resumenHistorial(n.tipo, preparado.datos || {}) || undefined,
+        // datosHistorial: lo que se guarda (sin datos sensibles como un código)
+        datos: preparado.datosHistorial || preparado.datos, mensaje: resumenHistorial(n.tipo, preparado.datos || {}) || undefined,
       });
       resumen.enviados += 1;
     } catch (error) {

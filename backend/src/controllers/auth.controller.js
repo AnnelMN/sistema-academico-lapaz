@@ -422,6 +422,7 @@ const getMe = async (req, res) => {
         rol: true,
         activo: true,
         twoFactorEnabled: true,
+        fotoActualizadaEn: true,
       }
     });
 
@@ -429,7 +430,9 @@ const getMe = async (req, res) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    res.json(user);
+    const { fotoActualizadaEn, ...datos } = user;
+    // tieneFoto/fotoVersion: el menú muestra la foto de perfil (GET /api/perfil/foto)
+    res.json({ ...datos, tieneFoto: Boolean(fotoActualizadaEn), fotoVersion: fotoActualizadaEn ? fotoActualizadaEn.getTime() : null });
   } catch (error) {
     console.error('Get user info error:', error);
     res.status(500).json({ error: 'Server error fetching user info' });

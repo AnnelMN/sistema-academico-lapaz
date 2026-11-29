@@ -15,6 +15,12 @@ const menuGroups = [
       { label: 'Materias', path: '/administrativo/materias' },
       { label: 'Horarios', path: '/administrativo/horarios' },
     ]
+  },
+  {
+    title: 'Cuenta',
+    items: [
+      { label: 'Ajustes', path: '/administrativo/ajustes' },
+    ]
   }
 ];
 

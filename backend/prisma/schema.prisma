@@ -42,6 +42,7 @@ enum TipoNotificacion {
   SEGUIMIENTO_MITAD
   SEGUIMIENTO_FIN
   PRUEBA                 // correo de prueba del Director (sin estudiante)
+  CUENTA                 // al propio usuario: código de verificación y avisos de seguridad (013)
 }
 
 // Dimensiones que se califican por casillas (la AUTOEVALUACIÓN es un solo valor en Nota)
@@ -72,6 +73,13 @@ model Usuario {
   // Versión de sesión: al cambiarla, todos los tokens anteriores dejan de valer
   // (cambio de contraseña, de rol, desactivación o "cerrar todas las sesiones")
   tokenVersion Int @default(0)
+
+  // --- Perfil (013): editable por el propio usuario ---
+  genero            String?   // FEMENINO | MASCULINO | OTRO | PREFIERO_NO_DECIR
+  telefono          String?
+  fotoPerfil        Bytes?    // JPEG de 256 px sin metadatos (máx. 256 KB)
+  fotoActualizadaEn DateTime?
+  preferencias      Json      @default("{}") // { avisosSeguridad: boolean }
 
   estudiante Estudiante?
   docente    Docente?
@@ -428,6 +436,9 @@ model CodigoVerificacion {
   usuarioId  String
   usuario    Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
   codigoHash String
+  // LOGIN | CAMBIO_CORREO (013); dato: valor asociado CIFRADO (p. ej. el correo nuevo)
+  proposito  String   @default("LOGIN")
+  dato       String?
   expiraEn   DateTime
   intentos   Int      @default(0)
   usado      Boolean  @default(false)

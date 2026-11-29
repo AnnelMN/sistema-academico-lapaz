@@ -5,6 +5,7 @@ const { hoyLaPaz, periodoActivo } = require('../periodoService');
 const { cargarContexto, calcularDesdeContexto } = require('../calificacionService');
 const { esFechaLectiva, periodosLectivos } = require('../../lib/fechasLectivas');
 const { encolar } = require('./colaCorreos');
+const { descifrar } = require('../../lib/cifrado');
 
 // ════════════════════════════════════════════════════════════════════
 // Qué se avisa a los tutores, cuándo, y la comprobación justo antes de enviar.
@@ -95,6 +96,7 @@ async function datosSeguimiento(db, estudiante, gestion, trimestre) {
 // ── PREPARAR: comprobación antes de enviar ───────────────────────────
 async function prepararEnvio(n, db = prisma) {
   if (n.tipo === 'PRUEBA') return { destino: config.destinatarioPrueba(), estudiante: '', datos: n.datos || {} };
+  if (n.tipo === 'CUENTA') return prepararCorreoCuenta(n, db);
 
   const estudiante = n.estudianteId
     ? await db.estudiante.findUnique({
@@ -157,6 +159,21 @@ async function prepararEnvio(n, db = prisma) {
     default:
       return { ...base, datos };
   }
+}
+
+// Correos al propio usuario: el código se guarda CIFRADO y se descifra solo para
+// enviarlo; en el historial queda sin el código.
+async function prepararCorreoCuenta(n, db) {
+  const datos = { ...(n.datos || {}) };
+  const { codigoCifrado, ...historial } = datos;
+  if (datos.subtipo === 'CODIGO_CORREO') {
+    const vigente = await db.codigoVerificacion.findFirst({
+      where: { usuarioId: datos.usuarioId, proposito: 'CAMBIO_CORREO', usado: false, expiraEn: { gt: new Date() } }, select: { id: true },
+    });
+    if (!vigente || !codigoCifrado) return { cancelar: 'El código ya venció o fue reemplazado por otro' };
+    return { destino: n.emailDestino, estudiante: datos.nombre, datos: { ...historial, codigo: descifrar(codigoCifrado) }, datosHistorial: historial };
+  }
+  return { destino: n.emailDestino, estudiante: datos.nombre, datos: historial, datosHistorial: historial };
 }
 
 // ── EVENTOS ──────────────────────────────────────────────────────────

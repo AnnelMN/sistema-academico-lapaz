@@ -49,4 +49,13 @@ const limiteImportacion = rateLimit({
   message: { error: 'Demasiadas importaciones de Excel seguidas. Espere unos minutos e intente de nuevo.' },
 });
 
-module.exports = { limiteGeneral, limiteAutenticacion, limiteCorreos, limiteImportacion };
+// Perfil: cambio de contraseña y de correo (contraseña actual y códigos): por usuario
+const limitePerfil = rateLimit({
+  ...comunes,
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  keyGenerator: (req) => (req.user?.id ? `usuario:${req.user.id}` : ipKeyGenerator(req.ip)),
+  message: { error: 'Demasiados intentos. Espere 15 minutos e intente de nuevo.' },
+});
+
+module.exports = { limiteGeneral, limiteAutenticacion, limiteCorreos, limiteImportacion, limitePerfil };

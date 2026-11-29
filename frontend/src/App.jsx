@@ -24,6 +24,8 @@ import DirectorReportes from './pages/director/DirectorReportes';
 import DirectorAjustes from './pages/director/Ajustes';
 import Notificaciones from './pages/shared/Notificaciones';
 import TwoFactorSetup from './pages/shared/TwoFactorSetup';
+import MiPerfil from './pages/shared/MiPerfil';
+import AjustesProfesor from './pages/profesor/AjustesProfesor';
 
 
 import EstudianteDashboard from './pages/estudiante/Dashboard';
@@ -81,6 +83,7 @@ function App() {
         <Route path="/profesor/predicciones" element={<PrediccionIA />} />
         <Route path="/profesor/horario" element={<MiHorario />} />
         <Route path="/profesor/reportes" element={<ReportesProfesor />} />
+        <Route path="/profesor/ajustes" element={<AjustesProfesor />} />
       </Route>
 
       <Route element={<PrivateRoute allowedRoles={['ADMINISTRATIVO']} />}>
@@ -89,6 +92,7 @@ function App() {
           <Route path="cursos" element={<Cursos />} />
           <Route path="materias" element={<Materias />} />
           <Route path="horarios" element={<Horarios />} />
+          <Route path="ajustes" element={<MiPerfil />} />
         </Route>
       </Route>
 
@@ -100,6 +104,7 @@ function App() {
           <Route path="asistencia" element={<Asistencia />} />
           <Route path="prediccion" element={<Prediccion />} />
           <Route path="qr" element={<MiQR />} />
+          <Route path="ajustes" element={<MiPerfil />} />
         </Route>
       </Route>
 

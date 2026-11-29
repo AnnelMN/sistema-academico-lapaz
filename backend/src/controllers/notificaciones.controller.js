@@ -22,7 +22,8 @@ const ESPERA_ENVIO_MS = 20000;
 
 const fila = (n) => ({
   id: n.id,
-  estudiante: n.estudiante?.usuario?.nombre || (n.tipo === 'PRUEBA' ? 'Correo de prueba' : '—'),
+  estudiante: n.estudiante?.usuario?.nombre
+    || (n.tipo === 'PRUEBA' ? 'Correo de prueba' : n.tipo === 'CUENTA' ? `Cuenta de ${n.datos?.nombre || 'usuario'}` : '—'),
   estudianteActivo: n.estudiante ? n.estudiante.usuario.activo : null,
   tipo: n.tipo,
   manual: Boolean(n.datos?.manual),

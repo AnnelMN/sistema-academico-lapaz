@@ -7,6 +7,7 @@ import {
   Users, Bell, QrCode, School, Library, Circle, History, Settings,
 } from 'lucide-react';
 import ThemeToggle from '../ThemeToggle';
+import AvatarUsuario from '../perfil/AvatarUsuario';
 import escudo from '../../assets/escudo.png';
 
 // Ícono de cada opción del menú según la última parte de su ruta.
@@ -49,15 +50,6 @@ const SidebarLayout = ({
   const handleLogout = () => {
     logout();
     navigate('/login');
-  };
-
-  const getInitials = (name) => {
-    if (!name) return 'U';
-    const parts = name.split(' ');
-    if (parts.length >= 2) {
-      return (parts[0][0] + parts[1][0]).toUpperCase();
-    }
-    return name.substring(0, 2).toUpperCase();
   };
 
   const today = new Date().toLocaleDateString('es-ES', {
@@ -174,12 +166,7 @@ const SidebarLayout = ({
         {/* Usuario + cerrar sesión */}
         <div className="px-4 pb-4 pt-3 border-t" style={{ borderColor: 'var(--ios-separator-2)' }}>
           <div className="flex items-center gap-2.5 p-2 rounded-2xl mb-2" style={{ backgroundColor: 'var(--ios-surface-2)' }}>
-            <div
-              className="w-8 h-8 rounded-full flex items-center justify-center font-bold text-[11px] text-white flex-shrink-0 shadow-sm"
-              style={{ background: 'linear-gradient(135deg, var(--ios-blue), var(--ios-blue-dark))' }}
-            >
-              {getInitials(user?.nombre)}
-            </div>
+            <AvatarUsuario nombre={user?.nombre} tieneFoto={user?.tieneFoto} version={user?.fotoVersion} tamano={32} />
             <div className="min-w-0 flex-1">
               <div className="text-[12px] font-bold truncate" style={{ color: 'var(--ios-label)' }}>
                 {user?.nombre || 'Usuario'}

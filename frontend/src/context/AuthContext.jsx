@@ -45,6 +45,15 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
+  // Tras cambiar la contraseña o el correo: el servidor entrega un token nuevo
+  // (las demás sesiones quedaron cerradas) y se actualizan los datos del usuario.
+  const actualizarSesion = async (token) => {
+    if (token) localStorage.setItem('token', token);
+    const userData = await authService.getMe();
+    setUser(userData);
+    return userData;
+  };
+
   const authenticate2FA = async (tempToken, code) => {
     try {
       setError(null);
@@ -92,6 +101,7 @@ export const AuthProvider = ({ children }) => {
         authenticate2FA,
         activate2FA,
         refreshUser,
+        actualizarSesion,
         logout,
       }}
     >

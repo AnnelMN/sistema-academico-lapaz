@@ -234,6 +234,44 @@ const CONTENIDOS = {
     lineas: [saludoTexto(estudiante), '', datos.motivo ? `Motivo: ${datos.motivo}` : '', datos.mensaje],
   }),
 
+  // Correos al propio usuario (código de verificación y avisos de seguridad)
+  CUENTA: ({ datos }) => {
+    const hola = parrafo(`Hola, <strong>${escapeHtml(datos.nombre || '')}</strong>:`);
+    if (datos.subtipo === 'CODIGO_CORREO') {
+      return {
+        asunto: 'Código para verificar su correo – Gestión Académica',
+        titulo: 'Verificación de correo electrónico',
+        color: COLORES.azul,
+        cuerpo: hola
+          + parrafo('Para usar este correo como su correo de inicio de sesión en el sistema académico, escriba este código en su perfil:')
+          + `<div style="margin:6px 0 20px;text-align:center;"><span style="display:inline-block;padding:14px 26px;border-radius:12px;background:#EEF2FF;color:#1E3A8A;font-size:30px;font-weight:800;letter-spacing:8px;font-family:Consolas,monospace;">${escapeHtml(datos.codigo || '')}</span></div>`
+          + parrafo(`El código vence en <strong>${escapeHtml(datos.minutos || 15)} minutos</strong> y sirve una sola vez.`)
+          + nota('Si usted no solicitó este cambio, ignore este correo: su cuenta no se modificará. Nunca comparta este código.', COLORES.gris),
+        lineas: [`Hola, ${datos.nombre || ''}:`, '', `Código para verificar su correo: ${datos.codigo || ''}`, `Vence en ${datos.minutos || 15} minutos. Si no lo solicitó, ignore este correo.`],
+      };
+    }
+    if (datos.subtipo === 'CAMBIO_CORREO') {
+      return {
+        asunto: 'Se cambió el correo de su cuenta – Gestión Académica',
+        titulo: 'Cambio del correo de inicio de sesión',
+        color: COLORES.naranja,
+        cuerpo: hola
+          + parrafo(`El correo de inicio de sesión de su cuenta se cambió a <strong>${escapeHtml(datos.nuevoOculto || '')}</strong>. Desde ahora debe ingresar con ese correo.`)
+          + nota('Si usted no hizo este cambio, comuníquese de inmediato con la Dirección de la unidad educativa.', COLORES.rojo),
+        lineas: [`Hola, ${datos.nombre || ''}:`, '', `El correo de inicio de sesión de su cuenta se cambió a ${datos.nuevoOculto || ''}.`, 'Si no hizo este cambio, comuníquese de inmediato con la Dirección.'],
+      };
+    }
+    return {
+      asunto: 'Su contraseña fue cambiada – Gestión Académica',
+      titulo: 'Cambio de contraseña',
+      color: COLORES.naranja,
+      cuerpo: hola
+        + parrafo('La contraseña de su cuenta del sistema académico se cambió correctamente. Por seguridad, se cerraron las sesiones abiertas en otros dispositivos.')
+        + nota('Si usted no hizo este cambio, comuníquese de inmediato con la Dirección de la unidad educativa.', COLORES.rojo),
+      lineas: [`Hola, ${datos.nombre || ''}:`, '', 'La contraseña de su cuenta se cambió correctamente.', 'Si no hizo este cambio, comuníquese de inmediato con la Dirección.'],
+    };
+  },
+
   PRUEBA: () => ({
     asunto: 'Correo de prueba – Gestión Académica',
     titulo: 'Correo de prueba',
@@ -281,6 +319,7 @@ function resumenHistorial(tipo, datos = {}) {
     case 'SEGUIMIENTO_MITAD': return `Seguimiento de mitad del trimestre ${datos.trimestre}`;
     case 'SEGUIMIENTO_FIN': return `Resumen de fin del trimestre ${datos.trimestre}`;
     case 'PRUEBA': return 'Correo de prueba de la configuración';
+    case 'CUENTA': return ({ CODIGO_CORREO: 'Código para verificar un correo nuevo', CAMBIO_CORREO: 'Aviso: cambio del correo de inicio de sesión', CAMBIO_CONTRASENA: 'Aviso: cambio de contraseña' })[datos.subtipo] || 'Correo de la cuenta';
     default:
       if (tipo === 'RIESGO_ALTO') return `Riesgo alto estimado (orientativo) en el trimestre ${datos.trimestre}`;
       if (tipo === 'EXCESO_FALTAS') return `Exceso de faltas en ${datos.materia}: ${datos.faltas}/${datos.limite}`;

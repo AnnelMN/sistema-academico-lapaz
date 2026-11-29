@@ -12,6 +12,12 @@ const menuGroups = [
       { label: 'Mi código QR',  path: '/estudiante/qr' },
       { label: 'Mi predicción', path: '/estudiante/prediccion' },
     ]
+  },
+  {
+    title: 'Cuenta',
+    items: [
+      { label: 'Ajustes',       path: '/estudiante/ajustes' },
+    ]
   }
 ];
 

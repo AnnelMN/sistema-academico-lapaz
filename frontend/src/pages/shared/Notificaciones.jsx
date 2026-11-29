@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Mail, Send, Bell, CheckCircle, Clock, AlertCircle, Info, Loader2, AlertTriangle, CalendarX, Search,
   ChevronDown, ChevronRight, XCircle, RefreshCw, Gauge, CalendarClock, Ban, RotateCcw, PlugZap,
-  FileX, TrendingDown, ClipboardList, Undo2, FlaskConical, Hourglass,
+  FileX, TrendingDown, ClipboardList, Undo2, FlaskConical, Hourglass, ShieldCheck,
 } from 'lucide-react';
 import notificacionesService from '../../services/notificaciones.service';
 
@@ -23,6 +23,7 @@ const TIPO_CONFIG = {
   SEGUIMIENTO_MITAD: { label: 'Seguimiento (mitad)', color: 'var(--ios-blue)', icon: ClipboardList },
   SEGUIMIENTO_FIN: { label: 'Seguimiento (fin)', color: 'var(--ios-blue)', icon: ClipboardList },
   PRUEBA: { label: 'Correo de prueba', color: 'var(--ios-secondary)', icon: FlaskConical },
+  CUENTA: { label: 'Cuenta de usuario', color: 'var(--ios-blue)', icon: ShieldCheck },
 };
 
 const ESTADO_CONFIG = {
