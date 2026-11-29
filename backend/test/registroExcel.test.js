@@ -105,3 +105,22 @@ test('registro: rechaza lo que no cabe en el formato oficial', () => {
   muchos.estudiantes = Array.from({ length: 36 }, (_, i) => ({ id: `e${i}`, nombre: `E${i}` }));
   assert.throws(() => generarRegistro(muchos), (e) => e instanceof ErrorRegistro && e.status === 422);
 });
+
+test('filiación: escribe el SEXO (F/M) desde el perfil y deja en blanco lo que no se guarda', () => {
+  const { leerZip: leer } = require('../src/lib/zip');
+  const { Hoja: H } = require('../src/lib/hojaXlsx');
+  const vacioT = () => ({ iniciado: false, casillas: { SER: [], SABER: [], HACER: [] }, filas: new Map(), fechas: [], asistencia: new Map() });
+  const buffer = generarRegistro({
+    institucion: { director: 'D', docente: 'P', area: 'MATEMÁTICA', anio: '3ro.', paralelo: 'A', gestion: 2026 },
+    estudiantes: [{ id: 'a', nombre: 'Ana Ficticia', sexo: 'F' }, { id: 'b', nombre: 'Beto Ficticio', sexo: 'M' }, { id: 'c', nombre: 'Cami Ficticie', sexo: '' }],
+    trimestres: { 1: vacioT(), 2: vacioT(), 3: vacioT() },
+  });
+  const archivos = leer(buffer);
+  const filiacion = new H(archivos.get('xl/worksheets/sheet2.xml').toString('utf8'));
+  const texto = (ref) => filiacion.toString().match(new RegExp(`<c r="${ref}"[^>]*>(?:<is><t[^>]*>([^<]*)</t></is>)?`))?.[1] ?? null;
+  assert.equal(texto('B7'), 'Ana Ficticia');
+  assert.equal(texto('C7'), 'F');
+  assert.equal(texto('C8'), 'M');
+  assert.ok(!texto('C9'), 'sin dato de sexo queda en blanco');
+  assert.ok(!texto('D7') && !texto('E7'), 'RUDE y C.I. quedan en blanco');
+});

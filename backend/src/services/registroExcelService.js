@@ -208,7 +208,12 @@ function generarRegistro(datos, plantilla = leerPlantilla()) {
   guardar(HOJAS.CARATULA, caratula);
 
   const filiacion = abrir(HOJAS.FILIACION);
-  datos.estudiantes.forEach((est, i) => filiacion.poner(`B${FILA.FILIACION + i}`, est.nombre));
+  datos.estudiantes.forEach((est, i) => {
+    filiacion.poner(`B${FILA.FILIACION + i}`, est.nombre);
+    // SEXO (F/M) desde el género del perfil; «Otro» o sin dato queda en blanco.
+    // RUDE, C.I., nacimiento, residencia y teléfonos NO se guardan en el sistema.
+    if (est.sexo) filiacion.poner(`C${FILA.FILIACION + i}`, est.sexo);
+  });
   guardar(HOJAS.FILIACION, filiacion);
 
   for (const t of [1, 2, 3]) {
@@ -238,6 +243,9 @@ function generarRegistro(datos, plantilla = leerPlantilla()) {
 
   return escribirZip(archivos);
 }
+
+// Columna SEXO del registro oficial (FILIACIÓN)
+const SEXO = { FEMENINO: 'F', MASCULINO: 'M' };
 
 // ── Datos desde la base ─────────────────────────────────────────────
 async function datosTrimestre(programacion, trimestre, idsEstudiantes) {
@@ -306,10 +314,10 @@ async function generarRegistroMateria(materiaProgramadaId) {
 
   const estudiantes = await prisma.estudiante.findMany({
     where: { cursoId: mp.cursoId, usuario: { activo: true } },
-    select: { id: true, usuario: { select: { nombre: true } } },
+    select: { id: true, usuario: { select: { nombre: true, genero: true } } },
     orderBy: { usuario: { nombre: 'asc' } },
   });
-  const lista = estudiantes.map((e) => ({ id: e.id, nombre: e.usuario.nombre }));
+  const lista = estudiantes.map((e) => ({ id: e.id, nombre: e.usuario.nombre, sexo: SEXO[e.usuario.genero] || '' }));
   if (lista.length > MAX_ESTUDIANTES) {
     throw new ErrorRegistro(422, `El registro oficial tiene espacio para ${MAX_ESTUDIANTES} estudiantes y este curso tiene ${lista.length}.`);
   }

@@ -27,6 +27,11 @@ const { COLUMNAS, FILA, MAX_ESTUDIANTES } = require('./registroExcelService');
 //   · Las casillas que el archivo tiene de más se crean al confirmar.
 //   · Los estudiantes se emparejan por nombre exacto normalizado
 //     (sin tildes, mayúsculas ni espacios repetidos).
+//   · Un archivo ANTIGUO no sobrescribe datos más recientes (2026-11-29): si una
+//     nota del sistema se modificó DESPUÉS de la última vez que se guardó el archivo
+//     (fecha «modificado» que Excel escribe en docProps/core.xml; el sistema la pone
+//     al exportar), se conserva la del sistema y se avisa. Si el archivo no tiene esa
+//     fecha, no se reemplaza ninguna nota ya registrada (solo se completan vacías).
 // ════════════════════════════════════════════════════════════════════
 
 const MAX_BYTES_ARCHIVO = 5 * 1024 * 1024;
@@ -57,6 +62,7 @@ const maximoCasillas = (dim) => (dim === 'SER' ? MAX_CASILLAS - 1 : MAX_CASILLAS
 
 // ── Lectura del archivo ─────────────────────────────────────────────
 const PARTES_NECESARIAS = (nombre) => nombre === 'xl/workbook.xml'
+  || nombre === 'docProps/core.xml'
   || nombre === 'xl/_rels/workbook.xml.rels'
   || nombre === 'xl/sharedStrings.xml'
   || /^xl\/worksheets\/sheet\d+\.xml$/.test(nombre);
@@ -120,7 +126,15 @@ function leerLibro(buffer) {
     }
     return abiertas.get(nombre);
   };
-  return { hojas, cadenas, hoja };
+  return { hojas, cadenas, hoja, modificado: fechaModificacion(partes.get('docProps/core.xml')) };
+}
+
+// Fecha de la última vez que se guardó el archivo (dcterms:modified, la escribe Excel)
+function fechaModificacion(core) {
+  const m = core && /<dcterms:modified\b[^>]*>([^<]+)<\/dcterms:modified>/.exec(core.toString('utf8'));
+  if (!m) return null;
+  const fecha = new Date(m[1].trim());
+  return Number.isNaN(fecha.getTime()) ? null : fecha;
 }
 
 const buscarHoja = (libro, prueba) => [...libro.hojas.keys()].find((n) => prueba(compacto(n))) || null;
@@ -213,7 +227,7 @@ function extraerRegistro(libro, trimestre) {
       break;
     }
   }
-  return { hoja: nombreReg, caratula, encabezados, filas, avisos };
+  return { hoja: nombreReg, caratula, encabezados, filas, avisos, fechaArchivo: libro.modificado || null };
 }
 
 // ── Estado actual en el sistema ─────────────────────────────────────
@@ -250,6 +264,25 @@ async function cargarEstado(materiaProgramadaId, trimestre, programacion, client
   for (const d of DIMENSIONES) casillas[d].sort((a, b) => a.orden - b.orden);
 
   const valores = new Map([...ctx.valoresPorEstudiante].filter(([id]) => activos.has(id)));
+  // Cuándo se modificó por última vez cada nota y cada autoevaluación en el sistema
+  // (para que un archivo antiguo no sobrescriba datos más recientes)
+  const [calificaciones, cambiosAuto] = await Promise.all([
+    cliente.calificacionCasilla.findMany({
+      where: { casilla: { materiaProgramadaId, trimestre }, estudianteId: { in: [...activos] } },
+      select: { casillaId: true, estudianteId: true, actualizadoEn: true },
+    }),
+    cliente.auditoriaCambio.findMany({
+      where: { entidad: 'AUTOEVALUACION', materiaProgramadaId, estudianteId: { in: [...activos] } },
+      select: { estudianteId: true, creadoEn: true, valorNuevo: true, valorAnterior: true },
+    }),
+  ]);
+  const modificadas = new Map(calificaciones.map((c) => [`${c.estudianteId}|${c.casillaId}`, c.actualizadoEn]));
+  const autoModificadas = new Map();
+  for (const a of cambiosAuto) {
+    if ((a.valorNuevo?.trimestre ?? a.valorAnterior?.trimestre) !== trimestre) continue;
+    const previa = autoModificadas.get(a.estudianteId);
+    if (!previa || a.creadoEn > previa) autoModificadas.set(a.estudianteId, a.creadoEn);
+  }
   const autoevaluaciones = new Map();
   for (const [id, nota] of ctx.notasPorEstudiante) {
     if (activos.has(id) && nota.autoevaluacion !== null && nota.autoevaluacion !== undefined) autoevaluaciones.set(id, nota.autoevaluacion);
@@ -265,6 +298,8 @@ async function cargarEstado(materiaProgramadaId, trimestre, programacion, client
     tieneCasillaAsistencia: ctx.casillas.some((c) => c.esAsistencia),
     valores,
     autoevaluaciones,
+    modificadas,
+    autoModificadas,
   };
   estado.huella = huellaDe(estado);
   return estado;
@@ -417,9 +452,22 @@ function analizar(extraido, estado) {
   const resumen = {
     estudiantesEnArchivo: extraido.filas.filter((f) => f.nombre).length,
     estudiantesEmparejados: emparejadas.length,
-    nuevas: 0, cambian: 0, iguales: 0,
-    autoevaluacion: { nuevas: 0, cambian: 0, iguales: 0 },
+    nuevas: 0, cambian: 0, iguales: 0, protegidas: 0,
+    autoevaluacion: { nuevas: 0, cambian: 0, iguales: 0, protegidas: 0 },
+    fechaArchivo: extraido.fechaArchivo || null,
     casillasNuevas: Object.fromEntries(DIMENSIONES.map((d) => [d, casillas[d].filter((c) => c.nueva).length])),
+  };
+  // ¿La nota del sistema es más reciente que el archivo? Sin fecha en el archivo no
+  // se puede saber: por seguridad no se reemplaza ninguna nota ya registrada.
+  const fechaArchivo = extraido.fechaArchivo || null;
+  const masReciente = (modificadaEn) => !fechaArchivo || (modificadaEn && modificadaEn > fechaArchivo);
+  let protegidasListadas = 0;
+  const protegida = (donde, anterior, nuevo) => {
+    if (protegidasListadas >= 50) return;
+    protegidasListadas += 1;
+    aviso(fechaArchivo
+      ? `${donde}: en el sistema se modificó después de la última vez que se guardó el archivo; se conserva ${anterior} (el archivo dice ${nuevo}).`
+      : `${donde}: el archivo no indica cuándo se guardó; se conserva la nota registrada ${anterior} (el archivo dice ${nuevo}).`);
   };
   const filas = [];
   for (const f of emparejadas) {
@@ -435,8 +483,12 @@ function analizar(extraido, estado) {
           return;
         }
         const anterior = c.casillaId ? (actuales.get(c.casillaId) ?? null) : null;
-        const estadoCelda = estadoDe(anterior, r.valor);
-        resumen[estadoCelda === 'nueva' ? 'nuevas' : estadoCelda === 'cambia' ? 'cambian' : 'iguales'] += 1;
+        let estadoCelda = estadoDe(anterior, r.valor);
+        if (estadoCelda === 'cambia' && masReciente(estado.modificadas?.get(`${id}|${c.casillaId}`))) {
+          estadoCelda = 'protegida';
+          protegida(`Fila ${f.fila}: ${dim} casilla ${k + 1} (${c.columna}${f.fila})`, anterior, r.valor);
+        }
+        resumen[{ nueva: 'nuevas', cambia: 'cambian', igual: 'iguales', protegida: 'protegidas' }[estadoCelda]] += 1;
         celdas.push({ dimension: dim, posicion: k + 1, columna: c.columna, anterior, nuevo: r.valor, estado: estadoCelda });
       });
     }
@@ -446,8 +498,13 @@ function analizar(extraido, estado) {
       error(`Fila ${f.fila}, autoevaluación (${COLUMNA_AUTOEVALUACION}${f.fila}): ${ra.error}.`, { fila: f.fila, celda: `${COLUMNA_AUTOEVALUACION}${f.fila}`, soloAutoevaluacion: true });
     } else if (!ra.vacio) {
       const anterior = estado.autoevaluaciones.get(id) ?? null;
-      autoevaluacion = { anterior, nuevo: ra.valor, estado: estadoDe(anterior, ra.valor) };
-      resumen.autoevaluacion[autoevaluacion.estado === 'nueva' ? 'nuevas' : autoevaluacion.estado === 'cambia' ? 'cambian' : 'iguales'] += 1;
+      let estadoAuto = estadoDe(anterior, ra.valor);
+      if (estadoAuto === 'cambia' && masReciente(estado.autoModificadas?.get(id))) {
+        estadoAuto = 'protegida';
+        protegida(`Fila ${f.fila}: autoevaluación (${COLUMNA_AUTOEVALUACION}${f.fila})`, anterior, ra.valor);
+      }
+      autoevaluacion = { anterior, nuevo: ra.valor, estado: estadoAuto };
+      resumen.autoevaluacion[{ nueva: 'nuevas', cambia: 'cambian', igual: 'iguales', protegida: 'protegidas' }[estadoAuto]] += 1;
     }
     filas.push({ fila: f.fila, estudianteId: id, nombre: f.estudiante.nombre, celdas, autoevaluacion });
   }
@@ -518,10 +575,10 @@ async function aplicarPlan(tx, plan, estado, { materiaProgramadaId, programacion
   const autoPorEstudiante = new Map();
   for (const f of plan.filas) {
     for (const c of f.celdas) {
-      if (c.estado === 'igual') continue;
+      if (c.estado === 'igual' || c.estado === 'protegida') continue;
       calificaciones.push({ estudianteId: f.estudianteId, casillaId: idPorPosicion[c.dimension].get(c.posicion), valor: c.nuevo });
     }
-    if (importarAutoevaluacion && f.autoevaluacion && f.autoevaluacion.estado !== 'igual') {
+    if (importarAutoevaluacion && f.autoevaluacion && !['igual', 'protegida'].includes(f.autoevaluacion.estado)) {
       autoPorEstudiante.set(f.estudianteId, f.autoevaluacion.nuevo);
     }
   }

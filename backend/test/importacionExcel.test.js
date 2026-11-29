@@ -215,3 +215,50 @@ test('lee valores guardados como cadenas compartidas y resultados de fórmulas',
   assert.deepStrictEqual(plan.errores, []);
   assert.strictEqual(plan.filas.find((f) => f.fila === 9).celdas.find((c) => c.columna === 'I').nuevo, 25);
 });
+
+// ── Un archivo antiguo no sobrescribe datos más recientes (2026-11-29) ──
+// Cambia la fecha «modificado» (dcterms:modified) del archivo, como al guardarlo en Excel
+function conFechaArchivo(buffer, iso) {
+  const archivos = leerZip(buffer);
+  const core = archivos.get('docProps/core.xml').toString('utf8');
+  archivos.set('docProps/core.xml', iso === null
+    ? core.replace(/<dcterms:modified[^>]*>[^<]*<\/dcterms:modified>/, '')
+    : core.replace(/(<dcterms:modified[^>]*>)[^<]*/, `$1${iso}`));
+  return escribirZip(archivos);
+}
+
+test('archivo antiguo: no reemplaza una nota modificada en el sistema después de guardar el archivo', () => {
+  // El docente cambia SABER de e1 (fila 11) de 30 a 41 en un archivo guardado el 01/11
+  const archivo = conFechaArchivo(editar(archivoBase(), REG1, { I11: 41, E10: 7 }), '2026-11-01T12:00:00Z');
+  const estado = estadoBase();
+  estado.modificadas = new Map([
+    ['e1|a1', new Date('2026-11-20T10:00:00Z')], // el sistema la cambió DESPUÉS del archivo
+    ['e2|s1', new Date('2026-10-01T10:00:00Z')], // el sistema la cambió ANTES del archivo
+  ]);
+  const plan = analizarArchivo(archivo, estado);
+  const celda = (est, dim) => plan.filas.find((f) => f.estudianteId === est).celdas.find((c) => c.dimension === dim);
+  assert.equal(celda('e1', 'SABER').estado, 'protegida', 'se conserva la nota más reciente del sistema');
+  assert.equal(celda('e2', 'SER').estado, 'cambia', 'el archivo es más reciente: sí se actualiza');
+  assert.equal(plan.resumen.protegidas, 1);
+  assert.equal(plan.resumen.cambian, 1);
+  assert.ok(plan.avisos.some((a) => /se modificó después/.test(a)));
+});
+
+test('archivo sin fecha de guardado: no reemplaza notas registradas, solo completa vacías', () => {
+  // e2 (fila 10) tenía SER 8 y no tenía SABER; el archivo pone SER 5 y SABER 20
+  const archivo = conFechaArchivo(editar(archivoBase(), REG1, { E10: 5, I10: 20 }), null);
+  const plan = analizarArchivo(archivo);
+  const fila = plan.filas.find((f) => f.estudianteId === 'e2');
+  assert.equal(fila.celdas.find((c) => c.dimension === 'SER').estado, 'protegida');
+  assert.equal(fila.celdas.find((c) => c.dimension === 'SABER').estado, 'nueva');
+  assert.ok(plan.avisos.some((a) => /no indica cuándo se guardó/.test(a)));
+});
+
+test('autoevaluación: también se protege si el sistema la cambió después', () => {
+  const archivo = conFechaArchivo(editar(archivoBase(), REG1, { AH11: 2 }), '2026-11-01T12:00:00Z');
+  const estado = estadoBase();
+  estado.autoModificadas = new Map([['e1', new Date('2026-11-15T08:00:00Z')]]);
+  const plan = analizarArchivo(archivo, estado);
+  assert.equal(plan.filas.find((f) => f.estudianteId === 'e1').autoevaluacion.estado, 'protegida');
+  assert.equal(plan.resumen.autoevaluacion.protegidas, 1);
+});

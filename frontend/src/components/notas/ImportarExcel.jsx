@@ -18,6 +18,8 @@ const DIMENSIONES = ['SER', 'SABER', 'HACER'];
 const COLOR_ESTADO = {
   nueva: { fondo: 'var(--ios-green-light)', texto: 'var(--ios-green)' },
   cambia: { fondo: 'var(--ios-orange-light)', texto: 'var(--ios-orange)' },
+  // El sistema tiene un dato más reciente que el archivo: se conserva el del sistema
+  protegida: { fondo: 'var(--ios-blue-light)', texto: 'var(--ios-blue)' },
 };
 
 const mensajeDeError = (err, porDefecto) => err.response?.data?.error
@@ -107,8 +109,8 @@ function Ventana({ materia, trimestre, onCerrar, onImportado }) {
   // Solo las filas con algo que guardar
   const filas = plan ? plan.filas.map((f) => ({
     ...f,
-    celdas: f.celdas.filter((c) => c.estado !== 'igual'),
-    autoevaluacion: conAutoevaluacion && f.autoevaluacion && f.autoevaluacion.estado !== 'igual' ? f.autoevaluacion : null,
+    celdas: f.celdas.filter((c) => c.estado !== 'igual' && c.estado !== 'protegida'),
+    autoevaluacion: conAutoevaluacion && f.autoevaluacion && !['igual', 'protegida'].includes(f.autoevaluacion.estado) ? f.autoevaluacion : null,
   })).filter((f) => f.celdas.length || f.autoevaluacion) : [];
 
   const confirmar = async () => {
@@ -196,6 +198,7 @@ function Ventana({ materia, trimestre, onCerrar, onImportado }) {
                 <Cifra valor={resumen.nuevas} etiqueta="Notas nuevas" color="var(--ios-green)" />
                 <Cifra valor={resumen.cambian} etiqueta="Se sobrescriben" color={resumen.cambian ? 'var(--ios-orange)' : undefined} />
                 <Cifra valor={resumen.iguales} etiqueta="Sin cambios" />
+                {resumen.protegidas > 0 && <Cifra valor={resumen.protegidas} etiqueta="Se conservan (más recientes)" color="var(--ios-blue)" />}
                 <Cifra valor={plan.errores.length} etiqueta="Errores" color={plan.errores.length ? 'var(--ios-red)' : undefined} />
               </div>
 
