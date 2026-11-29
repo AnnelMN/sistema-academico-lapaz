@@ -190,9 +190,17 @@ const cancelar = async (req, res) => {
   try {
     const { id } = req.params;
     if (!esIdValido(id)) return res.status(400).json({ error: 'Notificación no válida' });
+    const actual = await prisma.notificacion.findFirst({
+      where: { id, estadoEnvio: { in: ['PENDIENTE', 'REPROGRAMADO', 'FALLIDO'] } }, select: { datos: true },
+    });
+    if (!actual) return res.status(409).json({ error: 'Solo se pueden cancelar notificaciones pendientes, reprogramadas o fallidas' });
     const r = await prisma.notificacion.updateMany({
       where: { id, estadoEnvio: { in: ['PENDIENTE', 'REPROGRAMADO', 'FALLIDO'] } },
-      data: { estadoEnvio: 'CANCELADO', canceladoEn: new Date(), ultimoError: 'Cancelada por la Dirección' },
+      data: {
+        estadoEnvio: 'CANCELADO', canceladoEn: new Date(), ultimoError: 'Cancelada por la Dirección',
+        // C-06: un código o enlace (cifrado) que ya no se enviará no se conserva
+        ...(cola.tieneSecretos(actual.datos) ? { datos: cola.sinSecretos(actual.datos) } : {}),
+      },
     });
     if (!r.count) return res.status(409).json({ error: 'Solo se pueden cancelar notificaciones pendientes, reprogramadas o fallidas' });
     res.json({ ok: true });

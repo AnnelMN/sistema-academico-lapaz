@@ -11,10 +11,12 @@ const claveAzar = () => `Pr${crypto.randomBytes(5).toString('hex')}9`;
 function bd() {
   const usuario = { id: 'u1', nombre: 'Estudiante Ficticio', email: 'estudiante@example.com', rol: 'ESTUDIANTE', activo: true, tokenVersion: 0, password: 'x', debeCambiarPassword: false, passwordTemporalExpira: null };
   const codigos = [];
+  const auditoria = [];
   const aplicar = (obj, data) => { for (const [k, v] of Object.entries(data)) obj[k] = (v && typeof v === 'object' && 'increment' in v) ? obj[k] + v.increment : v; return obj; };
   return {
-    usuario, codigos,
+    usuario, codigos, auditoria,
     usuario_: usuario,
+    auditoriaCambio: { createMany: async ({ data }) => { auditoria.push(...data); return { count: data.length }; } },
     codigoVerificacion: {
       updateMany: async ({ where, data }) => { codigos.filter((c) => c.usuarioId === where.usuarioId && c.proposito === where.proposito && !c.usado).forEach((c) => aplicar(c, data)); return {}; },
       create: async ({ data }) => { const c = { id: `c${codigos.length}`, usado: false, intentos: 0, creadoEn: new Date(), ...data }; codigos.push(c); return c; },
@@ -24,11 +26,13 @@ function bd() {
       },
       update: async ({ where, data }) => aplicar(codigos.find((c) => c.id === where.id), data),
     },
-    usuarioModelo: null,
-    $transaction: async (ops) => Promise.all(ops),
   };
 }
-const conUsuario = (db) => ({ ...db, usuario: { update: async ({ data }) => { for (const [k, v] of Object.entries(data)) db.usuario_[k] = (v && v.increment) ? db.usuario_[k] + v.increment : v; return { ...db.usuario_, estudiante: null, docente: null }; }, findUnique: async () => db.usuario_ } });
+const conUsuario = (base) => {
+  const db = { ...base, usuario: { update: async ({ data }) => { for (const [k, v] of Object.entries(data)) base.usuario_[k] = (v && v.increment) ? base.usuario_[k] + v.increment : v; return { ...base.usuario_, estudiante: null, docente: null }; }, findUnique: async () => base.usuario_ } };
+  db.$transaction = async (arg) => (typeof arg === 'function' ? arg(db) : Promise.all(arg));
+  return db;
+};
 
 test('contraseña temporal: única, 14 caracteres, con mayúscula, minúscula y número, sin caracteres confusos', () => {
   const vistas = new Set();
@@ -45,7 +49,9 @@ test('contraseña temporal: única, 14 caracteres, con mayúscula, minúscula y 
 test('invitación: solo se guarda el hash, un solo uso, vence y la nueva anula a la anterior', async () => {
   const base = bd();
   const db = conUsuario(base);
-  const { token } = await acceso.crearInvitacion('u1', db);
+  const { token } = await acceso.crearInvitacion('u1', db, 'director-1');
+  assert.equal(base.auditoria.at(-1).valorNuevo.evento, 'INVITACION_ENVIADA');
+  assert.ok(!JSON.stringify(base.auditoria).includes(token), 'la auditoría nunca guarda el enlace');
   assert.ok(!base.codigos[0].codigoHash.includes(token), 'el enlace no se guarda en claro');
   const info = await acceso.verificarInvitacion(token, db);
   assert.equal(info.email, 'estudiante@example.com');
@@ -67,8 +73,11 @@ test('invitación: solo se guarda el hash, un solo uso, vence y la nueva anula a
 test('contraseña temporal: obliga a cambiarla, vence y debe ser distinta', async () => {
   const base = bd();
   const db = conUsuario(base);
-  const { temporal } = await acceso.asignarTemporal('u1', db);
+  const { temporal } = await acceso.asignarTemporal('u1', db, 'director-1');
   assert.equal(base.usuario_.debeCambiarPassword, true);
+  const evento = base.auditoria.at(-1);
+  assert.deepEqual([evento.entidad, evento.entidadId, evento.usuarioId, evento.valorNuevo.evento], ['CUENTA_USUARIO', 'u1', 'director-1', 'CONTRASENA_TEMPORAL']);
+  assert.ok(!JSON.stringify(base.auditoria).includes(temporal), 'la auditoría nunca guarda la contraseña temporal');
   assert.ok(base.usuario_.passwordTemporalExpira > new Date());
   assert.ok(await bcrypt.compare(temporal, base.usuario_.password));
   await assert.rejects(acceso.cambiarContrasenaInicial('u1', temporal, db), /distinta de la temporal/);

@@ -166,7 +166,7 @@ const SidebarLayout = ({
         {/* Usuario + cerrar sesión */}
         <div className="px-4 pb-4 pt-3 border-t" style={{ borderColor: 'var(--ios-separator-2)' }}>
           <div className="flex items-center gap-2.5 p-2 rounded-2xl mb-2" style={{ backgroundColor: 'var(--ios-surface-2)' }}>
-            <AvatarUsuario nombre={user?.nombre} tieneFoto={user?.tieneFoto} version={user?.fotoVersion} tamano={32} />
+            <AvatarUsuario nombre={user?.nombre} tamano={32} />
             <div className="min-w-0 flex-1">
               <div className="text-[12px] font-bold truncate" style={{ color: 'var(--ios-label)' }}>
                 {user?.nombre || 'Usuario'}

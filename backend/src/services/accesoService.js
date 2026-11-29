@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const prisma = require('../lib/prisma');
 const { esContrasenaRobusta, MENSAJE_CONTRASENA, COSTO_BCRYPT } = require('../lib/validaciones');
+const { registrarEventoCuenta } = require('./auditoriaService');
 
 // ════════════════════════════════════════════════════════════════════
 // Acceso inicial de las cuentas nuevas (el Director NUNCA escribe ni ve la
@@ -38,13 +39,15 @@ function generarTemporal() {
 // ── Invitación ───────────────────────────────────────────────────────
 // Crea un enlace nuevo (anula los anteriores). Devuelve el token EN CLARO solo
 // para enviarlo por correo; en la BD queda su hash.
-async function crearInvitacion(usuarioId, db = prisma) {
+// realizadoPorId: el Director que la envía (queda en la auditoría)
+async function crearInvitacion(usuarioId, db = prisma, realizadoPorId = usuarioId) {
   const token = crypto.randomBytes(32).toString('base64url');
   const expiraEn = new Date(Date.now() + VIGENCIA_MS);
-  await db.$transaction([
-    db.codigoVerificacion.updateMany({ where: { usuarioId, proposito: 'INVITACION', usado: false }, data: { usado: true } }),
-    db.codigoVerificacion.create({ data: { usuarioId, proposito: 'INVITACION', codigoHash: hashToken(token), expiraEn } }),
-  ]);
+  await db.$transaction(async (tx) => {
+    await tx.codigoVerificacion.updateMany({ where: { usuarioId, proposito: 'INVITACION', usado: false }, data: { usado: true } });
+    await tx.codigoVerificacion.create({ data: { usuarioId, proposito: 'INVITACION', codigoHash: hashToken(token), expiraEn } });
+    await registrarEventoCuenta(tx, { usuarioAfectadoId: usuarioId, realizadoPorId, evento: 'INVITACION_ENVIADA', detalle: { vence: expiraEn.toISOString() } });
+  });
   return { token, expiraEn };
 }
 
@@ -71,13 +74,14 @@ async function aceptarInvitacion(token, password, db = prisma) {
   if (!esContrasenaRobusta(password)) throw new ErrorAcceso(400, MENSAJE_CONTRASENA);
   const r = await buscarInvitacion(token, db);
   const hash = await bcrypt.hash(password, COSTO_BCRYPT);
-  await db.$transaction([
-    db.codigoVerificacion.update({ where: { id: r.id }, data: { usado: true } }),
-    db.usuario.update({
+  await db.$transaction(async (tx) => {
+    await tx.codigoVerificacion.update({ where: { id: r.id }, data: { usado: true } });
+    await tx.usuario.update({
       where: { id: r.usuario.id },
       data: { password: hash, debeCambiarPassword: false, passwordTemporalExpira: null, tokenVersion: { increment: 1 } },
-    }),
-  ]);
+    });
+    await registrarEventoCuenta(tx, { usuarioAfectadoId: r.usuario.id, realizadoPorId: r.usuario.id, evento: 'INVITACION_ACEPTADA' });
+  });
   return { email: r.usuario.email };
 }
 
@@ -89,17 +93,20 @@ async function invitacionVigente(usuarioId, db = prisma) {
 }
 
 // ── Contraseña temporal ──────────────────────────────────────────────
-async function asignarTemporal(usuarioId, db = prisma) {
+// realizadoPorId: el Director que la genera (queda en la auditoría, sin la contraseña)
+async function asignarTemporal(usuarioId, db = prisma, realizadoPorId = usuarioId) {
   const temporal = generarTemporal();
   const expiraEn = new Date(Date.now() + VIGENCIA_MS);
-  await db.$transaction([
+  const hash = await bcrypt.hash(temporal, COSTO_BCRYPT);
+  await db.$transaction(async (tx) => {
     // Una contraseña temporal reemplaza a cualquier invitación pendiente
-    db.codigoVerificacion.updateMany({ where: { usuarioId, proposito: 'INVITACION', usado: false }, data: { usado: true } }),
-    db.usuario.update({
+    await tx.codigoVerificacion.updateMany({ where: { usuarioId, proposito: 'INVITACION', usado: false }, data: { usado: true } });
+    await tx.usuario.update({
       where: { id: usuarioId },
-      data: { password: await bcrypt.hash(temporal, COSTO_BCRYPT), debeCambiarPassword: true, passwordTemporalExpira: expiraEn, tokenVersion: { increment: 1 } },
-    }),
-  ]);
+      data: { password: hash, debeCambiarPassword: true, passwordTemporalExpira: expiraEn, tokenVersion: { increment: 1 } },
+    });
+    await registrarEventoCuenta(tx, { usuarioAfectadoId: usuarioId, realizadoPorId, evento: 'CONTRASENA_TEMPORAL', detalle: { vence: expiraEn.toISOString() } });
+  });
   return { temporal, expiraEn };
 }
 
@@ -110,10 +117,15 @@ async function cambiarContrasenaInicial(usuarioId, nueva, db = prisma) {
   if (!u || !u.activo || !u.debeCambiarPassword) throw new ErrorAcceso(400, 'Esta cuenta no tiene un cambio de contraseña pendiente');
   if (u.passwordTemporalExpira && u.passwordTemporalExpira < new Date()) throw new ErrorAcceso(400, 'La contraseña temporal venció. Pida una nueva a la Dirección.');
   if (await bcrypt.compare(nueva, u.password)) throw new ErrorAcceso(400, 'La contraseña personal debe ser distinta de la temporal');
-  return db.usuario.update({
-    where: { id: usuarioId },
-    data: { password: await bcrypt.hash(nueva, COSTO_BCRYPT), debeCambiarPassword: false, passwordTemporalExpira: null, tokenVersion: { increment: 1 } },
-    include: { estudiante: true, docente: true },
+  const hash = await bcrypt.hash(nueva, COSTO_BCRYPT);
+  return db.$transaction(async (tx) => {
+    const r = await tx.usuario.update({
+      where: { id: usuarioId },
+      data: { password: hash, debeCambiarPassword: false, passwordTemporalExpira: null, tokenVersion: { increment: 1 } },
+      include: { estudiante: true, docente: true },
+    });
+    await registrarEventoCuenta(tx, { usuarioAfectadoId: usuarioId, realizadoPorId: usuarioId, evento: 'CONTRASENA_INICIAL' });
+    return r;
   });
 }
 

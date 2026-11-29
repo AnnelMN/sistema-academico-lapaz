@@ -34,6 +34,12 @@ const EN_COLA = ['PENDIENTE', 'REPROGRAMADO'];
 
 const minutos = (n) => n * 60 * 1000;
 
+// Datos de un correo que nunca deben quedar guardados si no se envía (C-06):
+// el código de verificación o el enlace de invitación (aunque estén cifrados)
+const CAMPOS_SECRETOS = ['codigoCifrado', 'tokenCifrado'];
+const tieneSecretos = (datos) => Boolean(datos && typeof datos === 'object' && CAMPOS_SECRETOS.some((k) => k in datos));
+const sinSecretos = (datos) => Object.fromEntries(Object.entries(datos || {}).filter(([k]) => !CAMPOS_SECRETOS.includes(k)));
+
 // ── Repositorio PostgreSQL ───────────────────────────────────────────
 function repositorioSql(db = prisma) {
   return {
@@ -153,9 +159,13 @@ function repositorioSql(db = prisma) {
       await db.notificacion.update({ where: { id }, data: { estadoEnvio: 'FALLIDO', procesandoDesde: null, ultimoError: error } });
     },
     async cancelar(id, motivo, ahora) {
+      const actual = await db.notificacion.findUnique({ where: { id }, select: { datos: true } });
       await db.notificacion.update({
         where: { id },
-        data: { estadoEnvio: 'CANCELADO', procesandoDesde: null, canceladoEn: ahora, ultimoError: motivo, intentos: { decrement: 1 } },
+        data: {
+          estadoEnvio: 'CANCELADO', procesandoDesde: null, canceladoEn: ahora, ultimoError: motivo, intentos: { decrement: 1 },
+          ...(tieneSecretos(actual?.datos) ? { datos: sinSecretos(actual.datos) } : {}),
+        },
       });
     },
   };
@@ -363,6 +373,6 @@ async function estadoCola(db = prisma, ahora = new Date()) {
 }
 
 module.exports = {
-  VENTANA_MS, MAX_INTENTOS, ESTADOS, EN_COLA,
+  VENTANA_MS, MAX_INTENTOS, ESTADOS, EN_COLA, sinSecretos, tieneSecretos,
   repositorioSql, procesarCola, encolar, iniciarTrabajador, ejecutarCiclo, despertar, estadoCola,
 };

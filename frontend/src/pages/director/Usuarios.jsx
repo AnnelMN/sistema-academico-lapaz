@@ -27,7 +27,8 @@ const ESTILO_ROL = {
 // Roles que el Director puede crear (la cuenta de Director no se crea desde aquí)
 const ROLES_CREABLES = ['ESTUDIANTE', 'PROFESOR', 'ADMINISTRATIVO'];
 
-const FORM_VACIO = { nombre: '', email: '', rol: 'ESTUDIANTE', cursoId: '', emailTutor: '', materiasIds: [], acceso: 'INVITACION' };
+const FORM_VACIO = { nombre: '', email: '', genero: '', rol: 'ESTUDIANTE', cursoId: '', emailTutor: '', materiasIds: [], acceso: 'INVITACION' };
+const GENEROS = [['', 'Sin especificar'], ['FEMENINO', 'Femenino'], ['MASCULINO', 'Masculino'], ['OTRO', 'Otro'], ['PREFIERO_NO_DECIR', 'Prefiere no decirlo']];
 
 // Estado del acceso de cada cuenta (invitación o contraseña temporal pendientes)
 const ESTADO_ACCESO = {
@@ -186,6 +187,7 @@ const Usuarios = () => {
       setFormData({
         nombre: user.nombre,
         email: user.email,
+        genero: user.genero || '',
         rol: user.rol,
         cursoId: user.estudiante?.curso?.id || '',
         emailTutor: user.estudiante?.emailTutor || '',
@@ -238,7 +240,7 @@ const Usuarios = () => {
     }
 
     // Solo se envían los campos que corresponden al rol
-    const datos = { nombre: formData.nombre, email: formData.email, rol };
+    const datos = { nombre: formData.nombre, email: formData.email, rol, genero: formData.genero || null };
     if (!editingUser) datos.acceso = formData.acceso;
     if (rol === 'ESTUDIANTE') {
       datos.cursoId = formData.cursoId;
@@ -733,6 +735,18 @@ const Usuarios = () => {
                     onChange={handleInputChange} required={field.required} className="ios-input" />
                 </div>
               ))}
+
+              <div>
+                <label className={etiquetaCampo} style={{ color: 'var(--ios-secondary)' }} htmlFor="usuario-genero">
+                  {formData.rol === 'ESTUDIANTE' ? 'Sexo (registro oficial)' : 'Género (opcional)'}
+                </label>
+                <select id="usuario-genero" name="genero" value={formData.genero} onChange={handleInputChange} className="ios-select w-full">
+                  {GENEROS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+                </select>
+                {formData.rol === 'ESTUDIANTE' && (
+                  <div className="text-[11px] mt-1" style={{ color: 'var(--ios-tertiary)' }}>Se usa en la columna SEXO (F/M) de la filiación del registro oficial en Excel.</div>
+                )}
+              </div>
 
               {editingUser ? (
                 <div className="p-3 rounded-xl text-[11.5px] flex items-start gap-2" style={{ backgroundColor: 'var(--ios-bg)', color: 'var(--ios-secondary)' }}>

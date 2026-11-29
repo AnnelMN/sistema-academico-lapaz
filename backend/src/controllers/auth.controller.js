@@ -229,7 +229,7 @@ const authenticate = async (req, res) => {
 
     let decoded;
     try {
-      decoded = jwt.verify(tempToken, process.env.JWT_SECRET);
+      decoded = jwt.verify(tempToken, process.env.JWT_SECRET, { algorithms: ['HS256'] });
     } catch {
       return res.status(401).json({ error: 'Sesión 2FA expirada, inicia de nuevo' });
     }
@@ -298,7 +298,7 @@ const setupAuthenticate = async (req, res) => {
 
     let decoded;
     try {
-      decoded = jwt.verify(tempToken, process.env.JWT_SECRET);
+      decoded = jwt.verify(tempToken, process.env.JWT_SECRET, { algorithms: ['HS256'] });
     } catch {
       return res.status(401).json({ error: 'Sesión expirada, ingrese de nuevo' });
     }
@@ -406,7 +406,7 @@ const resetPassword = async (req, res) => {
 
     let decoded;
     try {
-      decoded = jwt.verify(tempToken, process.env.JWT_SECRET);
+      decoded = jwt.verify(tempToken, process.env.JWT_SECRET, { algorithms: ['HS256'] });
     } catch {
       return res.status(401).json({ error: 'Sesión expirada, solicite recuperación de nuevo' });
     }
@@ -465,7 +465,6 @@ const getMe = async (req, res) => {
         rol: true,
         activo: true,
         twoFactorEnabled: true,
-        fotoActualizadaEn: true,
       }
     });
 
@@ -473,9 +472,7 @@ const getMe = async (req, res) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    const { fotoActualizadaEn, ...datos } = user;
-    // tieneFoto/fotoVersion: el menú muestra la foto de perfil (GET /api/perfil/foto)
-    res.json({ ...datos, tieneFoto: Boolean(fotoActualizadaEn), fotoVersion: fotoActualizadaEn ? fotoActualizadaEn.getTime() : null });
+    res.json(user);
   } catch (error) {
     console.error('Get user info error:', error);
     res.status(500).json({ error: 'Server error fetching user info' });

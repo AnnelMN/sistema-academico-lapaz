@@ -338,3 +338,11 @@ test('el límite nunca supera 500 aunque la variable de entorno diga más', asyn
   const res = await procesarCola({ ...opciones(repo, r, async () => ({})), limite: 10000 });
   assert.equal(res.enviados, 500);
 });
+
+test('C-06: al cancelar no se conserva el código ni el enlace cifrado', () => {
+  const { sinSecretos, tieneSecretos } = require('../src/services/correo/colaCorreos');
+  const datos = { subtipo: 'INVITACION', nombre: 'X', tokenCifrado: 'abc', codigoCifrado: 'def' };
+  assert.equal(tieneSecretos(datos), true);
+  assert.deepEqual(sinSecretos(datos), { subtipo: 'INVITACION', nombre: 'X' });
+  assert.equal(tieneSecretos({ fecha: '2026-11-27' }), false);
+});

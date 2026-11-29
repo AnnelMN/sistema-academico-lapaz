@@ -1,7 +1,6 @@
 const prisma = require('../lib/prisma');
 const perfil = require('../services/perfilService');
 const correos = require('../services/correo/correosCuenta');
-const { ErrorImagen } = require('../lib/imagen');
 
 // Perfil del propio usuario (cualquier rol autenticado). El usuario sale SIEMPRE
 // del token (req.user.id): nadie puede ver ni cambiar el perfil de otra persona.
@@ -10,7 +9,7 @@ const responder = (fn, contexto) => async (req, res) => {
   try {
     await fn(req, res);
   } catch (error) {
-    if (error instanceof perfil.ErrorPerfil || error instanceof ErrorImagen) return res.status(error.status).json({ error: error.message });
+    if (error instanceof perfil.ErrorPerfil) return res.status(error.status).json({ error: error.message });
     console.error(`Error en ${contexto}:`, error.message);
     return res.status(500).json({ error: 'No se pudo completar la operación' });
   }
@@ -24,24 +23,6 @@ exports.actualizar = responder(async (req, res) => {
   await perfil.actualizarDatos(req.user.id, req.body || {});
   res.json({ ok: true, mensaje: 'Datos guardados', perfil: await perfil.obtenerPerfil(req.user.id) });
 }, 'actualizarPerfil');
-
-// GET /api/perfil/foto → image/jpeg (204 si no tiene foto)
-exports.foto = responder(async (req, res) => {
-  const foto = await perfil.leerFoto(req.user.id);
-  if (!foto) return res.status(204).end();
-  res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, no-store', 'Content-Disposition': 'inline' });
-  return res.send(foto);
-}, 'fotoPerfil');
-
-exports.subirFoto = responder(async (req, res) => {
-  await perfil.guardarFoto(req.user.id, req.body);
-  res.json({ ok: true, mensaje: 'Foto actualizada' });
-}, 'subirFoto');
-
-exports.quitarFoto = responder(async (req, res) => {
-  await perfil.quitarFoto(req.user.id);
-  res.json({ ok: true, mensaje: 'Foto eliminada' });
-}, 'quitarFoto');
 
 exports.cambiarContrasena = responder(async (req, res) => {
   const r = await perfil.cambiarContrasena(req.user.id, req.body || {});

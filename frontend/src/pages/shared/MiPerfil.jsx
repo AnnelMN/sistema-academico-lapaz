@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Camera, Trash2, Loader2, Mail, Phone, User, KeyRound, Bell, ShieldCheck, CheckCircle, AlertCircle, Info,
+  Loader2, Mail, Lock, Phone, User, KeyRound, Bell, ShieldCheck, CheckCircle, AlertCircle, Info,
   BookOpen, QrCode, Clock, ListChecks, Ban, Eye, EyeOff, ChevronRight,
 } from 'lucide-react';
 import perfilService from '../../services/perfil.service';
 import { useAuth } from '../../context/AuthContext';
 import AvatarUsuario from '../../components/perfil/AvatarUsuario';
 
-// Perfil propio (los 4 roles): foto, género, teléfono, correo (verificado),
-// contraseña, preferencias y la información de su rol (solo lectura).
+// Perfil propio (los 4 roles). Estudiante, docente y administrativo: ven su correo
+// y sus datos en solo lectura y solo pueden cambiar su contraseña. El Director,
+// además, su género, teléfono, preferencias y correo (verificado con un código).
 // Todo se valida en el servidor; aquí solo se ayuda al usuario.
 
 const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
@@ -20,22 +21,6 @@ const NOMBRE_TRIMESTRE = { 1: 'Primer trimestre', 2: 'Segundo trimestre', 3: 'Te
 const RUTA_SEGURIDAD = '/2fa-setup';
 const fechaCorta = (iso) => (iso ? new Intl.DateTimeFormat('es-BO', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${String(iso).slice(0, 10)}T12:00:00Z`)) : '—');
 const errorDe = (e, porDefecto) => e.response?.data?.error || porDefecto;
-
-// Reduce la foto a 256×256 (recorte centrado) y la convierte a JPEG: también elimina
-// los metadatos de la cámara (ubicación, fecha…) antes de subirla
-async function prepararFoto(archivo) {
-  const url = URL.createObjectURL(archivo);
-  try {
-    const img = await new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = mal; i.src = url; });
-    const lado = Math.min(img.naturalWidth, img.naturalHeight);
-    const canvas = document.createElement('canvas');
-    canvas.width = 256; canvas.height = 256;
-    canvas.getContext('2d').drawImage(img, (img.naturalWidth - lado) / 2, (img.naturalHeight - lado) / 2, lado, lado, 0, 0, 256, 256);
-    return await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', 0.85));
-  } finally {
-    URL.revokeObjectURL(url);
-  }
-}
 
 function Tarjeta({ icon: Icono, titulo, descripcion, color = 'var(--ios-blue)', children }) {
   return (
@@ -153,7 +138,7 @@ function InfoRol({ perfil }) {
 }
 
 export default function MiPerfil() {
-  const { refreshUser, actualizarSesion } = useAuth();
+  const { actualizarSesion } = useAuth();
   const [perfil, setPerfil] = useState(null);
   const [cargando, setCargando] = useState(true);
   const [errorCarga, setErrorCarga] = useState('');
@@ -162,7 +147,6 @@ export default function MiPerfil() {
   const [ocupado, setOcupado] = useState(null);
   const [claves, setClaves] = useState({ actual: '', nueva: '', repetir: '' });
   const [correo, setCorreo] = useState({ nuevo: '', password: '', codigo: '' });
-  const archivo = useRef(null);
 
   const avisar = (clave, aviso) => setAvisos((a) => ({ ...a, [clave]: aviso }));
   const aplicar = (p) => {
@@ -185,28 +169,6 @@ export default function MiPerfil() {
       setOcupado(null);
     }
   };
-
-  const elegirFoto = (e) => {
-    const f = e.target.files?.[0];
-    e.target.value = '';
-    if (!f) return;
-    if (!f.type.startsWith('image/')) { avisar('foto', { tipo: 'error', texto: 'Elija una imagen (JPG o PNG).' }); return; }
-    if (f.size > 15 * 1024 * 1024) { avisar('foto', { tipo: 'error', texto: 'La imagen es demasiado grande (máximo 15 MB).' }); return; }
-    accion('foto', async () => {
-      const blob = await prepararFoto(f);
-      await perfilService.subirFoto(blob);
-      await refreshUser();
-      aplicar(await perfilService.obtener());
-      avisar('foto', { tipo: 'exito', texto: 'Foto actualizada.' });
-    });
-  };
-
-  const quitarFoto = () => accion('foto', async () => {
-    await perfilService.quitarFoto();
-    await refreshUser();
-    aplicar(await perfilService.obtener());
-    avisar('foto', { tipo: 'exito', texto: 'Foto eliminada.' });
-  });
 
   const guardarDatos = (e) => {
     e.preventDefault();
@@ -268,35 +230,33 @@ export default function MiPerfil() {
 
   return (
     <div className="space-y-5">
-      {/* Encabezado con foto */}
+      {/* Encabezado */}
       <div className="ios-card p-5 flex flex-wrap items-center gap-4">
-        <div className="relative">
-          <AvatarUsuario nombre={perfil.nombre} tieneFoto={perfil.tieneFoto} version={perfil.fotoActualizadaEn} tamano={84} />
-          <button type="button" onClick={() => archivo.current?.click()} disabled={ocupado === 'foto'}
-            className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full flex items-center justify-center shadow-md"
-            style={{ backgroundColor: 'var(--ios-blue)', color: '#fff' }} aria-label="Cambiar foto de perfil">
-            {ocupado === 'foto' ? <Loader2 size={15} className="animate-spin" /> : <Camera size={15} />}
-          </button>
-          <input ref={archivo} type="file" accept="image/*" className="hidden" onChange={elegirFoto} />
-        </div>
+        <AvatarUsuario nombre={perfil.nombre} tamano={64} />
         <div className="min-w-0 flex-1">
           <h2 className="text-[19px] font-extrabold leading-tight" style={{ color: 'var(--ios-label)' }}>{perfil.nombre}</h2>
           <p className="text-[12.5px] mt-0.5 flex flex-wrap items-center gap-x-2" style={{ color: 'var(--ios-secondary)' }}>
             <span className="font-bold" style={{ color: 'var(--ios-blue)' }}>{ROLES[perfil.rol]}</span>
             <span className="flex items-center gap-1"><Mail size={12} /> {perfil.email}</span>
           </p>
-          <p className="text-[11px] mt-1" style={{ color: 'var(--ios-tertiary)' }}>El nombre y el rol los administra la Dirección.</p>
+          <p className="text-[11px] mt-1" style={{ color: 'var(--ios-tertiary)' }}>
+            {perfil.puedeEditarDatos ? 'El nombre y el rol se administran en Usuarios.' : 'Sus datos los administra la Dirección. Desde aquí puede cambiar su contraseña.'}
+          </p>
         </div>
-        {perfil.tieneFoto && (
-          <button type="button" onClick={quitarFoto} disabled={ocupado === 'foto'} className="ios-btn-ghost text-[12px] flex items-center gap-1.5" style={{ color: 'var(--ios-red)' }}>
-            <Trash2 size={14} /> Quitar foto
-          </button>
-        )}
-        <div className="w-full"><Aviso aviso={avisos.foto} /></div>
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
         <div className="space-y-5">
+          {!perfil.puedeEditarDatos && (
+            <Tarjeta icon={Mail} titulo="Correo de inicio de sesión" descripcion="Registrado por la Dirección (solo lectura).">
+              <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl text-[13px] font-semibold" style={{ backgroundColor: 'var(--ios-bg)', color: 'var(--ios-label)' }}>
+                <Lock size={14} style={{ color: 'var(--ios-tertiary)' }} /> {perfil.email}
+              </div>
+              <p className="text-[11px]" style={{ color: 'var(--ios-tertiary)' }}>Si necesita cambiarlo, solicítelo a la Dirección.</p>
+            </Tarjeta>
+          )}
+
+          {perfil.puedeEditarDatos && (<>
           {/* Datos personales */}
           <Tarjeta icon={User} titulo="Datos personales" descripcion="Opcionales. Solo los ve usted y la Dirección.">
             <form onSubmit={guardarDatos} className="space-y-3">
@@ -369,6 +329,8 @@ export default function MiPerfil() {
             )}
           </Tarjeta>
 
+          </>)}
+
           {/* Contraseña */}
           <Tarjeta icon={KeyRound} titulo="Cambiar contraseña" descripcion="Al cambiarla se cierran sus sesiones en otros dispositivos.">
             <form onSubmit={cambiarClave} className="space-y-3">
@@ -403,6 +365,7 @@ export default function MiPerfil() {
           <InfoRol perfil={perfil} />
 
           {/* Preferencias */}
+          {perfil.puedeEditarDatos && (
           <Tarjeta icon={Bell} titulo="Preferencias de notificaciones" color="var(--ios-orange)">
             <label className="flex items-start gap-3 cursor-pointer">
               <input type="checkbox" className="mt-1 w-4 h-4 accent-blue-600" checked={perfil.preferencias.avisosSeguridad}
@@ -416,6 +379,7 @@ export default function MiPerfil() {
             </label>
             <Aviso aviso={avisos.preferencias} />
           </Tarjeta>
+          )}
 
           {/* Seguridad */}
           <Tarjeta icon={ShieldCheck} titulo="Seguridad de la cuenta" color="var(--ios-green)">

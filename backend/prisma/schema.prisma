@@ -77,8 +77,8 @@ model Usuario {
   // --- Perfil (013): editable por el propio usuario ---
   genero            String?   // FEMENINO | MASCULINO | OTRO | PREFIERO_NO_DECIR
   telefono          String?
-  fotoPerfil        Bytes?    // JPEG de 256 px sin metadatos (máx. 256 KB)
-  fotoActualizadaEn DateTime?
+  fotoPerfil        Bytes?    // SIN USO: la foto de perfil se retiró (2026-11-29); columna conservada (013)
+  fotoActualizadaEn DateTime? // SIN USO
   preferencias      Json      @default("{}") // { avisosSeguridad: boolean }
 
   // --- Acceso inicial (014): contraseña temporal que debe cambiarse al ingresar ---

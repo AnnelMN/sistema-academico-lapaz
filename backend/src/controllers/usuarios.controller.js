@@ -28,6 +28,15 @@ const config = require('../config/correo');
 //   las listas del docente y su historial académico se conserva.
 // El Director no puede cambiar su propio rol ni desactivar su propia cuenta.
 
+// Género (lo registra la Dirección; para el estudiante es la columna SEXO del registro oficial)
+const GENEROS = ['FEMENINO', 'MASCULINO', 'OTRO', 'PREFIERO_NO_DECIR'];
+const generoValido = (valor) => {
+  if (valor === undefined) return undefined;
+  if (valor === null || valor === '') return null;
+  if (!GENEROS.includes(valor)) throw new ErrorUsuario(400, 'Género no válido');
+  return valor;
+};
+
 const ETIQUETA_ROL = { PROFESOR: 'Docente', ADMINISTRATIVO: 'Administrativo', ESTUDIANTE: 'Estudiante', DIRECTOR: 'Director' };
 
 const SELECT_USUARIO = {
@@ -36,6 +45,7 @@ const SELECT_USUARIO = {
   email: true,
   rol: true,
   activo: true,
+  genero: true,
   estudiante: {
     select: {
       emailTutor: true,
@@ -128,6 +138,8 @@ const createUsuario = async (req, res) => {
       password: await acceso.contrasenaInutilizable(),
       rol,
     };
+    const genero = generoValido(body.genero);
+    if (genero) data.genero = genero;
 
     if (rol === 'ESTUDIANTE') {
       const curso = await cursoValido(body.cursoId);
@@ -151,7 +163,7 @@ const createUsuario = async (req, res) => {
 
     const nuevo = await prisma.usuario.create({ data, select: SELECT_USUARIO });
     res.set('Cache-Control', 'no-store');
-    res.status(201).json({ ...nuevo, acceso: await darAcceso(nuevo, metodo) });
+    res.status(201).json({ ...nuevo, acceso: await darAcceso(nuevo, metodo, req.user.id) });
   } catch (error) {
     responderError(res, error, 'createUsuario', 'Error al crear el usuario');
   }
@@ -175,6 +187,8 @@ const updateUsuario = async (req, res) => {
     if (!actual) throw new ErrorUsuario(404, 'Usuario no encontrado');
 
     const updateData = {};
+    const genero = generoValido(body.genero);
+    if (genero !== undefined) updateData.genero = genero;
 
     if (body.nombre !== undefined && body.nombre !== '') {
       const nombre = normalizarNombre(body.nombre);
@@ -292,13 +306,14 @@ const toggleEstado = async (req, res) => {
 };
 
 // Entrega el acceso a una cuenta: invitación por correo o contraseña temporal
-async function darAcceso(usuario, metodo) {
+// realizadoPorId: el Director (queda en la auditoría, sin contraseñas ni enlaces)
+async function darAcceso(usuario, metodo, realizadoPorId) {
   if (metodo === 'TEMPORAL') {
-    const t = await acceso.asignarTemporal(usuario.id);
+    const t = await acceso.asignarTemporal(usuario.id, undefined, realizadoPorId);
     // Se muestra UNA sola vez al Director para que la entregue en persona
     return { metodo, contrasenaTemporal: t.temporal, expiraEn: t.expiraEn };
   }
-  const inv = await acceso.crearInvitacion(usuario.id);
+  const inv = await acceso.crearInvitacion(usuario.id, undefined, realizadoPorId);
   const envio = await enviarInvitacion({ usuarioId: usuario.id, nombre: usuario.nombre, email: usuario.email, rol: usuario.rol, token: inv.token });
   return {
     metodo,
@@ -327,7 +342,7 @@ const reenviarInvitacion = async (req, res) => {
   try {
     if (config.modo() === 'desactivado') throw new ErrorUsuario(409, 'El envío de correos está desactivado: genere una contraseña temporal.');
     const u = await cuentaGestionable(req.params.id);
-    const r = await darAcceso(u, 'INVITACION');
+    const r = await darAcceso(u, 'INVITACION', req.user.id);
     res.status(r.enviada ? 200 : 502).json({ ok: r.enviada, ...r });
   } catch (error) {
     responderError(res, error, 'reenviarInvitacion', 'No se pudo enviar la invitación');
@@ -339,7 +354,7 @@ const generarTemporal = async (req, res) => {
   try {
     const u = await cuentaGestionable(req.params.id);
     res.set('Cache-Control', 'no-store');
-    res.json({ ok: true, ...(await darAcceso(u, 'TEMPORAL')) });
+    res.json({ ok: true, ...(await darAcceso(u, 'TEMPORAL', req.user.id)) });
   } catch (error) {
     responderError(res, error, 'generarTemporal', 'No se pudo generar la contraseña temporal');
   }

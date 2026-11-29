@@ -16,6 +16,16 @@ const ENTIDADES = {
   CASILLA: 'Casilla',
   ASISTENCIA: 'Asistencia',
   PERIODO_TRIMESTRAL: 'Trimestre',
+  CUENTA_USUARIO: 'Cuenta de usuario',
+};
+// Cambios de acceso a una cuenta (nunca se registran contraseñas, códigos ni enlaces)
+const EVENTOS = {
+  CONTRASENA_TEMPORAL: 'generó una contraseña temporal',
+  INVITACION_ENVIADA: 'envió una invitación',
+  INVITACION_ACEPTADA: 'creó su contraseña con la invitación',
+  CONTRASENA_INICIAL: 'creó su contraseña en el primer ingreso',
+  CONTRASENA_CAMBIADA: 'cambió su contraseña',
+  CORREO_CAMBIADO: 'cambió el correo de inicio de sesión',
 };
 const ACCIONES = {
   CREAR: { texto: 'Creó', color: 'var(--ios-green)' },
@@ -28,6 +38,7 @@ const CAMPOS = {
   valor: 'valor', estado: 'estado', dimension: 'dimensión', trimestre: 'trimestre', nombre: 'nombre',
   fecha: 'fecha', motivo: 'motivo', esAsistencia: 'asistencia', calificaciones: 'calificaciones', origen: 'origen',
   gestion: 'gestión', fechaInicio: 'inicio', fechaFin: 'fin',
+  evento: 'cambio', vence: 'vence', correoAnterior: 'antes', correoNuevo: 'ahora',
 };
 
 const fechaHora = (v) => new Intl.DateTimeFormat('es-BO', {
@@ -40,7 +51,9 @@ function textoValor(v) {
   if (typeof v !== 'object') return ESTADOS[v] || String(v);
   return Object.entries(v)
     .filter(([k]) => k !== 'materiaProgramadaId')
-    .map(([k, x]) => `${CAMPOS[k] || k}: ${typeof x === 'boolean' ? (x ? 'sí' : 'no') : (ESTADOS[x] || x)}`)
+    .map(([k, x]) => (k === 'evento'
+      ? (EVENTOS[x] || x)
+      : `${CAMPOS[k] || k}: ${typeof x === 'boolean' ? (x ? 'sí' : 'no') : (ESTADOS[x] || (k === 'vence' ? fechaHora(x) : x))}`))
     .join(' · ') || '—';
 }
 
@@ -152,7 +165,7 @@ export default function Auditoria() {
             <table className="w-full text-left">
               <thead>
                 <tr style={{ backgroundColor: 'var(--ios-bg)' }}>
-                  {['Fecha y hora', 'Realizado por', 'Cambio', 'Materia y curso', 'Estudiante', 'Antes → después'].map((t) => (
+                  {['Fecha y hora', 'Realizado por', 'Cambio', 'Materia y curso', 'Estudiante / cuenta', 'Antes → después'].map((t) => (
                     <th key={t} className="px-4 py-3 text-[10px] font-bold uppercase tracking-wider whitespace-nowrap" style={{ color: 'var(--ios-secondary)' }}>{t}</th>
                   ))}
                 </tr>
@@ -173,7 +186,7 @@ export default function Auditoria() {
                         </span>
                       </td>
                       <td className="px-4 py-2.5 text-[12px] whitespace-nowrap" style={{ color: 'var(--ios-label)' }}>{nombreAsignacion(r.materiaProgramadaId)}</td>
-                      <td className="px-4 py-2.5 text-[12px]" style={{ color: 'var(--ios-label)' }}>{r.estudiante || '—'}</td>
+                      <td className="px-4 py-2.5 text-[12px]" style={{ color: 'var(--ios-label)' }}>{r.estudiante || r.cuentaAfectada || '—'}</td>
                       <td className="px-4 py-2.5 text-[11.5px]" style={{ color: 'var(--ios-label)' }}>
                         <span className="inline-flex flex-wrap items-center gap-1.5">
                           <span style={{ color: 'var(--ios-tertiary)' }}>{textoValor(r.valorAnterior)}</span>

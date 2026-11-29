@@ -4,19 +4,25 @@ const jwt = require('jsonwebtoken');
 const prisma = require('../lib/prisma');
 const { cifrar, descifrar, obtenerClave } = require('../lib/cifrado');
 const { esContrasenaRobusta, MENSAJE_CONTRASENA, COSTO_BCRYPT, normalizarEmail } = require('../lib/validaciones');
-const { limpiarJpeg } = require('../lib/imagen');
+const { registrarEventoCuenta } = require('./auditoriaService');
 const { periodoActivo, hoyLaPaz } = require('./periodoService');
 const config = require('../config/correo');
 
 // ════════════════════════════════════════════════════════════════════
-// Perfil del propio usuario (los 4 roles). Lo que cada uno puede cambiar:
-//   foto, género (opcional), teléfono, preferencias, contraseña y correo de inicio
-//   de sesión (este último solo verificando un código enviado al correo NUEVO).
-// El nombre, el rol y los datos académicos son institucionales: solo lectura aquí.
+// Perfil del propio usuario (los 4 roles). Regla de la usuaria (2026-11-29):
+//   · Estudiante, docente y administrativo: solo pueden cambiar su CONTRASEÑA; ven su
+//     correo y sus datos institucionales en solo lectura.
+//   · Director: además su género, teléfono, preferencias y su correo de inicio de
+//     sesión (verificando un código enviado al correo NUEVO).
+// Sin fotografía de perfil (se retiró a pedido de la usuaria).
+// Cada cambio de contraseña o de correo queda en la auditoría (sin valores secretos).
 // El id del usuario SIEMPRE sale del token (nunca del cuerpo de la solicitud).
 // ════════════════════════════════════════════════════════════════════
 
 const GENEROS = Object.freeze(['FEMENINO', 'MASCULINO', 'OTRO', 'PREFIERO_NO_DECIR']);
+// Roles que pueden editar sus datos personales y su correo desde el perfil
+const EDITA_DATOS = Object.freeze(['DIRECTOR']);
+const puedeEditarDatos = (rol) => EDITA_DATOS.includes(rol);
 const VIGENCIA_CODIGO_MS = 15 * 60 * 1000;
 const MAX_INTENTOS_CODIGO = 5;
 
@@ -47,6 +53,12 @@ const usuarioSesion = (u) => ({
   estudianteId: u.estudiante?.id, docenteId: u.docente?.id,
 });
 const SELECT_SESION = { id: true, nombre: true, email: true, rol: true, tokenVersion: true, estudiante: { select: { id: true } }, docente: { select: { id: true } } };
+
+// a***@dominio: en la auditoría no hace falta el correo completo
+const ocultarCorreo = (email) => {
+  const [u, d] = String(email || '').split('@');
+  return d ? `${u.slice(0, 2)}${'*'.repeat(Math.max(1, u.length - 2))}@${d}` : '';
+};
 
 const hashCodigo = (codigo) => crypto.createHmac('sha256', obtenerClave()).update(`perfil:${codigo}`).digest('hex');
 
@@ -132,7 +144,7 @@ async function obtenerPerfil(usuarioId, db = prisma) {
     where: { id: usuarioId },
     select: {
       id: true, nombre: true, email: true, rol: true, genero: true, telefono: true, preferencias: true,
-      fotoActualizadaEn: true, twoFactorEnabled: true, creadoEn: true,
+      twoFactorEnabled: true, creadoEn: true,
       estudiante: { select: { id: true } }, docente: { select: { id: true } },
     },
   });
@@ -146,7 +158,7 @@ async function obtenerPerfil(usuarioId, db = prisma) {
   return {
     nombre: u.nombre, email: u.email, rol: u.rol, genero: u.genero, telefono: u.telefono,
     preferencias: preferenciasDe(u),
-    tieneFoto: Boolean(u.fotoActualizadaEn), fotoActualizadaEn: u.fotoActualizadaEn,
+    puedeEditarDatos: puedeEditarDatos(u.rol),
     twoFactorEnabled: u.twoFactorEnabled, creadoEn: u.creadoEn,
     cambioCorreoPendiente: correoPendiente ? { email: correoPendiente, expiraEn: cambioPendiente.expiraEn } : null,
     envioCorreos: config.modo(),
@@ -156,6 +168,8 @@ async function obtenerPerfil(usuarioId, db = prisma) {
 
 // ── Datos editables: género, teléfono, preferencias ──────────────────
 async function actualizarDatos(usuarioId, body = {}, db = prisma) {
+  const u = await db.usuario.findUnique({ where: { id: usuarioId }, select: { rol: true } });
+  if (!u || !puedeEditarDatos(u.rol)) throw new ErrorPerfil(403, 'Sus datos los administra la Dirección. Desde su perfil solo puede cambiar su contraseña.');
   const data = {};
   if (body.genero !== undefined) {
     if (body.genero !== null && body.genero !== '' && !GENEROS.includes(body.genero)) throw new ErrorPerfil(400, 'Género no válido');
@@ -171,20 +185,6 @@ async function actualizarDatos(usuarioId, body = {}, db = prisma) {
   await db.usuario.update({ where: { id: usuarioId }, data });
 }
 
-// ── Foto ─────────────────────────────────────────────────────────────
-async function guardarFoto(usuarioId, buffer, db = prisma) {
-  const foto = limpiarJpeg(buffer);
-  await db.usuario.update({ where: { id: usuarioId }, data: { fotoPerfil: foto, fotoActualizadaEn: new Date() } });
-  return foto.length;
-}
-async function quitarFoto(usuarioId, db = prisma) {
-  await db.usuario.update({ where: { id: usuarioId }, data: { fotoPerfil: null, fotoActualizadaEn: null } });
-}
-async function leerFoto(usuarioId, db = prisma) {
-  const u = await db.usuario.findUnique({ where: { id: usuarioId }, select: { fotoPerfil: true } });
-  return u?.fotoPerfil ? Buffer.from(u.fotoPerfil) : null;
-}
-
 // ── Contraseña ───────────────────────────────────────────────────────
 // Exige la contraseña actual; cierra las demás sesiones (tokenVersion) y devuelve
 // un token nuevo para la sesión actual.
@@ -194,10 +194,15 @@ async function cambiarContrasena(usuarioId, { actual, nueva }, db = prisma) {
   const u = await db.usuario.findUnique({ where: { id: usuarioId }, select: { password: true } });
   if (!u || !(await bcrypt.compare(actual, u.password))) throw new ErrorPerfil(401, 'La contraseña actual no es correcta');
   if (await bcrypt.compare(nueva, u.password)) throw new ErrorPerfil(400, 'La nueva contraseña debe ser distinta de la actual');
-  const actualizado = await db.usuario.update({
-    where: { id: usuarioId },
-    data: { password: await bcrypt.hash(nueva, COSTO_BCRYPT), tokenVersion: { increment: 1 } },
-    select: SELECT_SESION,
+  const hash = await bcrypt.hash(nueva, COSTO_BCRYPT);
+  const actualizado = await db.$transaction(async (tx) => {
+    const r = await tx.usuario.update({
+      where: { id: usuarioId },
+      data: { password: hash, tokenVersion: { increment: 1 } },
+      select: SELECT_SESION,
+    });
+    await registrarEventoCuenta(tx, { usuarioAfectadoId: usuarioId, realizadoPorId: usuarioId, evento: 'CONTRASENA_CAMBIADA' });
+    return r;
   });
   return { token: emitirToken(actualizado), user: usuarioSesion(actualizado) };
 }
@@ -208,8 +213,9 @@ async function solicitarCambioCorreo(usuarioId, { nuevoEmail, password }, db = p
   if (config.modo() === 'desactivado') throw new ErrorPerfil(409, 'El envío de correos está desactivado en el servidor: por ahora no se puede verificar un correo nuevo. Pida el cambio a la Dirección.');
   const email = normalizarEmail(nuevoEmail);
   if (!email) throw new ErrorPerfil(400, 'El correo nuevo no es válido');
-  const u = await db.usuario.findUnique({ where: { id: usuarioId }, select: { email: true, password: true, nombre: true } });
-  if (!u || typeof password !== 'string' || !(await bcrypt.compare(password, u.password))) throw new ErrorPerfil(401, 'La contraseña actual no es correcta');
+  const u = await db.usuario.findUnique({ where: { id: usuarioId }, select: { email: true, password: true, nombre: true, rol: true } });
+  if (!u || !puedeEditarDatos(u.rol)) throw new ErrorPerfil(403, 'El correo de inicio de sesión lo administra la Dirección.');
+  if (typeof password !== 'string' || !(await bcrypt.compare(password, u.password))) throw new ErrorPerfil(401, 'La contraseña actual no es correcta');
   if (email === u.email) throw new ErrorPerfil(400, 'Ese ya es su correo actual');
   if (await db.usuario.findUnique({ where: { email }, select: { id: true } })) throw new ErrorPerfil(409, 'Ese correo ya está registrado en el sistema');
 
@@ -239,12 +245,18 @@ async function confirmarCambioCorreo(usuarioId, { codigo }, db = prisma) {
     throw new ErrorPerfil(400, 'El código no es correcto');
   }
   const email = descifrar(registro.dato);
-  const anterior = await db.usuario.findUnique({ where: { id: usuarioId }, select: { email: true } });
+  const anterior = await db.usuario.findUnique({ where: { id: usuarioId }, select: { email: true, rol: true } });
+  if (!anterior || !puedeEditarDatos(anterior.rol)) throw new ErrorPerfil(403, 'El correo de inicio de sesión lo administra la Dirección.');
   try {
-    const [, actualizado] = await db.$transaction([
-      db.codigoVerificacion.update({ where: { id: registro.id }, data: { usado: true } }),
-      db.usuario.update({ where: { id: usuarioId }, data: { email, tokenVersion: { increment: 1 } }, select: SELECT_SESION }),
-    ]);
+    const actualizado = await db.$transaction(async (tx) => {
+      await tx.codigoVerificacion.update({ where: { id: registro.id }, data: { usado: true } });
+      const r = await tx.usuario.update({ where: { id: usuarioId }, data: { email, tokenVersion: { increment: 1 } }, select: SELECT_SESION });
+      await registrarEventoCuenta(tx, {
+        usuarioAfectadoId: usuarioId, realizadoPorId: usuarioId, evento: 'CORREO_CAMBIADO',
+        detalle: { correoAnterior: ocultarCorreo(anterior.email), correoNuevo: ocultarCorreo(email) },
+      });
+      return r;
+    });
     return { token: emitirToken(actualizado), user: usuarioSesion(actualizado), anterior: anterior.email };
   } catch (error) {
     if (error.code === 'P2002') throw new ErrorPerfil(409, 'Ese correo ya está registrado en el sistema');
@@ -264,7 +276,7 @@ async function codigoVigente(usuarioId, db = prisma) {
 }
 
 module.exports = {
-  GENEROS, ErrorPerfil, obtenerPerfil, actualizarDatos, guardarFoto, quitarFoto, leerFoto,
+  GENEROS, ErrorPerfil, puedeEditarDatos, obtenerPerfil, actualizarDatos,
   cambiarContrasena, solicitarCambioCorreo, confirmarCambioCorreo, cancelarCambioCorreo, codigoVigente,
   preferenciasDe, _internos: { normalizarTelefono, hashCodigo },
 };
