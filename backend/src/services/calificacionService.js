@@ -265,16 +265,24 @@ async function recalcularNotas(materiaProgramadaId, trimestre, {
 
 // Inserta o actualiza el resumen de varios estudiantes en UNA consulta.
 // Solo cambia las filas cuyos valores son distintos (así actualizadoEn refleja cambios reales).
+// Las filas viajan como UN texto JSON (jsonb_to_recordset) y no como listas de Postgres:
+// las listas con valores NULL (autoevaluación, total y aprobado pendientes) hacían fallar
+// la consulta preparada al repetirse en la misma conexión con otro patrón de NULL
+// (error 08P01 «insufficient data left in message»). Auditoría 2026-11-28.
 async function guardarNotasEnLote(cliente, materiaProgramadaId, trimestre, filas) {
-  const col = (f) => filas.map(({ calculo }) => f(calculo));
+  const datos = JSON.stringify(filas.map(({ estudianteId, calculo: c }) => ({
+    e: estudianteId,
+    ser: c.ser ?? null,
+    saber: c.saber ?? null,
+    hacer: c.hacer ?? null,
+    auto: c.autoevaluacion ?? null,
+    total: c.total ?? null,
+    aprobado: c.aprobado ?? null,
+  })));
   await cliente.$executeRaw`
     INSERT INTO notas (id, "estudianteId", "materiaProgramadaId", trimestre, ser, saber, hacer, autoevaluacion, total, aprobado, "creadoEn", "actualizadoEn")
     SELECT gen_random_uuid()::text, t.e, ${materiaProgramadaId}, ${trimestre}::int, t.ser, t.saber, t.hacer, t.auto, t.total, t.aprobado, now(), now()
-    FROM unnest(
-      ${filas.map((f) => f.estudianteId)}::text[], ${col((c) => c.ser)}::int[], ${col((c) => c.saber)}::int[],
-      ${col((c) => c.hacer)}::int[], ${col((c) => c.autoevaluacion)}::int[], ${col((c) => c.total)}::int[],
-      ${col((c) => c.aprobado)}::boolean[]
-    ) AS t(e, ser, saber, hacer, auto, total, aprobado)
+    FROM jsonb_to_recordset(${datos}::jsonb) AS t(e text, ser int, saber int, hacer int, auto int, total int, aprobado boolean)
     ON CONFLICT ("estudianteId", "materiaProgramadaId", trimestre) DO UPDATE SET
       ser = EXCLUDED.ser, saber = EXCLUDED.saber, hacer = EXCLUDED.hacer, autoevaluacion = EXCLUDED.autoevaluacion,
       total = EXCLUDED.total, aprobado = EXCLUDED.aprobado, "actualizadoEn" = now()
