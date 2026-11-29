@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { CalendarClock, Library, CalendarDays, Loader2 } from 'lucide-react';
+import { CalendarClock, Library, CalendarDays, Loader2, Info } from 'lucide-react';
 import estudianteService from '../../services/estudiante.service';
 import { DIAS_SEMANA as DIAS } from '../../utils/horario';
 import { itemsDeAsignaciones, seSolapan } from '../../utils/periodos';
@@ -53,6 +53,9 @@ const Horario = () => {
     );
   }
 
+  // Materias del curso que todavía no tienen horario por períodos (registradas con el
+  // sistema anterior o recién asignadas): se informan en lugar de ocultarlas.
+  const sinPeriodos = programaciones.filter((p) => !(p.bloques || []).length && !docenteInactivo(p));
   const materias = new Set(items.map((i) => i.titulo)).size;
   const indicadores = [
     { icon: CalendarClock, texto: 'Períodos por semana', valor: items.reduce((t, i) => t + i.cantidad, 0), color: 'var(--ios-blue)' },
@@ -88,10 +91,23 @@ const Horario = () => {
         ))}
       </div>
 
+      {sinPeriodos.length > 0 && (
+        <div className="p-4 rounded-2xl flex gap-3 text-[12.5px] leading-relaxed" style={{ backgroundColor: 'var(--ios-orange-light)', color: 'var(--ios-label)' }}>
+          <Info size={17} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--ios-orange)' }} />
+          <div>
+            <strong>{sinPeriodos.length === 1 ? 'Una materia de tu curso aún no tiene' : `${sinPeriodos.length} materias de tu curso aún no tienen`} día y hora asignados</strong>
+            {' '}en el horario por períodos: {sinPeriodos.map((p) => `${p.materia.nombre}${p.docente?.usuario?.nombre ? ` (Prof. ${p.docente.usuario.nombre.split(' ').slice(0, 2).join(' ')})` : ''}`).join(', ')}.
+            {' '}Aparecerán aquí cuando la Unidad Educativa registre sus períodos. Tus notas y asistencia de esas materias no se ven afectadas.
+          </div>
+        </div>
+      )}
+
       {items.length === 0 ? (
         <div className="ios-card p-8 text-center">
           <CalendarClock size={28} className="mx-auto mb-3" style={{ color: 'var(--ios-tertiary)' }} />
-          <p className="text-[13px]" style={{ color: 'var(--ios-secondary)' }}>Tu curso aún no tiene materias programadas.</p>
+          <p className="text-[13px]" style={{ color: 'var(--ios-secondary)' }}>
+            {sinPeriodos.length ? 'Tu horario semanal todavía no tiene clases con día y hora.' : 'Tu curso aún no tiene materias programadas.'}
+          </p>
         </div>
       ) : (
         <div className="ios-card p-4 sm:p-5">

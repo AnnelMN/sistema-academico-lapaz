@@ -64,8 +64,12 @@ const AdminDashboard = () => {
     const gestion = programaciones.reduce((max, p) => Math.max(max, Number(p.gestion) || 0), 0) || null;
     const delaGestion = gestion ? programaciones.filter((p) => Number(p.gestion) === gestion) : [];
 
+    // Solo cuentan como «con horario» las asignaciones de docentes activos que ya
+    // tienen períodos (bloques); las del sistema anterior sin períodos no.
+    const conPeriodos = delaGestion.filter((p) => (p.bloques || []).length > 0 && p.docente?.usuario?.activo !== false);
     const asignacionesPorCurso = new Map();
-    delaGestion.forEach((p) => asignacionesPorCurso.set(p.cursoId, (asignacionesPorCurso.get(p.cursoId) || 0) + 1));
+    conPeriodos.forEach((p) => asignacionesPorCurso.set(p.cursoId, (asignacionesPorCurso.get(p.cursoId) || 0) + 1));
+    const periodosSemana = conPeriodos.reduce((t, p) => t + p.bloques.reduce((s, b) => s + b.cantidad, 0), 0);
 
     const porNivel = NIVELES.map((nivel) => ({
       nivel,
@@ -80,7 +84,7 @@ const AdminDashboard = () => {
     const cursosSinHorario = cursos.filter((c) => !asignacionesPorCurso.get(c.id));
     const maxMaterias = Math.max(1, ...porNivel.map((n) => n.materias));
 
-    return { gestion, asignaciones: delaGestion.length, porNivel, cursosSinHorario, maxMaterias };
+    return { gestion, asignaciones: conPeriodos.length, periodosSemana, porNivel, cursosSinHorario, maxMaterias };
   }, [datos]);
 
   if (error) {
@@ -117,8 +121,8 @@ const AdminDashboard = () => {
           color="var(--ios-green)" fondo="var(--ios-green-light)" />
         <Kpi icon={Users} etiqueta="Docentes" valor={datos.docentes.length} detalle="Activos para asignar"
           color="var(--ios-orange)" fondo="var(--ios-orange-light)" />
-        <Kpi icon={CalendarDays} etiqueta="Asignaciones" valor={resumen.asignaciones}
-          detalle={resumen.gestion ? `Materia · docente · curso (${resumen.gestion})` : 'Aún sin horarios'}
+        <Kpi icon={CalendarDays} etiqueta="Materias con horario" valor={resumen.asignaciones}
+          detalle={resumen.asignaciones ? `${resumen.periodosSemana} períodos por semana${resumen.gestion ? ` (${resumen.gestion})` : ''}` : 'Aún sin períodos asignados'}
           color="var(--ios-blue)" fondo="var(--ios-blue-light)" />
       </div>
 
@@ -128,7 +132,7 @@ const AdminDashboard = () => {
           <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
             <div className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>Cursos y materias por nivel</div>
             <div className="text-[11px] font-medium" style={{ color: 'var(--ios-secondary)' }}>
-              El número en cada curso = materias con horario
+              El número en cada curso = materias con períodos asignados
             </div>
           </div>
           <div className="space-y-3">
@@ -152,7 +156,7 @@ const AdminDashboard = () => {
                           backgroundColor: c.asignaciones ? 'var(--ios-surface-2)' : 'var(--ios-orange-light)',
                           color: c.asignaciones ? 'var(--ios-label)' : 'var(--ios-orange)',
                         }}
-                        title={`${c.nivel}° ${c.paralelo}: ${c.asignaciones} materia(s) con horario`}
+                        title={`${c.nivel}° ${c.paralelo}: ${c.asignaciones} materia(s) con períodos asignados`}
                       >
                         {c.paralelo} · {c.asignaciones}
                       </span>
@@ -191,12 +195,12 @@ const AdminDashboard = () => {
             </div>
             {resumen.cursosSinHorario.length === 0 ? (
               <p className="text-[12px]" style={{ color: 'var(--ios-secondary)' }}>
-                Todos los cursos tienen al menos una materia asignada{resumen.gestion ? ` en ${resumen.gestion}` : ''}.
+                Todos los cursos tienen al menos una materia con períodos asignados{resumen.gestion ? ` en ${resumen.gestion}` : ''}.
               </p>
             ) : (
               <>
                 <p className="text-[12px] mb-3" style={{ color: 'var(--ios-secondary)' }}>
-                  Estos cursos todavía no tienen materias con docente y horario.
+                  Estos cursos todavía no tienen materias con día y períodos asignados en Horarios.
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {resumen.cursosSinHorario.map((c) => (

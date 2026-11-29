@@ -130,9 +130,11 @@ exports.getMisNotas = async (req, res) => {
 exports.getMiHorario = async (req, res) => {
   try {
     const estudiante = await getEstudiantePerfil(req.user.id);
+    // Mismo criterio que «Mis notas»: la gestión en curso
+    const gestion = (await periodoActivo())?.gestion ?? Number(hoyLaPaz().slice(0, 4));
 
-    const programaciones = await prisma.materiaProgramada.findMany({
-      where: { cursoId: estudiante.cursoId },
+    const todas = await prisma.materiaProgramada.findMany({
+      where: { cursoId: estudiante.cursoId, gestion },
       include: {
         materia: true,
         // Solo el nombre del docente: nunca devolver el objeto usuario completo
@@ -148,6 +150,10 @@ exports.getMiHorario = async (req, res) => {
       }
     });
 
+    // La asignación de un docente desactivado solo se muestra si tiene períodos
+    // (aparece como «Docente por asignar»); sin períodos es historial y se omite,
+    // igual que en «Mis notas».
+    const programaciones = todas.filter((p) => p.docente?.usuario?.activo !== false || p.bloques.length > 0);
     res.json(programaciones);
   } catch (error) {
     console.error('Error en getMiHorario:', error);

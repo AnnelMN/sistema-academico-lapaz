@@ -51,7 +51,10 @@ const getAuditoria = async (req, res) => {
       estudiante: r.estudianteId ? estudiantePorId.get(r.estudianteId) || null : null,
       valorAnterior: r.valorAnterior,
       valorNuevo: r.valorNuevo,
-      realizadoPor: usuarioPorId.get(r.usuarioId)?.nombre || 'Usuario eliminado',
+      // Los scripts de mantenimiento (backend/scripts) se registran como SCRIPT_MANTENIMIENTO
+      realizadoPor: r.usuarioId === 'SCRIPT_MANTENIMIENTO'
+        ? 'Script de mantenimiento'
+        : usuarioPorId.get(r.usuarioId)?.nombre || 'Usuario eliminado',
       rol: usuarioPorId.get(r.usuarioId)?.rol || null,
     })));
   } catch (error) {
