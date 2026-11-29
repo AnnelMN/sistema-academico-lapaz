@@ -13,6 +13,7 @@
 // Solo usa información registrada hasta ese momento (nunca notas futuras).
 const prisma = require('../lib/prisma');
 const { rangoDeTrimestre } = require('./periodoService');
+const { soloLectivas, periodosLectivos } = require('../lib/fechasLectivas');
 
 const NOTA_APROBACION = 51;
 const MAX_AREAS = 13;              // rango con el que se entrenó el modelo
@@ -93,10 +94,12 @@ async function calcularVariablesRiesgo({ estudianteId, materiaProgramadaId, trim
       materiaProgramadaId: { in: ids },
       ...(r1 && rT ? { fecha: { gte: r1.inicio, lte: rT.fin } } : {}),
     },
-    select: { estado: true },
+    select: { estado: true, fecha: true },
   });
+  // Solo fechas lectivas (los registros en fin de semana o descanso son historial)
+  const lectivas = soloLectivas(asistencias, await periodosLectivos(cliente, origen.gestion));
 
-  return resumirVariables({ nivel: estudiante.curso.nivel, trimestre, notasPorMateria, asistencias, gestion: origen.gestion });
+  return resumirVariables({ nivel: estudiante.curso.nivel, trimestre, notasPorMateria, asistencias: lectivas, gestion: origen.gestion });
 }
 
 module.exports = { resumirVariables, calcularVariablesRiesgo, NOTA_APROBACION };

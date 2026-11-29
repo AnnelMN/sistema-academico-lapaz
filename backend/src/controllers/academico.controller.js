@@ -4,6 +4,7 @@ const { idsUltimasPredicciones } = require('../services/prediccionesService');
 const { periodoActivo } = require('../services/periodoService');
 const cursoService = require('../services/cursoService');
 const materiaService = require('../services/materiaService');
+const { soloLectivas, periodosLectivos } = require('../lib/fechasLectivas');
 
 // MATERIAS
 // Materias con su número de programaciones (services/materiaService.js)
@@ -132,7 +133,9 @@ const getDirectorDashboard = async (req, res) => {
           },
         },
       }),
-      prisma.asistencia.findMany({ select: { estado: true } }),
+      // Solo fechas lectivas (los registros en fin de semana o descanso son historial)
+      Promise.all([prisma.asistencia.findMany({ select: { estado: true, fecha: true } }), periodosLectivos(prisma)])
+        .then(([lista, periodos]) => soloLectivas(lista, periodos)),
       // Predicciones pausadas: no se consultan ni se envían datos de riesgo
       !prediccionesDisponibles ? Promise.resolve([]) : idsUltimasPredicciones().then((ids) => prisma.prediccionRiesgo.findMany({
         where: { id: { in: ids } },   // solo la última del modelo vigente por estudiante (R-05)

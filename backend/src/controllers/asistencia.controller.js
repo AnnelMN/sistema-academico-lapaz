@@ -12,6 +12,7 @@ const {
 const { recalcularNotas } = require('../services/calificacionService');
 const { accionDe, registrarCambios } = require('../services/auditoriaService');
 const qrAsistencia = require('../services/qrAsistenciaService');
+const { esDiaHabil: esFechaHabil, soloLectivas, periodosLectivos } = require('../lib/fechasLectivas');
 
 // Códigos del registro oficial: P = PRESENTE, F = AUSENTE (falta), A = ATRASO, L = JUSTIFICADO (licencia)
 const ESTADOS_VALIDOS = new Set(['PRESENTE', 'AUSENTE', 'ATRASO', 'JUSTIFICADO']);
@@ -97,7 +98,7 @@ exports.getEstudiantesConAsistencia = async (req, res) => {
       });
 
       // Estadísticas del trimestre (licencia y atraso cuentan como asistencia)
-      const stats = contarAsistencia(todasLasAsistencias);
+      const stats = contarAsistencia(todasLasAsistencias.filter((a) => esFechaHabil(a.fecha)));   // fechas lectivas
 
       return {
         id: est.id,
@@ -179,9 +180,9 @@ async function procesarTrasRegistro(materiaProgramadaId, periodo, estudianteIds)
       if (!estudiante) continue;
 
       // 2. Faltas del estudiante en esta materia (para el aviso de exceso de faltas)
-      const asistencias = await prisma.asistencia.findMany({
+      const asistencias = soloLectivas(await prisma.asistencia.findMany({
         where: { estudianteId, materiaProgramadaId }
-      });
+      }), await periodosLectivos(prisma));   // solo fechas lectivas
       const faltas = contarAsistencia(asistencias).faltas;
 
       // 3. Verificar exceso de faltas

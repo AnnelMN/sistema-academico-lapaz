@@ -1,6 +1,7 @@
 const prisma = require('../lib/prisma');
 const { iaHabilitada, PREDICCION_NO_DISPONIBLE } = require('../services/iaService');
 const { idsUltimasPredicciones } = require('../services/prediccionesService');
+const { soloLectivas, periodosLectivos } = require('../lib/fechasLectivas');
 
 const getReporteConsolidado = async (req, res) => {
   try {
@@ -64,7 +65,7 @@ const getReporteConsolidado = async (req, res) => {
       ).map((p) => p.estudianteId)
     );
 
-    const asistencias = await prisma.asistencia.findMany({
+    const asistencias = soloLectivas(await prisma.asistencia.findMany({
       where: {
         materiaProgramada: {
           gestion: gestionReporte,
@@ -72,7 +73,7 @@ const getReporteConsolidado = async (req, res) => {
           ...(materiaId ? { materiaId } : {}),
         },
       },
-    });
+    }), await periodosLectivos(prisma, gestionReporte));   // solo fechas lectivas
 
     const asistenciasValidas = asistencias.filter(
       (a) => a.estado !== 'AUSENTE'   // presente, licencia y atraso cuentan como asistió

@@ -4,6 +4,7 @@ const { periodoActivo, hoyLaPaz } = require('../services/periodoService');
 const { DIMENSIONES, cargarContexto, calcularDesdeContexto, valorAsistencia, notaAnual } = require('../services/calificacionService');
 const QRCode = require('qrcode');
 const qrAsistencia = require('../services/qrAsistenciaService');
+const { soloLectivas, periodosLectivos } = require('../lib/fechasLectivas');
 
 // Obtener el perfil del estudiante autenticado
 const getEstudiantePerfil = async (usuarioId) => {
@@ -176,9 +177,9 @@ exports.getMiAsistencia = async (req, res) => {
       }
     });
 
-    // Agrupar por materia
+    // Agrupar por materia (solo fechas lectivas: lo demás es historial)
     const resumen = {};
-    asistencias.forEach(a => {
+    soloLectivas(asistencias, await periodosLectivos(prisma)).forEach(a => {
       const materiaNombre = a.materiaProgramada.materia.nombre;
       if (!resumen[materiaNombre]) {
         resumen[materiaNombre] = { presentes: 0, ausentes: 0, justificados: 0, atrasos: 0, total: 0 };

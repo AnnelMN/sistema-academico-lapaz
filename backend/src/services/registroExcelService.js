@@ -5,6 +5,7 @@ const { leerZip, escribirZip } = require('../lib/zip');
 const { Hoja, numeroAColumna, columnaANumero, escaparXml } = require('../lib/hojaXlsx');
 const { cargarContexto, calcularDesdeContexto, DIMENSIONES } = require('./calificacionService');
 const { rangoDeTrimestre } = require('./periodoService');
+const { esDiaHabil } = require('../lib/fechasLectivas');
 
 // ════════════════════════════════════════════════════════════════════
 // Exportación del REGISTRO OFICIAL (.xlsm) de una materia, con el formato del
@@ -248,7 +249,7 @@ async function datosTrimestre(programacion, trimestre, idsEstudiantes) {
     ? await prisma.asistencia.findMany({
       where: { materiaProgramadaId: programacion.id, fecha: { gte: rango.inicio, lte: rango.fin }, estudianteId: { in: idsEstudiantes } },
       select: { estudianteId: true, fecha: true, estado: true },
-    })
+    }).then((lista) => lista.filter((a) => esDiaHabil(a.fecha)))   // fechas lectivas
     : [];
 
   const casillas = { SER: [], SABER: [], HACER: [] };

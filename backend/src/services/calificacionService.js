@@ -1,5 +1,6 @@
 const prisma = require('../lib/prisma');
 const { rangoDeTrimestre } = require('./periodoService');
+const { esDiaHabil } = require('../lib/fechasLectivas');
 
 // ════════════════════════════════════════════════════════════════════
 // Escala de la UE La Paz "A" (ver AGENTS.md, Módulo 4)
@@ -157,12 +158,12 @@ async function cargarContexto(materiaProgramadaId, trimestre, cliente = prisma, 
   const asistencias = rango
     ? await cliente.asistencia.findMany({
       where: { materiaProgramadaId, fecha: { gte: rango.inicio, lte: rango.fin } },
-      select: { estudianteId: true, estado: true },
+      select: { estudianteId: true, estado: true, fecha: true },
     })
     : [];
 
   const asistenciaPorEstudiante = new Map();
-  for (const a of asistencias) {
+  for (const a of asistencias.filter((x) => esDiaHabil(x.fecha))) {   // fechas lectivas
     const r = asistenciaPorEstudiante.get(a.estudianteId) || { presentes: 0, justificados: 0, atrasos: 0, ausentes: 0, total: 0 };
     r.total += 1;
     if (a.estado === 'PRESENTE') r.presentes += 1;
