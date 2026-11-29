@@ -329,6 +329,14 @@ html.theme-bw .login-page {
   color: var(--lg-muted);
 }
 
+.login-footer-link {
+  color: var(--lg-muted);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.login-footer-link:hover { color: var(--lg-focus); }
+
 /* Celulares */
 @media (max-width: 480px) {
   .login-page { padding-top: 64px; }

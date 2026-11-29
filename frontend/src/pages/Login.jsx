@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import authService from '../services/auth.service';
 import { Eye, EyeOff, ArrowLeft, Mail, Lock } from 'lucide-react';
@@ -444,7 +444,12 @@ const Login = () => {
           </form>
         )}
 
-        <div className="login-footer">Unidad Educativa La Paz &quot;A&quot; · Bolivia</div>
+        <div className="login-footer">
+          Unidad Educativa La Paz &quot;A&quot; · Bolivia
+          <div className="mt-1.5">
+            <Link to="/privacidad" className="login-footer-link">Política de privacidad</Link>
+          </div>
+        </div>
       </main>
     </div>
   );

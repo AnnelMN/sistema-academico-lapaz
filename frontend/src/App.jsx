@@ -1,5 +1,6 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import Login from './pages/Login';
+import Privacidad from './pages/Privacidad';
 import PrivateRoute from './routes/PrivateRoute';
 import DirectorLayout from './pages/director/DirectorLayout';
 import DirectorDashboard from './pages/director/Dashboard';
@@ -44,6 +45,9 @@ function App() {
         path="/login" 
         element={user ? <Navigate to="/" replace /> : <Login />} 
       />
+
+      {/* Política de privacidad: pública (con o sin sesión). Google la exige para la API de Gmail */}
+      <Route path="/privacidad" element={<Privacidad />} />
 
       {/* Redirección raíz */}
       <Route 
