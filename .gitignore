@@ -70,3 +70,6 @@ microservicio-ia/dataset_sintetico/DATASET_*.xlsx
 
 # Respaldos de modelos anteriores (en el repositorio solo va el modelo en uso)
 microservicio-ia/model/respaldo_*/
+
+# Configuración local de herramientas del editor (no se sube)
+.claude/
