@@ -1,7 +1,7 @@
 # Pruebas de calidad del sistema — ISO/IEC 25010
 
 **Sistema:** Sistema Web con Machine Learning para Gestión Académica — U.E. La Paz "A"
-**Fecha de ejecución:** 21/11/2026
+**Fecha de ejecución:** 21/11/2026 (batería completa) · **29/11/2026** (nueva ejecución de caja blanca y caja negra, §7)
 **Entorno:** PC local (Windows 11, Node.js 24.14, Python 3.14) con el backend, el frontend y el microservicio IA en local, conectados a la base de datos real en Supabase (plan gratuito, a través del pooler).
 
 > Todos los resultados de este documento provienen de pruebas **ejecutadas realmente**. Lo que no se pudo medir se marca como **pendiente**, sin inventar valores.
@@ -10,14 +10,18 @@
 
 ## 1. Metodología
 
-Se evaluaron las 8 características del modelo de calidad de producto **ISO/IEC 25010**. Para cada una se definieron métricas y se aplicaron cuatro tipos de prueba:
+Se evaluaron las 8 características del modelo de calidad de producto **ISO/IEC 25010**. Para cada una se definieron métricas y se aplicaron dos enfoques de prueba:
 
-| Tipo de prueba | Herramienta | Qué se ejecutó |
-|---|---|---|
-| Pruebas unitarias (calidad del código) | `node --test` con cobertura | 53 pruebas automáticas del backend (`npm test`) |
-| Pruebas funcionales (caja negra) | Scripts de prueba en Node.js | 48 casos sobre los controladores reales y la BD real, y 55 casos por HTTP contra el servidor en ejecución |
-| Pruebas de rendimiento y carga | Cliente HTTP concurrente en Node.js | Latencia por endpoint; 10, 25 y 50 usuarios simultáneos; microservicio IA con 10 y 50 solicitudes simultáneas |
-| Análisis estático | ESLint, `vite build`, `npm audit`, `py_compile` | Frontend, backend y microservicio |
+- **Caja blanca (estructurales):** se diseñan **mirando el código**: sus caminos, condiciones y valores límite internos. Se mide qué parte del código ejecutan (cobertura de líneas, ramas y funciones).
+- **Caja negra (funcionales):** se diseñan **solo con la especificación** (reglas de negocio y permisos de `AGENTS.md`). Envían una entrada y comparan la salida con la esperada, sin mirar cómo está programado.
+
+| Enfoque | Tipo de prueba | Herramienta | 21/11/2026 | 29/11/2026 (§7) |
+|---|---|---|---|---|
+| Caja blanca | Pruebas unitarias con cobertura | `node --test --experimental-test-coverage` | 53 pruebas | **167 pruebas** |
+| Caja blanca | Análisis estático | ESLint, `vite build`, `npm audit`, `py_compile` | Frontend, backend y microservicio | Repetido |
+| Caja negra | Funcionales sobre controladores y BD real (transacción revertida) | Scripts en Node.js | 48 casos | No repetida |
+| Caja negra | Funcionales por HTTP contra los servidores en ejecución | Scripts en Node.js | 55 casos | **155 casos** |
+| Caja negra | Rendimiento y carga | Cliente HTTP concurrente en Node.js | Latencia; 10, 25 y 50 usuarios; IA con 10 y 50 solicitudes | No repetida |
 
 **Cuidado de los datos reales:**
 - Las pruebas que escriben (notas, asistencia, QR, predicciones) se ejecutaron **dentro de una transacción que se revierte al final**.
@@ -39,17 +43,27 @@ Se evaluaron las 8 características del modelo de calidad de producto **ISO/IEC 
 | Usabilidad | Mensajes de error claros en español; falta medirla con usuarios reales | **Pendiente** (cuestionario SUS, §4.4) |
 | Fiabilidad | Con la IA caída el sistema sigue funcionando; ningún error sin controlar | **Satisfactoria** |
 | Seguridad | 2FA, permisos por rol (48/48 combinaciones), tokens, QR firmado, auditoría, encabezados y CORS | **Satisfactoria** |
-| Mantenibilidad | 53/53 pruebas unitarias, 79,5 % de cobertura de líneas en los módulos probados, 60 avisos de lint en el frontend | **Aceptable con mejoras** |
+| Mantenibilidad | 29/11: 167/167 pruebas unitarias, 74,2 % de cobertura de líneas en los 37 módulos probados, 0 avisos de lint (el 21/11 eran 53/53, 79,5 % en 14 módulos y 60 avisos) | **Aceptable con mejoras** |
 | Portabilidad | Compila en 3,8 s; despliegue en 4 plataformas configurado por variables de entorno | **Satisfactoria** |
 
-**Casos ejecutados:**
+**Casos ejecutados el 21/11/2026:**
 
-| Batería | Casos | Pasan | Fallan |
-|---|---|---|---|
-| Pruebas unitarias (`npm test`) | 53 | 53 | 0 |
-| Pruebas funcionales sobre controladores y BD | 48 | 47 | 1 (CP-P04, tiempo) |
-| Pruebas por HTTP (autenticación, permisos, seguridad, IA, carga) | 55 | 54 | 1 (CP-D01, carga) |
-| **Total** | **156** | **154** | **2** |
+| Enfoque | Batería | Casos | Pasan | Fallan |
+|---|---|---|---|---|
+| Caja blanca | Pruebas unitarias (`npm test`) | 53 | 53 | 0 |
+| Caja negra | Pruebas funcionales sobre controladores y BD | 48 | 47 | 1 (CP-P04, tiempo) |
+| Caja negra | Pruebas por HTTP (autenticación, permisos, seguridad, IA, carga) | 55 | 54 | 1 (CP-D01, carga) |
+| | **Total** | **156** | **154** | **2** |
+
+**Casos ejecutados el 29/11/2026** (detalle en §7):
+
+| Enfoque | Batería | Casos | Pasan | Fallan |
+|---|---|---|---|---|
+| Caja blanca | Pruebas unitarias con cobertura (21 archivos) | 167 | 167 | 0 |
+| Caja negra | Pruebas por HTTP (autenticación, permisos, aislamiento, validación, encabezados, IA) | 155 | 155 | 0 |
+| | **Total** | **322** | **322** | **0** |
+
+La ejecución del 29/11 no repitió las pruebas de rendimiento y carga ni la batería sobre los controladores con escritura en la BD: los resultados de §4.2 (incluidas las 2 fallas de tiempo y carga) siguen siendo los del 21/11.
 
 ---
 
@@ -303,6 +317,8 @@ El microservicio procesa las solicitudes de una en una (un solo proceso de uvico
 
 En el frontend, los avisos están en `postcss`, `browserslist`, `nanoid` y `baseline-browser-mapping`. Son herramientas de compilación (Tailwind, Autoprefixer) que **no llegan al navegador**. Es el pendiente residual ya conocido.
 
+**Repetido el 29/11/2026:** mismas cantidades. Backend: 0 en producción; 3 en desarrollo (`nodemon`, `minimatch`, `brace-expansion`). Frontend: 8 en producción y 15 en total, sin críticas. Entre las 8 de producción ahora aparecen `react-router` y `react-router-dom`: es el aviso residual de React Router v6, que solo se corrige pasando a v7 (cambio mayor, ver `AGENTS.md`).
+
 Por esta característica también se ejecutaron auditorías con la Skill `web-security-audit`. Sus hallazgos abiertos están en su línea base.
 
 ### 4.7 Mantenibilidad
@@ -353,6 +369,23 @@ Por esta característica también se ejecutaron auditorías con la Skill `web-se
 3. Dividir el frontend por rutas con `import()` dinámico.
 4. Agregar pruebas a `calificacionService` (cálculo con BD) y a los controladores.
 
+**Estado al 29/11/2026** (detalle en §7.1):
+
+| Medida | 21/11/2026 | 29/11/2026 |
+|---|---|---|
+| Backend (`src/`) | 41 archivos, 4827 líneas | 64 archivos, 9350 líneas |
+| Pruebas del backend | 7 archivos, 728 líneas | 21 archivos, 2621 líneas |
+| Frontend (`src/`) | 53 archivos, 8218 líneas | 86 archivos, 13 571 líneas |
+| Microservicio IA | 5 archivos, 1482 líneas | 5 archivos, 1490 líneas |
+| Pruebas unitarias | 53/53 | **167/167** (9,6 s) |
+| Módulos que cargan las pruebas | 14 | 37 |
+| Cobertura de líneas / ramas / funciones | 79,5 % / 77,5 % / 81,8 % | **74,2 % / 82,2 % / 80,9 %** |
+| ESLint (frontend) | 60 avisos | **0 errores y 0 avisos** (90 archivos) |
+| `vite build` | Un solo archivo JS de 619 kB | 3,7 s; dividido en 6 archivos JS, el mayor de 428 kB (91 kB comprimido): **ya no supera** los 500 kB |
+| `py_compile` | Sin errores | Sin errores (`main.py`, `train_model.py`) |
+
+Recomendaciones 1 y 3 **cumplidas**; la 2 se cumplió en parte (`chore: retirar código sin uso`). Sigue pendiente la 4. La cobertura de líneas bajó porque las pruebas ahora cargan 23 módulos más, varios de ellos con partes que dependen de la BD o de Gmail.
+
 ### 4.8 Portabilidad
 
 | Subcaracterística | Evidencia |
@@ -378,7 +411,8 @@ Por esta característica también se ejecutaron auditorías con la Skill `web-se
    - **Hay que repetir estas mediciones en producción**, con Railway en la misma región que Supabase, y aplicar las recomendaciones de §4.2.
 3. **La usabilidad queda pendiente** de una evaluación SUS con usuarios reales del colegio.
 4. **El modelo de IA** (Random Forest, F1 macro 0,798, reentrenado el 26/11/2026 con el dataset calibrado) se comporta de forma coherente. Sus métricas valen para datos sintéticos y deberán revalidarse con datos reales.
-5. **La mantenibilidad es aceptable.** Mejoras: más pruebas en los controladores, limpiar los avisos de lint y el código muerto, y dividir el paquete del frontend.
+5. **La mantenibilidad es aceptable.** Mejoras: más pruebas en los controladores, limpiar los avisos de lint y el código muerto, y dividir el paquete del frontend. Al 29/11 el lint está limpio y el paquete dividido; faltan pruebas en los controladores y en los servicios que escriben en la BD.
+6. **Nueva ejecución del 29/11/2026 (§7):** las 167 pruebas de caja blanca y los 155 casos de caja negra pasan. Los permisos, el aislamiento entre usuarios, la validación de entradas y el contrato con la IA siguen cumpliéndose después de los cambios del 22 al 28/11 (cola de correos, atraso, registro Excel, invitaciones, perfil y horarios por períodos).
 
 ---
 
@@ -390,3 +424,202 @@ Por esta característica también se ejecutaron auditorías con la Skill `web-se
 | Lint y compilación | `cd frontend && npx eslint . && npm run build` |
 | Dependencias | `npm audit --omit=dev` en `backend/` y `frontend/` |
 | Funcionales, HTTP y carga | Se ejecutaron con scripts de prueba en Node.js. Para pasarlos de nuevo hay que agregarlos al repositorio; están en la carpeta temporal de la sesión. Requieren el microservicio IA en `:8000` y las cuentas demo del `.env`. |
+| Caja negra por HTTP (29/11) | `cd backend && node scripts/pruebasCajaNegra.js` (agregar `--json` para el detalle en JSON). Requiere el backend en `:3000` y el microservicio IA en `:8000`. Solo hace lecturas y escrituras que el sistema debe rechazar, y no se ejecuta con `NODE_ENV=production`. |
+
+---
+
+## 7. Nueva ejecución: caja blanca y caja negra (29/11/2026)
+
+Entre el 22 y el 28/11 se agregaron funciones importantes: cola persistente de correos, estado ATRASO en asistencia, registro oficial en Excel, invitaciones y contraseñas temporales, perfil para los cuatro roles y horarios por períodos. Por eso se repitieron las pruebas automáticas, separadas en caja blanca y caja negra.
+
+**Entorno:** el mismo de §1: PC local (Windows 11, Node.js 24.14), backend en `:3000` y microservicio IA en `:8000`, conectados a la BD real de Supabase. Rama `feat/asistencia-atraso`, commit `2c031b7`.
+
+**Cuidado de los datos reales:** las pruebas de caja blanca no usan la BD (Prisma se reemplaza por un doble de prueba). Las de caja negra solo hacen **lecturas** y **escrituras que el sistema debe rechazar** (por rol o por validación) antes de llegar a la BD. No se envió ningún correo. Al terminar, `git status` siguió limpio.
+
+### 7.1 Caja blanca
+
+**Técnica:** pruebas unitarias escritas mirando el código de cada servicio. Cubren sus caminos, sus condiciones y los valores límite de cada regla (por ejemplo, el redondeo de 0,5 o la casilla vacía frente a la casilla con 0). La cobertura la mide el propio Node.js.
+
+**Resultado:** **167/167 pruebas pasan**, en 9,6 s.
+
+| Archivo de prueba | Pruebas | Qué cubre |
+|---|---|---|
+| `calificacion.test.js` | 19 | Escala SER 10 / SABER 45 / HACER 40 / AUTO 5, redondeo por dimensión, casilla de asistencia, calificación pendiente (casilla vacía ≠ 0), aprobado con 51, nota anual |
+| `importacionExcel.test.js` | 17 | Importación del registro oficial: valores fuera de escala, nombres ambiguos, carátula, archivos antiguos, límite contra bombas ZIP |
+| `colaCorreos.test.js` | 15 | Cola de correos: estados, sin duplicados, límite de 450 en 24 h, reintentos, suspensión |
+| `riesgoService.test.js` | 14 | Predicción automática, un aviso de Riesgo Alto por trimestre, cola con la IA caída |
+| `horario.periodos.test.js` | 13 | Bloques por período, jornada, choques de docente y curso |
+| `plantillasCorreo.test.js` | 10 | Plantillas de correo (datos escapados, aviso orientativo de Riesgo Alto, modo prueba) y clasificación de errores de Gmail |
+| `curso.test.js` | 9 | Niveles 1–6, paralelos A–F, duplicados (409), edición sin romper relaciones |
+| `variablesRiesgo.test.js` | 8 | Las 5 variables del modelo (promedio, asistencia, áreas reprobadas, nivel, trimestre) |
+| `materia.test.js` | 7 | Registro y edición de materias |
+| `qrAsistencia.test.js` | 7 | QR firmado con HMAC, vencimiento, alteración |
+| `cifrado.test.js` | 6 | Cifrado AES-256-GCM del secreto 2FA |
+| `registroExcel.test.js` | 6 | Exportación del registro oficial .xlsm |
+| `periodosAdmin.test.js` | 5 | Fechas de trimestres |
+| `acceso.test.js`, `perfil.test.js`, `fechasLectivas.test.js`, `secretos.test.js`, `seguridad.test.js` | 4 c/u | Invitaciones y contraseñas temporales; perfil; días lectivos; claves de ejemplo que detienen el arranque en producción; validación de correo, política de contraseñas y escape en correos |
+| `horario.test.js`, `especialidad.test.js` | 3 c/u | Horario y especialidad del docente |
+| `limiteImportacion.test.js` | 1 | Límite de importaciones por docente |
+
+(El ejecutor cuenta 167 pruebas porque algunas tienen subpruebas.)
+
+**Cobertura** sobre los 37 módulos que cargan las pruebas:
+
+| Métrica | Valor |
+|---|---|
+| Cobertura de líneas | **74,2 %** |
+| Cobertura de ramas | **82,2 %** |
+| Cobertura de funciones | **80,9 %** |
+
+| Nivel | Módulos |
+|---|---|
+| **Completa (100 % de líneas)** | `cifrado.js`, `horario.js`, `periodos.js`, `secretos.js`, `validaciones.js`, `zip.js`, `limites.js`, `especialidadService.js`, `materiaService.js`, `prediccionesService.js`, `qrAsistenciaService.js` |
+| **Alta (≥ 90 %)** | `riesgoService.js` (98 %), `auditoriaService.js` (98 %), `hojaXlsx.js` (99 %), `accesoService.js` (97 %), `horarioService.js` (96 %), `cursoService.js` (95 %), `fechasLectivas.js` (94 %), `plantillas.js` (93 %) |
+| **Parcial** | `iaService.js` (88 %), `importacionExcelService.js` (77 %), `entorno.js` (78 %), `registroExcelService.js` (72 %), `periodosAdminService.js` (70 %), `perfilService.js` (68 %), `periodoService.js` (65 %), `variablesRiesgoService.js` (60 %), `correo.js` (56 %), `calificacionService.js` (52 %), `transporte.js` (48 %), `colaCorreos.js` (45 %) |
+| **Baja (< 25 %)** | `notificacionesAcademicas.js` (23 %), `guardadoNotasService.js` (22 %) |
+
+- En `calificacionService.js`, las funciones de **cálculo** (la escala, el redondeo y la calificación pendiente) están cubiertas. Lo que queda sin cubrir es el recálculo que lee y escribe en la BD (líneas 130–299).
+- Los módulos con cobertura baja (`guardadoNotasService`, `notificacionesAcademicas`, partes de `colaCorreos` y `transporte`) dependen de la BD o de Gmail. Se cubren en parte con las pruebas de integración (`scripts/probarColaCorreos.js`) y de caja negra, que no miden cobertura.
+- Los **controladores** siguen sin pruebas unitarias.
+
+**Análisis estático:**
+
+| Herramienta | Resultado |
+|---|---|
+| ESLint (frontend, 90 archivos) | **0 errores y 0 avisos** |
+| `vite build` | Compila sin errores en 3,7 s; paquete dividido en 6 archivos JS (el mayor, 428 kB / 91 kB comprimido) |
+| `py_compile` | `main.py` y `train_model.py` sin errores |
+| `npm audit` | Ver §4.6 (sin cambios respecto al 21/11) |
+
+### 7.2 Caja negra
+
+**Técnica:** casos diseñados **solo a partir de la especificación** (tabla de roles y permisos y reglas de negocio de `AGENTS.md`), sin mirar el código. Se aplicaron:
+- **partición de equivalencia:** entradas válidas e inválidas, roles permitidos y no permitidos;
+- **análisis de valores límite:** 0 y 100, nivel 1 y 6, trimestre 1 y 3, 13 y 14 áreas reprobadas;
+- **tabla de decisión:** la matriz de rutas × roles.
+
+Cada caso envía una solicitud HTTP real y compara el código de respuesta con el esperado.
+
+**Sesiones de prueba:** el script toma un usuario **activo** de cada rol y firma su token con la clave del servidor, igual que lo hace el login. Así se prueban los permisos de los cuatro roles sin pasar por el 2FA. **El login real con contraseña + 2FA no se repitió** (sus resultados son los del 21/11, §4.6).
+
+**Resultado: 155/155 casos pasan.**
+
+| Grupo | Casos | Pasan |
+|---|---|---|
+| A. Autenticación | 24 | 24 |
+| B. Permisos por rol (tabla de decisión) | 95 | 95 |
+| C. Aislamiento de datos entre usuarios | 7 | 7 |
+| D. Validación de entradas | 7 | 7 |
+| E. Encabezados de seguridad y CORS | 6 | 6 |
+| F. Microservicio IA (contrato y valores límite) | 16 | 16 |
+| **Total** | **155** | **155** |
+
+#### A. Autenticación
+
+| ID | Caso | Esperado | Obtenido | Resultado |
+|---|---|---|---|---|
+| CN-A01 a A12 | 12 rutas protegidas (`/auth/me`, `/usuarios`, `/academico`, `/notas`, `/asistencia`, `/estudiante`, `/predicciones`, `/notificaciones`, `/reportes`, `/auditoria`, `/configuracion`, `/perfil`) sin token | 401 | 401 en las 12 | PASA |
+| CN-A13 | Token firmado con otra clave | 401 | 401 | PASA |
+| CN-A14 | Token vencido | 401 | 401 | PASA |
+| CN-A15 | Token con algoritmo "none" | 401 | 401 | PASA |
+| CN-A16 | Token temporal del 2FA usado como sesión | 401 | 401 | PASA |
+| CN-A17 | Token de una sesión cerrada (`tokenVersion` antigua) | 401 | 401 | PASA |
+| CN-A18 | Token de un usuario desactivado | 401 | 401 | PASA |
+| CN-A19 | Estudiante con un token que dice ser DIRECTOR | 403 | 403 | PASA |
+| CN-A20 | Login con una cuenta inexistente | 401, sin token | 401, sin token | PASA |
+| CN-A21 | Login sin datos | 400 o 401 | 400 | PASA |
+| CN-A22 | Login con inyección SQL en el correo (`' OR 1=1 --`) | 400 o 401 | 401 | PASA |
+| CN-A23 | Login con objetos en lugar de texto (inyección de operadores) | 400 o 401 | 401 | PASA |
+| CN-A24 | `/auth/me` no devuelve la contraseña ni el secreto 2FA | 200, sin esos campos | 200, sin esos campos | PASA |
+
+#### B. Permisos por rol
+
+18 rutas de lectura × 4 roles (72 casos) más 8 escrituras enviadas con cada rol **no** autorizado (23 casos). A los roles autorizados nunca se les envió una escritura.
+
+| Ruta | DIRECTOR | ADMINISTRATIVO | PROFESOR | ESTUDIANTE |
+|---|---|---|---|---|
+| GET `/usuarios` | 200 | 403 | 403 | 403 |
+| GET `/academico/materias`, `/cursos`, `/programaciones` | 200 | 200 | 403 | 403 |
+| GET `/academico/director/dashboard` | 200 | 403 | 403 | 403 |
+| GET `/notas/mis-materias`, `/notas/periodo-actual` | 200 | 403 | 200 | 403 |
+| GET `/estudiante/notas`, `/horario`, `/asistencia`, `/prediccion` | 403 | 403 | 403 | 200 |
+| GET `/predicciones/estudiantes` | 200 | 403 | 403 | 403 |
+| GET `/predicciones/profesor` | 403 | 403 | 200 | 403 |
+| GET `/notificaciones`, `/reportes/consolidado`, `/auditoria`, `/configuracion/periodos` | 200 | 403 | 403 | 403 |
+| GET `/perfil` | 200 | 200 | 200 | 200 |
+| PUT `/notas/calificaciones`, PUT `/notas/casillas`, POST `/asistencia`, POST `/asistencia/qr` | 403 | 403 | — | 403 |
+| POST `/usuarios`, POST `/notificaciones/manual`, PUT `/configuracion/periodos` | — | 403 | 403 | 403 |
+| POST `/academico/materias` | — | — | 403 | 403 |
+
+En las 95 combinaciones, el código obtenido fue igual al esperado. Se confirma, por ejemplo, que el ADMINISTRATIVO no ve notas ni predicciones y que el ESTUDIANTE no puede registrar notas.
+
+#### C. Aislamiento de datos
+
+| ID | Caso | Esperado | Obtenido | Resultado |
+|---|---|---|---|---|
+| CN-C01 | El docente pide la planilla de una materia que no dicta | 403 o 404 | 403 | PASA |
+| CN-C02 | El docente guarda notas en una materia que no dicta | 403 o 404 | 403 | PASA |
+| CN-C03 | El docente descarga el registro Excel de una materia que no dicta | 403 o 404 | 403 | PASA |
+| CN-C04 | El docente pide la lista de asistencia de una materia que no dicta | 403 o 404 | 403 | PASA |
+| CN-C05 | El docente pide las predicciones de una materia que no dicta | 403 o 404 | 403 | PASA |
+| CN-C06 | El estudiante pide el historial de asistencia de otro estudiante | 403 | 403 | PASA |
+| CN-C07 | El estudiante recibe solo su propia predicción (no una lista) | 200, un solo registro | 200, un solo registro | PASA |
+
+#### D. Validación de entradas
+
+| ID | Caso | Esperado | Obtenido | Resultado |
+|---|---|---|---|---|
+| CN-D01 | JSON mal formado | 400 | 400 | PASA |
+| CN-D02 | Cuerpo de más de 1 MB | 413 | 413 | PASA |
+| CN-D03 | Planilla sin `materiaProgramadaId` | 400 | 400 | PASA |
+| CN-D04 | Planilla con un id inválido (con inyección SQL) | 400 o 404 | 404, sin error 500 | PASA |
+| CN-D05 | Historial de asistencia sin parámetros | 400 | 400 | PASA |
+| CN-D06 | Asistencia con un código QR falso | 400, 403 o 404 | 400 | PASA |
+| CN-D07 | Ruta inexistente | 404 | 404 | PASA |
+
+#### E. Encabezados de seguridad y CORS
+
+| ID | Caso | Esperado | Obtenido | Resultado |
+|---|---|---|---|---|
+| CN-E01 | Sin `X-Powered-By` | ausente | ausente | PASA |
+| CN-E02 | `X-Content-Type-Options` | nosniff | nosniff | PASA |
+| CN-E03 | `Content-Security-Policy` | presente | presente | PASA |
+| CN-E04 | `X-Frame-Options` | SAMEORIGIN o DENY | SAMEORIGIN | PASA |
+| CN-E05 | CORS con un origen desconocido | sin permiso | sin permiso | PASA |
+| CN-E06 | CORS con el origen del frontend | permitido | permitido | PASA |
+
+#### F. Microservicio IA
+
+| ID | Caso | Esperado | Obtenido | Resultado |
+|---|---|---|---|---|
+| CN-F01 | `GET /health` | 200 | 200 | PASA |
+| CN-F02 | `/predecir` sin clave | 401 | 401 | PASA |
+| CN-F03 | `/predecir` con una clave incorrecta | 401 | 401 | PASA |
+| CN-F04 | Datos válidos (promedio 62, asistencia 95 %, 1 área reprobada, 3.º, T2) | 200 y una de las 3 categorías | 200, RIESGO_MEDIO | PASA |
+| CN-F05 | promedio_notas = 150 | 422 | 422 | PASA |
+| CN-F06 | porcentaje_asistencia = −5 | 422 | 422 | PASA |
+| CN-F07 | nivel = 7 | 422 | 422 | PASA |
+| CN-F08 | trimestre = 0 | 422 | 422 | PASA |
+| CN-F09 | areas_reprobadas = 14 | 422 | 422 | PASA |
+| CN-F10 | Falta una variable | 422 | 422 | PASA |
+| CN-F11 | Campo adicional | 422 | 422 | PASA |
+| CN-F12 | Texto en lugar de número | 422 | 422 | PASA |
+| CN-F13 | Límite inferior: promedio 0, asistencia 0, 0 reprobadas, 1.º, T1 | 200 y categoría válida | 200, SIN_RIESGO | PASA* |
+| CN-F14 | Límite superior: promedio 100, asistencia 100, 13 reprobadas, 6.º, T3 | 200 y categoría válida | 200, RIESGO_MEDIO | PASA* |
+| CN-F15 | Umbral de aprobación: promedio 51, asistencia 97,5, 0 reprobadas, 6.º, T3 | 200 y categoría válida | 200, SIN_RIESGO | PASA |
+| CN-F16 | Perfil bajo: promedio 30, asistencia 60, 8 reprobadas, 1.º, T1 | 200 y categoría válida | 200, RIESGO_ALTO | PASA |
+
+\* **Observación sobre el modelo:** CN-F13 y CN-F14 pasan porque el servicio respeta su contrato (responde 200 con una categoría permitida). Sin embargo, la **categoría** no es razonable en esos extremos:
+- Promedio 0 con asistencia 0 debería dar Riesgo Alto, y el modelo da SIN_RIESGO.
+- Promedio 100 con 13 áreas reprobadas es una combinación imposible.
+
+Son entradas **fuera de la distribución** del dataset sintético, que no contiene estudiantes con esos valores, y el Random Forest no extrapola. **Recomendación:** que el backend no pida predicciones sin datos suficientes (por ejemplo, sin ninguna nota ni clase registrada) y que se declare esta limitación en la tesis. Con perfiles realistas (CN-F04, F15 y F16, y CP-I02 a I05 en §3), el modelo se comporta de forma coherente.
+
+### 7.3 Lo que no se repitió
+
+| Prueba | Motivo | Resultado vigente |
+|---|---|---|
+| Funcionales con escritura sobre los controladores (CP-N, CP-A, CP-Q, CP-P) | Necesitan escribir en la BD real dentro de una transacción; sus scripts no están en el repositorio | 21/11 (§4.1) |
+| Login real con contraseña + 2FA | Necesita los códigos de la app autenticadora de cada cuenta | 21/11 (§4.6) |
+| Rendimiento y carga | Las mediciones deben repetirse en producción (§4.2) | 21/11 (§4.2) |
+| Usabilidad (SUS) | Requiere usuarios reales | Pendiente (§4.4) |
