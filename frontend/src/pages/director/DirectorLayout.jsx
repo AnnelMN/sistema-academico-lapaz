@@ -18,6 +18,7 @@ const menuGroups = [
     items: [
       { label: 'Usuarios',       path: '/director/usuarios' },
       { label: 'Notificaciones', path: '/director/notificaciones' },
+      { label: 'Auditoría',      path: '/director/auditoria' },
     ]
   }
 ];

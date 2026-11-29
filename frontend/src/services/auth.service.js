@@ -58,6 +58,12 @@ const logout = () => {
   localStorage.removeItem('token');
 };
 
+// Invalida TODAS las sesiones del usuario (en todos los dispositivos)
+const cerrarSesiones = async () => {
+  const response = await api.post('/api/auth/cerrar-sesiones');
+  return response.data;
+};
+
 const authService = {
   login,
   authenticate2FA,
@@ -69,6 +75,7 @@ const authService = {
   disable2FA,
   getMe,
   logout,
+  cerrarSesiones,
 };
 
 export default authService;
