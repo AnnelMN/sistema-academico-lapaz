@@ -1,34 +1,53 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Mail, Send, Bell, CheckCircle, Clock, AlertCircle, Info, Loader2, AlertTriangle, CalendarX, Search,
-  ChevronDown, ChevronRight, XCircle, Users, RefreshCw,
+  ChevronDown, ChevronRight, XCircle, RefreshCw, Gauge, CalendarClock, Ban, RotateCcw, PlugZap,
+  FileX, TrendingDown, ClipboardList, Undo2, FlaskConical, Hourglass,
 } from 'lucide-react';
 import notificacionesService from '../../services/notificaciones.service';
 
-// Notificaciones a los tutores (solo Director): historial de correos automáticos
-// (riesgo alto, exceso de faltas) y envío manual. Los padres no tienen cuenta.
+// Notificaciones a los tutores (solo Director). Todos los correos pasan por la cola
+// persistente del servidor: límite diario (450), reintentos, reprogramación y sin
+// duplicados. «Enviado» = Gmail aceptó el correo (no garantiza que se haya leído).
 
 const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 const MAX_MENSAJE = 2000; // el mismo límite que valida el servidor
 
 const TIPO_CONFIG = {
-  RIESGO_ALTO: { label: 'Riesgo alto', color: 'var(--ios-red)', icon: AlertTriangle },
+  INASISTENCIA: { label: 'Inasistencia', color: 'var(--ios-orange)', icon: CalendarX },
+  CORRECCION_ASISTENCIA: { label: 'Corrección de asistencia', color: 'var(--ios-green)', icon: Undo2 },
+  TAREA_NO_PRESENTADA: { label: 'Actividad no presentada', color: '#B45309', icon: FileX },
+  BAJO_RENDIMIENTO: { label: 'Bajo rendimiento', color: 'var(--ios-red)', icon: TrendingDown },
+  RIESGO_ALTO: { label: 'Riesgo alto (IA)', color: '#8B5CF6', icon: AlertTriangle },
   EXCESO_FALTAS: { label: 'Exceso de faltas', color: 'var(--ios-orange)', icon: CalendarX },
+  SEGUIMIENTO_MITAD: { label: 'Seguimiento (mitad)', color: 'var(--ios-blue)', icon: ClipboardList },
+  SEGUIMIENTO_FIN: { label: 'Seguimiento (fin)', color: 'var(--ios-blue)', icon: ClipboardList },
+  PRUEBA: { label: 'Correo de prueba', color: 'var(--ios-secondary)', icon: FlaskConical },
 };
 
 const ESTADO_CONFIG = {
-  ENVIADO: { label: 'Enviado', icon: CheckCircle, color: 'var(--ios-green)' },
-  FALLIDO: { label: 'Fallido', icon: XCircle, color: 'var(--ios-red)' },
   PENDIENTE: { label: 'Pendiente', icon: Clock, color: 'var(--ios-orange)' },
+  PROCESANDO: { label: 'Procesando', icon: Loader2, color: 'var(--ios-blue)' },
+  ENVIADO: { label: 'Enviado', icon: CheckCircle, color: 'var(--ios-green)' },
+  REPROGRAMADO: { label: 'Reprogramado', icon: CalendarClock, color: '#8B5CF6' },
+  FALLIDO: { label: 'Fallido', icon: XCircle, color: 'var(--ios-red)' },
+  CANCELADO: { label: 'Cancelado', icon: Ban, color: 'var(--ios-secondary)' },
+};
+
+const MODOS = {
+  desactivado: { label: 'Desactivado', color: 'var(--ios-secondary)', texto: 'No se envía ningún aviso automático ni manual (solo el correo de prueba).' },
+  prueba: { label: 'Modo prueba', color: 'var(--ios-orange)', texto: 'Los avisos se generan, pero TODOS van solo al destinatario de prueba; ningún tutor recibe correos.' },
+  real: { label: 'Envío real', color: 'var(--ios-green)', texto: 'Los avisos se envían a los tutores registrados.' },
 };
 
 const formatDate = (value) => {
+  if (!value) return '—';
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Fecha inválida';
+  if (Number.isNaN(date.getTime())) return '—';
   return new Intl.DateTimeFormat('es-BO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/La_Paz' }).format(date);
 };
 
-const normalizar = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const normalizar = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 function KpiCard({ label, value, icon: Icon, color, detalle }) {
   return (
@@ -51,8 +70,26 @@ const Pildora = ({ color, icon: Icono, children }) => (
   </span>
 );
 
+const Dato = ({ etiqueta, children }) => (
+  <div className="text-[11.5px]">
+    <span className="font-semibold" style={{ color: 'var(--ios-tertiary)' }}>{etiqueta}: </span>
+    <span style={{ color: 'var(--ios-label)' }}>{children}</span>
+  </div>
+);
+
+const Aviso = ({ aviso }) => {
+  if (!aviso) return null;
+  const color = aviso.type === 'success' ? 'var(--ios-green)' : aviso.type === 'error' ? 'var(--ios-red)' : 'var(--ios-blue)';
+  const Icono = aviso.type === 'success' ? CheckCircle : aviso.type === 'error' ? AlertCircle : Info;
+  return (
+    <div role="status" className="p-3 rounded-xl flex items-start gap-2 text-[12px] font-semibold" style={{ color, backgroundColor: tinte(color, 14) }}>
+      <Icono size={15} className="flex-shrink-0 mt-0.5" /> <span>{aviso.text}</span>
+    </div>
+  );
+};
+
 export default function Notificaciones() {
-  const [data, setData] = useState({ kpis: null, historial: [], estudiantes: [] });
+  const [data, setData] = useState({ kpis: null, historial: [], estudiantes: [], configuracion: null, cola: null, motivosManuales: {} });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [form, setForm] = useState({ estudianteId: '', tipo: 'RIESGO_ALTO', mensaje: '' });
@@ -63,18 +100,27 @@ export default function Notificaciones() {
   const [busqueda, setBusqueda] = useState('');
   const [abierta, setAbierta] = useState(null);
   const [recargando, setRecargando] = useState(false);
+  const [accion, setAccion] = useState(null); // 'verificar' | 'prueba' | id de una fila
+  const [avisoCorreo, setAvisoCorreo] = useState(null);
+  const [avisoFila, setAvisoFila] = useState(null);
+
+  const aplicar = (result) => {
+    setData(result);
+    setForm((current) => ({
+      ...current,
+      tipo: result.motivosManuales?.[current.tipo] ? current.tipo : Object.keys(result.motivosManuales || {})[0] || current.tipo,
+      estudianteId: result.estudiantes.some((est) => est.id === current.estudianteId)
+        ? current.estudianteId
+        : result.estudiantes[0]?.id || '',
+    }));
+  };
 
   useEffect(() => {
     const cargar = async () => {
       try {
         setLoading(true);
         setError('');
-        const result = await notificacionesService.getNotificaciones();
-        setData(result);
-        setForm((current) => ({
-          ...current,
-          estudianteId: current.estudianteId || result.estudiantes[0]?.id || '',
-        }));
+        aplicar(await notificacionesService.getNotificaciones());
       } catch (err) {
         console.error('Error cargando notificaciones:', err);
         setError(err.response?.data?.error || 'No se pudieron cargar las notificaciones');
@@ -82,57 +128,53 @@ export default function Notificaciones() {
         setLoading(false);
       }
     };
-
     cargar();
   }, []);
 
+  const refrescar = async () => aplicar(await notificacionesService.getNotificaciones());
   const estudianteSeleccionado = data.estudiantes.find((est) => est.id === form.estudianteId);
-
-  const refrescar = async () => {
-    const result = await notificacionesService.getNotificaciones();
-    setData(result);
-    setForm((current) => ({
-      ...current,
-      estudianteId: result.estudiantes.some((est) => est.id === current.estudianteId)
-        ? current.estudianteId
-        : result.estudiantes[0]?.id || '',
-    }));
-  };
+  const modo = data.configuracion?.modo || 'desactivado';
 
   const handleEnviar = async (e) => {
     e.preventDefault();
     setMessage(null);
-
     if (!form.estudianteId) {
       setMessage({ type: 'error', text: 'No hay estudiantes con correo de tutor registrado.' });
       return;
     }
-
     if (!form.mensaje.trim()) {
       setMessage({ type: 'error', text: 'El mensaje no puede estar vacío.' });
       return;
     }
-
     try {
       setSending(true);
       setMessage({ type: 'info', text: 'Enviando notificación...' });
-      await notificacionesService.enviarNotificacionManual({
-        estudianteId: form.estudianteId,
-        tipo: form.tipo,
-        mensaje: form.mensaje.trim(),
+      const r = await notificacionesService.enviarNotificacionManual({
+        estudianteId: form.estudianteId, tipo: form.tipo, mensaje: form.mensaje.trim(),
       });
-      setMessage({ type: 'success', text: `Notificación enviada a ${estudianteSeleccionado?.emailTutor}` });
+      setMessage({ type: r.notificacion?.estado === 'ENVIADO' ? 'success' : 'info', text: r.mensaje });
       setForm((current) => ({ ...current, mensaje: '' }));
       await refrescar();
     } catch (err) {
-      console.error('Error enviando notificación:', err);
-      setMessage({
-        type: 'error',
-        text: err.response?.data?.error || 'No se pudo enviar la notificación',
-      });
+      setMessage({ type: 'error', text: err.response?.data?.mensaje || err.response?.data?.error || 'No se pudo enviar la notificación' });
       await refrescar().catch(() => {});
     } finally {
       setSending(false);
+    }
+  };
+
+  const ejecutar = async (clave, fn, setAviso) => {
+    setAccion(clave);
+    setAviso(null);
+    try {
+      const r = await fn();
+      setAviso({ type: r.notificacion && r.notificacion.estado !== 'ENVIADO' ? 'info' : 'success', text: r.mensaje || 'Listo.' });
+      await refrescar();
+    } catch (err) {
+      setAviso({ type: 'error', text: err.response?.data?.mensaje || err.response?.data?.error || 'No se pudo completar la acción' });
+      await refrescar().catch(() => {});
+    } finally {
+      setAccion(null);
     }
   };
 
@@ -140,7 +182,7 @@ export default function Notificaciones() {
     const q = normalizar(busqueda.trim());
     return data.historial.filter((n) => (!filtroTipo || n.tipo === filtroTipo)
       && (!filtroEstado || n.estado === filtroEstado)
-      && (!q || normalizar(n.estudiante).includes(q) || normalizar(n.destinatario).includes(q)));
+      && (!q || normalizar(n.estudiante).includes(q) || normalizar(n.destinatario).includes(q) || normalizar(n.asunto).includes(q)));
   }, [data.historial, filtroTipo, filtroEstado, busqueda]);
 
   const recargar = async () => {
@@ -164,8 +206,10 @@ export default function Notificaciones() {
     );
   }
 
-  const kpis = data.kpis || { enviadasHoy: 0, esteMes: 0, pendientes: 0, fallidas: 0, padresRegistrados: 0 };
+  const kpis = data.kpis || { enviadasHoy: 0, limiteDiario: 450, disponibles: 0, pendientes: 0, reprogramadas: 0, fallidas: 0, padresRegistrados: 0 };
+  const conf = data.configuracion;
   const largo = form.mensaje.length;
+  const modoInfo = MODOS[modo] || MODOS.desactivado;
 
   return (
     <div className="space-y-5">
@@ -178,7 +222,7 @@ export default function Notificaciones() {
           <div>
             <h2 className="text-[18px] font-extrabold leading-tight" style={{ color: 'var(--ios-label)' }}>Notificaciones a tutores</h2>
             <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--ios-secondary)' }}>
-              Correos automáticos por riesgo alto o exceso de faltas, y avisos manuales. Los padres no tienen cuenta: solo reciben correos.
+              Correos automáticos y avisos manuales. Los padres no tienen cuenta: solo reciben correos.
             </p>
           </div>
         </div>
@@ -195,12 +239,13 @@ export default function Notificaciones() {
       )}
 
       {/* Indicadores */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-        <KpiCard label="Enviadas hoy" value={kpis.enviadasHoy} icon={Send} color="var(--ios-green)" />
-        <KpiCard label="Enviadas este mes" value={kpis.esteMes} icon={Mail} color="var(--ios-blue)" />
-        <KpiCard label="Fallidas" value={kpis.fallidas ?? 0} icon={XCircle} color="var(--ios-red)" detalle={kpis.fallidas ? 'No llegaron al tutor' : null} />
+      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+        <KpiCard label="Enviadas hoy" value={kpis.enviadasHoy} icon={Send} color="var(--ios-green)" detalle={`${kpis.enviadas24h ?? 0} en las últimas 24 h`} />
+        <KpiCard label="Límite diario" value={kpis.limiteDiario} icon={Gauge} color="var(--ios-blue)" detalle="Ventana móvil de 24 h" />
+        <KpiCard label="Disponibles" value={kpis.disponibles} icon={Mail} color="var(--ios-blue)" detalle={data.cola?.cuotaLiberaEn ? `Libera: ${formatDate(data.cola.cuotaLiberaEn)}` : 'Envíos restantes'} />
         <KpiCard label="Pendientes" value={kpis.pendientes} icon={Clock} color="var(--ios-orange)" />
-        <KpiCard label="Tutores con correo" value={kpis.padresRegistrados} icon={Users} color="#8B5CF6" detalle="Estudiantes activos" />
+        <KpiCard label="Reprogramadas" value={kpis.reprogramadas} icon={CalendarClock} color="#8B5CF6" />
+        <KpiCard label="Fallidas" value={kpis.fallidas} icon={XCircle} color="var(--ios-red)" detalle={kpis.fallidas ? 'No llegaron a Gmail' : null} />
       </div>
 
       <div className="grid grid-cols-1 xl:grid-cols-5 gap-5">
@@ -209,12 +254,12 @@ export default function Notificaciones() {
           <div className="px-5 pt-4 pb-3 flex flex-wrap items-baseline justify-between gap-2">
             <div className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>Historial</div>
             <span className="text-[11px]" style={{ color: 'var(--ios-tertiary)' }}>
-              {historialFiltrado.length} de {data.historial.length} registros (los 100 más recientes)
+              {historialFiltrado.length} de {data.historial.length} registros (los más recientes)
             </span>
           </div>
           <div className="px-5 pb-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div className="relative sm:col-span-1">
-              <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Estudiante o correo…" className="ios-input pl-9 text-[12px]" aria-label="Buscar en el historial" />
+              <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Estudiante, correo o asunto…" className="ios-input pl-9 text-[12px]" aria-label="Buscar en el historial" />
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--ios-tertiary)' }} />
             </div>
             <select value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value)} className="ios-input text-[12px]" aria-label="Filtrar por tipo">
@@ -226,6 +271,7 @@ export default function Notificaciones() {
               {Object.entries(ESTADO_CONFIG).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
             </select>
           </div>
+          {avisoFila && <div className="px-5 pb-3"><Aviso aviso={avisoFila} /></div>}
 
           {data.historial.length === 0 ? (
             <div className="px-5 pb-8 pt-2 text-center">
@@ -244,6 +290,8 @@ export default function Notificaciones() {
                 const estado = ESTADO_CONFIG[n.estado] || ESTADO_CONFIG.PENDIENTE;
                 const TipoIcon = tipo.icon;
                 const abiertaAqui = abierta === n.id;
+                const cancelable = ['PENDIENTE', 'REPROGRAMADO', 'FALLIDO'].includes(n.estado);
+                const reintentable = n.estado === 'FALLIDO' && Boolean(n.asunto);
                 return (
                   <li key={n.id} style={{ borderTop: '1px solid var(--ios-separator-2)' }}>
                     <button
@@ -259,25 +307,53 @@ export default function Notificaciones() {
                       <span className="flex-1 min-w-0">
                         <span className="flex flex-wrap items-center gap-1.5">
                           <span className="text-[13px] font-semibold" style={{ color: 'var(--ios-label)' }}>{n.estudiante}</span>
-                          <Pildora color={tipo.color}>{tipo.label}</Pildora>
+                          <Pildora color={tipo.color}>{n.manual ? `Manual · ${tipo.label}` : tipo.label}</Pildora>
                           <Pildora color={estado.color} icon={estado.icon}>{estado.label}</Pildora>
                         </span>
+                        {n.asunto && <span className="block text-[11.5px] truncate mt-0.5" style={{ color: 'var(--ios-label)' }}>{n.asunto}</span>}
                         <span className="flex flex-wrap items-center gap-x-3 text-[11px] mt-0.5" style={{ color: 'var(--ios-secondary)' }}>
                           <span className="flex items-center gap-1 truncate"><Mail size={11} /> {n.destinatario}</span>
-                          <span>{formatDate(n.fecha)}</span>
+                          <span>{formatDate(n.enviadoEn || n.creadoEn)}</span>
                         </span>
                       </span>
                       <span className="pt-1" style={{ color: 'var(--ios-tertiary)' }}>{abiertaAqui ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</span>
                     </button>
                     {abiertaAqui && (
-                      <div className="px-5 pb-4 pl-[68px]">
-                        <div className="p-3 rounded-xl text-[12px] leading-relaxed whitespace-pre-wrap break-words" style={{ backgroundColor: 'var(--ios-bg)', color: 'var(--ios-label)' }}>
-                          {n.mensaje || 'Sin mensaje registrado.'}
+                      <div className="px-5 pb-4 pl-[68px] space-y-2.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1">
+                          <Dato etiqueta="Generada">{formatDate(n.creadoEn)}</Dato>
+                          <Dato etiqueta="Enviada">{n.enviadoEn ? formatDate(n.enviadoEn) : '—'}</Dato>
+                          <Dato etiqueta="Programada para">{['PENDIENTE', 'REPROGRAMADO'].includes(n.estado) ? formatDate(n.programadoPara) : '—'}</Dato>
+                          <Dato etiqueta="Reprogramada">{n.reprogramadoEn ? formatDate(n.reprogramadoEn) : '—'}</Dato>
+                          <Dato etiqueta="Intentos">{n.intentos ?? 0}</Dato>
+                          {n.destinoReal && <Dato etiqueta="Enviada en prueba a">{n.destinoReal}</Dato>}
                         </div>
-                        {n.estado === 'FALLIDO' && (
-                          <p className="text-[11px] mt-2" style={{ color: 'var(--ios-red)' }}>
-                            Este correo no llegó al tutor (falló el envío). Puedes enviarle un aviso manual desde el formulario.
+                        {n.ultimoError && (
+                          <p className="text-[11.5px] flex items-start gap-1.5" style={{ color: n.estado === 'FALLIDO' ? 'var(--ios-red)' : 'var(--ios-secondary)' }}>
+                            <Info size={12} className="flex-shrink-0 mt-0.5" /> {n.ultimoError}
                           </p>
+                        )}
+                        <div className="p-3 rounded-xl text-[12px] leading-relaxed whitespace-pre-wrap break-words" style={{ backgroundColor: 'var(--ios-bg)', color: 'var(--ios-label)' }}>
+                          {n.mensaje || 'Sin resumen registrado.'}
+                        </div>
+                        {n.estado === 'ENVIADO' && (
+                          <p className="text-[10.5px]" style={{ color: 'var(--ios-tertiary)' }}>«Enviado» significa que Gmail aceptó el correo; no confirma que el tutor lo haya recibido o leído.</p>
+                        )}
+                        {(cancelable || reintentable) && (
+                          <div className="flex flex-wrap gap-2">
+                            {reintentable && (
+                              <button type="button" disabled={accion === n.id || modo === 'desactivado'} className="ios-btn-ghost text-[11.5px] flex items-center gap-1.5"
+                                onClick={() => ejecutar(n.id, async () => { await notificacionesService.reintentar(n.id); return { mensaje: 'Volvió a la cola: se enviará respetando el límite diario.' }; }, setAvisoFila)}>
+                                <RotateCcw size={13} /> Reintentar
+                              </button>
+                            )}
+                            {cancelable && (
+                              <button type="button" disabled={accion === n.id} className="ios-btn-ghost text-[11.5px] flex items-center gap-1.5" style={{ color: 'var(--ios-red)' }}
+                                onClick={() => ejecutar(n.id, async () => { await notificacionesService.cancelar(n.id); return { mensaje: 'Notificación cancelada: no se enviará.' }; }, setAvisoFila)}>
+                                <Ban size={13} /> Cancelar envío
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
                     )}
@@ -288,8 +364,44 @@ export default function Notificaciones() {
           )}
         </div>
 
-        {/* Envío manual y avisos automáticos */}
         <div className="xl:col-span-2 space-y-4">
+          {/* Estado del correo */}
+          <div className="ios-card p-5 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>Correo del sistema</span>
+              <Pildora color={modoInfo.color}>{modoInfo.label}</Pildora>
+            </div>
+            <p className="text-[11.5px] leading-relaxed" style={{ color: 'var(--ios-secondary)' }}>{modoInfo.texto}</p>
+            {conf && (
+              <div className="space-y-1">
+                <Dato etiqueta="Remitente">{conf.remitente}</Dato>
+                <Dato etiqueta="Conexión">{conf.transporte === 'gmail_api' ? 'API de Gmail (HTTPS)' : 'Gmail SMTP seguro'}</Dato>
+                <Dato etiqueta="Credenciales">{conf.credencialesCompletas ? 'Configuradas en el servidor' : 'Faltan en el servidor'}</Dato>
+                {conf.destinatarioPrueba && <Dato etiqueta="Destinatario de prueba">{conf.destinatarioPrueba}</Dato>}
+                <Dato etiqueta="Resumen diario">desde las {conf.horaResumen} (hora de La Paz)</Dato>
+              </div>
+            )}
+            {conf?.problemas?.length > 0 && (
+              <Aviso aviso={{ type: 'error', text: conf.problemas.join(' · ') }} />
+            )}
+            {data.cola?.suspendidoHasta && (
+              <Aviso aviso={{ type: 'error', text: `Envíos en pausa hasta ${formatDate(data.cola.suspendidoHasta)}: ${data.cola.motivoSuspension}. Se reanudan solos.` }} />
+            )}
+            <Aviso aviso={avisoCorreo} />
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" disabled={Boolean(accion)} className="ios-btn-ghost text-[12px] flex items-center justify-center gap-1.5"
+                onClick={() => ejecutar('verificar', notificacionesService.verificarConexion, setAvisoCorreo)}>
+                {accion === 'verificar' ? <Loader2 size={14} className="animate-spin" /> : <PlugZap size={14} />} Probar conexión
+              </button>
+              <button type="button" disabled={Boolean(accion) || !conf?.destinatarioPrueba} className="ios-btn-ghost text-[12px] flex items-center justify-center gap-1.5"
+                title={conf?.destinatarioPrueba ? `Se envía solo a ${conf.destinatarioPrueba}` : 'Configure EMAIL_DESTINATARIO_PRUEBA en el servidor'}
+                onClick={() => ejecutar('prueba', notificacionesService.enviarPrueba, setAvisoCorreo)}>
+                {accion === 'prueba' ? <Loader2 size={14} className="animate-spin" /> : <FlaskConical size={14} />} Correo de prueba
+              </button>
+            </div>
+          </div>
+
+          {/* Envío manual */}
           <form onSubmit={handleEnviar} className="ios-card p-5 space-y-3.5">
             <div className="flex items-start gap-3">
               <span className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ color: 'var(--ios-blue)', backgroundColor: 'var(--ios-blue-light)' }}>
@@ -318,7 +430,8 @@ export default function Notificaciones() {
               </select>
               {estudianteSeleccionado && (
                 <div className="text-[11px] flex items-center gap-1.5 mt-1.5" style={{ color: 'var(--ios-secondary)' }}>
-                  <Mail size={11} /> Se enviará a <strong style={{ color: 'var(--ios-label)' }}>{estudianteSeleccionado.emailTutor}</strong>
+                  <Mail size={11} /> {modo === 'prueba' ? 'Tutor' : 'Se enviará a'} <strong style={{ color: 'var(--ios-label)' }}>{estudianteSeleccionado.emailTutor}</strong>
+                  {modo === 'prueba' && <span>(en modo prueba va al destinatario de prueba)</span>}
                 </div>
               )}
             </div>
@@ -326,15 +439,16 @@ export default function Notificaciones() {
             <div>
               <span className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>Motivo</span>
               <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Motivo">
-                {Object.entries(TIPO_CONFIG).map(([k, v]) => {
+                {Object.entries(data.motivosManuales || {}).map(([k, etiqueta]) => {
                   const elegido = form.tipo === k;
-                  const Icono = v.icon;
+                  const color = TIPO_CONFIG[k]?.color || 'var(--ios-blue)';
+                  const Icono = k === 'EXCESO_FALTAS' ? CalendarX : ClipboardList;
                   return (
                     <button key={k} type="button" role="radio" aria-checked={elegido}
                       onClick={() => setForm((current) => ({ ...current, tipo: k }))}
                       className="flex items-center justify-center gap-1.5 py-2 rounded-xl text-[12px] font-bold transition-all"
-                      style={elegido ? { color: v.color, backgroundColor: tinte(v.color, 14), boxShadow: `inset 0 0 0 1.5px ${v.color}` } : { color: 'var(--ios-secondary)', backgroundColor: 'var(--ios-bg)' }}>
-                      <Icono size={14} /> {v.label}
+                      style={elegido ? { color, backgroundColor: tinte(color, 14), boxShadow: `inset 0 0 0 1.5px ${color}` } : { color: 'var(--ios-secondary)', backgroundColor: 'var(--ios-bg)' }}>
+                      <Icono size={14} /> {etiqueta}
                     </button>
                   );
                 })}
@@ -356,21 +470,12 @@ export default function Notificaciones() {
               />
             </div>
 
-            {message && (
-              <div
-                role="status"
-                className="p-3 rounded-xl flex items-start gap-2 text-[12px] font-semibold"
-                style={{
-                  backgroundColor: message.type === 'success' ? 'var(--ios-green-light)' : message.type === 'error' ? 'var(--ios-red-light)' : 'var(--ios-blue-light)',
-                  color: message.type === 'success' ? 'var(--ios-green)' : message.type === 'error' ? 'var(--ios-red)' : 'var(--ios-blue)',
-                }}
-              >
-                {message.type === 'success' ? <CheckCircle size={15} className="flex-shrink-0 mt-0.5" /> : message.type === 'error' ? <AlertCircle size={15} className="flex-shrink-0 mt-0.5" /> : <Info size={15} className="flex-shrink-0 mt-0.5" />}
-                {message.text}
-              </div>
+            <Aviso aviso={message} />
+            {modo === 'desactivado' && (
+              <p className="text-[11px]" style={{ color: 'var(--ios-secondary)' }}>El envío de correos está desactivado en el servidor.</p>
             )}
 
-            <button type="submit" disabled={sending || data.estudiantes.length === 0 || largo > MAX_MENSAJE} className="ios-btn-primary w-full flex items-center justify-center gap-2">
+            <button type="submit" disabled={sending || modo === 'desactivado' || data.estudiantes.length === 0 || largo > MAX_MENSAJE} className="ios-btn-primary w-full flex items-center justify-center gap-2">
               {sending ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />}
               {sending ? 'Enviando...' : 'Enviar notificación'}
             </button>
@@ -382,8 +487,13 @@ export default function Notificaciones() {
               <span className="text-[13px] font-bold" style={{ color: 'var(--ios-label)' }}>Avisos automáticos</span>
             </div>
             <ul className="space-y-2 text-[11.5px] leading-relaxed" style={{ color: 'var(--ios-secondary)' }}>
-              <li className="flex gap-2"><AlertTriangle size={13} className="flex-shrink-0 mt-0.5" style={{ color: TIPO_CONFIG.RIESGO_ALTO.color }} /> Cuando la predicción del estudiante es <strong>Riesgo alto</strong> (orientativa).</li>
-              <li className="flex gap-2"><CalendarX size={13} className="flex-shrink-0 mt-0.5" style={{ color: TIPO_CONFIG.EXCESO_FALTAS.color }} /> Cuando supera el <strong>límite de faltas</strong> configurado.</li>
+              <li className="flex gap-2"><CalendarX size={13} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--ios-orange)' }} /> <span><strong>Faltas</strong> (no licencias ni atrasos): un resumen diario por estudiante desde las {conf?.horaResumen || '14:00'}; si la falta se corrige antes, no se envía, y si ya se envió, se manda una corrección.</span></li>
+              <li className="flex gap-2"><FileX size={13} className="flex-shrink-0 mt-0.5" style={{ color: '#B45309' }} /> <span>Actividades marcadas <strong>NP</strong> (no presentó) por el docente.</span></li>
+              <li className="flex gap-2"><TrendingDown size={13} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--ios-red)' }} /> <span><strong>Bajo rendimiento</strong>: nota completa del trimestre menor a 51 (una vez por materia y trimestre).</span></li>
+              <li className="flex gap-2"><AlertTriangle size={13} className="flex-shrink-0 mt-0.5" style={{ color: '#8B5CF6' }} /> <span><strong>Riesgo alto</strong> estimado por la IA (orientativo; una vez por trimestre).</span></li>
+              <li className="flex gap-2"><CalendarX size={13} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--ios-orange)' }} /> <span>Superar el <strong>límite de faltas</strong> de una materia.</span></li>
+              <li className="flex gap-2"><ClipboardList size={13} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--ios-blue)' }} /> <span><strong>Seguimiento</strong> a mitad y al cierre de cada trimestre.</span></li>
+              <li className="flex gap-2"><Hourglass size={13} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--ios-blue)' }} /> <span>Máximo {kpis.limiteDiario} correos en 24 h: el resto espera en cola y sale solo cuando hay cuota.</span></li>
             </ul>
           </div>
         </div>
