@@ -35,6 +35,13 @@ enum NivelRiesgo {
 enum TipoNotificacion {
   RIESGO_ALTO
   EXCESO_FALTAS
+  INASISTENCIA           // resumen diario de faltas (011)
+  CORRECCION_ASISTENCIA  // una falta ya avisada se corrigió
+  TAREA_NO_PRESENTADA    // casilla marcada «NP»
+  BAJO_RENDIMIENTO       // nota del trimestre < 51
+  SEGUIMIENTO_MITAD
+  SEGUIMIENTO_FIN
+  PRUEBA                 // correo de prueba del Director (sin estudiante)
 }
 
 // Dimensiones que se califican por casillas (la AUTOEVALUACIÓN es un solo valor en Nota)
@@ -281,17 +288,56 @@ model PrediccionRiesgo {
 // ─────────────────────────────────────────────
 // TABLA 9b: Notificacion
 // ─────────────────────────────────────────────
+// Cola persistente de correos (011). estadoEnvio: PENDIENTE, PROCESANDO, ENVIADO
+// (aceptado por Gmail), FALLIDO, REPROGRAMADO o CANCELADO.
 model Notificacion {
-  id           String           @id @default(uuid())
-  estudianteId String
-  estudiante   Estudiante       @relation(fields: [estudianteId], references: [id])
-  tipo         TipoNotificacion
-  emailDestino String
-  estadoEnvio  String
-  mensaje      String?
-  enviadoEn    DateTime         @default(now())
+  id              String           @id @default(uuid())
+  estudianteId    String?
+  estudiante      Estudiante?      @relation(fields: [estudianteId], references: [id])
+  tipo            TipoNotificacion
+  emailDestino    String
+  estadoEnvio     String
+  mensaje         String?
+  asunto          String?
+  // Idempotencia: la misma situación nunca genera dos correos
+  clave           String?          @unique
+  datos           Json?
+  creadoEn        DateTime         @default(now())
+  programadoPara  DateTime         @default(now())
+  reprogramadoEn  DateTime?
+  procesandoDesde DateTime?
+  intentos        Int              @default(0)
+  ultimoError     String?
+  canceladoEn     DateTime?
+  // En modo prueba: dirección a la que realmente se envió
+  destinoReal     String?
+  enviadoEn       DateTime?
 
+  @@index([estadoEnvio, programadoPara], map: "notificaciones_cola_idx")
+  @@index([estudianteId, tipo], map: "notificaciones_estudiante_tipo_idx")
   @@map("notificaciones")
+}
+
+// Cada correo aceptado por Gmail: contador del límite diario (ventana de 24 h)
+model CorreoEnvio {
+  id             BigInt   @id @default(autoincrement())
+  enviadoEn      DateTime @default(now())
+  notificacionId String?
+  // Envío interrumpido (reinicio): no se sabe si salió; cuenta para el límite
+  incierto       Boolean  @default(false)
+
+  @@index([enviadoEn])
+  @@map("correo_envios")
+}
+
+// Suspensión temporal de los envíos (una sola fila, id = 1)
+model CorreoEstado {
+  id              Int       @id @default(1)
+  suspendidoHasta DateTime?
+  motivo          String?
+  actualizadoEn   DateTime  @default(now())
+
+  @@map("correo_estado")
 }
 
 // ─────────────────────────────────────────────
@@ -330,6 +376,8 @@ model CalificacionCasilla {
   estudianteId    String
   estudiante      Estudiante @relation(fields: [estudianteId], references: [id])
   valor           Int
+  // «NP»: actividad no presentada (cuenta como 0) — 011
+  noPresentado    Boolean    @default(false)
   registradoPorId String
   creadoEn        DateTime   @default(now())
   actualizadoEn   DateTime   @updatedAt

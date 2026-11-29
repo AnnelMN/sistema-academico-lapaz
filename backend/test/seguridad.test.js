@@ -32,34 +32,16 @@ test('nombre y rol', () => {
   assert.equal(esRolValido('director'), false);
 });
 
-test('correos: los datos se escapan en el HTML y el asunto no tiene saltos de línea', async () => {
-  // Reemplaza nodemailer por un simulador que captura el correo
-  const nodemailer = require('nodemailer');
-  const original = nodemailer.createTransport;
-  const enviados = [];
-  nodemailer.createTransport = () => ({ sendMail: async (opts) => { enviados.push(opts); return { messageId: 'prueba' }; } });
-  const logOriginal = console.log;
-  const logs = [];
-  console.log = (...a) => logs.push(a.join(' '));
-  try {
-    delete require.cache[require.resolve('../src/services/emailService')];
-    const email = require('../src/services/emailService');
-    const malicioso = 'Ana <a href="http://phishing.example">clic</a>\r\nBcc: otro@example.com';
-
-    await email.enviarAlertaRiesgo(malicioso, '<script>x</script>', { probabilidad: 0.9 }, 'tutor.ana@example.com');
-    await email.enviarAlertaInasistencia(malicioso, 'Física', 6, 5, 'tutor.ana@example.com');
-    await email.enviarCodigoVerificacion('tutor.ana@example.com', malicioso, '123456');
-
-    for (const correo of enviados) {
-      assert.ok(!correo.html.includes('<a href'), 'no debe haber enlaces inyectados');
-      assert.ok(!correo.html.includes('<script>'), 'no debe haber scripts inyectados');
-      assert.ok(!/[\r\n]/.test(correo.subject), 'el asunto no debe tener saltos de línea');
-    }
-    assert.ok(enviados[0].html.includes('&lt;a href='), 'el texto se muestra escapado');
-    assert.ok(logs.every((l) => !l.includes('tutor.ana@example.com')), 'el log no debe tener el correo completo');
-    assert.ok(logs.some((l) => l.includes('t***@example.com')), 'el log muestra el correo enmascarado');
-  } finally {
-    nodemailer.createTransport = original;
-    console.log = logOriginal;
+test('correos: los datos se escapan en el HTML y el asunto no tiene saltos de línea', () => {
+  // Las plantillas de todos los correos están en services/correo/plantillas.js
+  // (prueba completa por tipo en test/plantillasCorreo.test.js)
+  const { armarCorreo } = require('../src/services/correo/plantillas');
+  const malicioso = 'Ana <a href="http://phishing.example">clic</a>\r\nBcc: otro@example.com';
+  for (const tipo of ['RIESGO_ALTO', 'EXCESO_FALTAS', 'INASISTENCIA']) {
+    const correo = armarCorreo({ tipo, estudiante: malicioso, datos: { materia: '<script>x</script>', materias: ['<script>x</script>'], fecha: '2026-11-27', trimestre: 3, faltas: 6, limite: 5 } });
+    assert.ok(!correo.html.includes('<a href'), 'no debe haber enlaces inyectados');
+    assert.ok(!correo.html.includes('<script>'), 'no debe haber scripts inyectados');
+    assert.ok(!/[\r\n]/.test(correo.asunto), 'el asunto no debe tener saltos de línea');
+    assert.ok(correo.html.includes('&lt;a href='), 'el texto se muestra escapado');
   }
 });

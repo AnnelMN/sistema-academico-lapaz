@@ -71,4 +71,10 @@ const PORT = process.env.PORT || 3000;
 
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
+  // Cola persistente de correos: revisa la BD periódicamente; tras un reinicio o un
+  // despliegue retoma los correos pendientes. Con EMAIL_MODO=desactivado no envía
+  // nada (solo el correo de prueba del Director).
+  const { iniciarTrabajador } = require('./services/correo/colaCorreos');
+  const { prepararEnvio, planificar } = require('./services/correo/notificacionesAcademicas');
+  iniciarTrabajador({ preparar: prepararEnvio, planificar });
 });

@@ -62,7 +62,10 @@ function validarEntorno() {
   }
 
   if (esProduccion()) {
-    ['FRONTEND_URL', 'EMAIL_HOST', 'EMAIL_USER', 'EMAIL_PASS'].forEach(requerida);
+    requerida('FRONTEND_URL');
+    // Correo: solo se exigen las credenciales del transporte elegido cuando el envío
+    // está activo (EMAIL_MODO=prueba o real). Ver src/config/correo.js
+    errores.push(...require('./correo').problemasConfiguracion());
     for (const origen of origenesPermitidos()) {
       if (!origen.startsWith('https://')) errores.push(`FRONTEND_URL debe usar https:// en producción (${origen})`);
     }

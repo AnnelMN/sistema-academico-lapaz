@@ -63,7 +63,18 @@ simular('services/iaService', {
     }
   },
 });
-simular('services/emailService', { enviarAlertaRiesgo: async (...a) => { correos.push(a); } });
+// El aviso va a la cola de correos: una clave por estudiante, gestión y trimestre
+const clavesAviso = new Set();
+simular('services/correo/notificacionesAcademicas', {
+  avisarRiesgoAlto: async ({ estudianteId, gestion, trimestre }) => {
+    const clave = `RIESGO_ALTO:${estudianteId}:${gestion}:${trimestre}`;
+    if (clavesAviso.has(clave)) return { creada: false };
+    clavesAviso.add(clave);
+    correos.push([estudianteId, trimestre]);
+    bd.notificaciones.push({ estudianteId, tipo: 'RIESGO_ALTO', estadoEnvio: 'ENVIADO', enviadoEn: new Date('2026-10-15T12:00:00Z') });
+    return { creada: true };
+  },
+});
 simular('services/variablesRiesgoService', {
   calcularVariablesRiesgo: async () => ({ promedio_notas: 45, porcentaje_asistencia: 70, areas_reprobadas: 4,
     nivel: 3, trimestre: 3, gestion: 2026 }),
@@ -78,7 +89,7 @@ const { evaluarRiesgo, evaluarRiesgoEnSegundoPlano, _reiniciarCola } = require('
 const { idsUltimasPredicciones } = require('../src/services/prediccionesService');
 
 const reiniciar = () => {
-  bd.notificaciones.length = 0; bd.predicciones.length = 0; correos.length = 0;
+  bd.notificaciones.length = 0; bd.predicciones.length = 0; correos.length = 0; clavesAviso.clear();
   Object.assign(ia, { desde: null, habilitada: true, respuesta: { nivel_riesgo: 'RIESGO_ALTO', probabilidad: 0.9 },
     demoraMs: 0, falla: false, llamadas: 0, enCurso: 0, maxEnCurso: 0 });
   _reiniciarCola();

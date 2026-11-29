@@ -1,6 +1,6 @@
 const prisma = require('../lib/prisma');
 const { evaluarRiesgoEnSegundoPlano } = require('../services/riesgoService');
-const emailService = require('../services/emailService');
+const { avisarExcesoFaltas } = require('../services/correo/notificacionesAcademicas');
 const {
   esIdValido,
   verificarAccesoProgramacion,
@@ -172,65 +172,23 @@ async function procesarTrasRegistro(materiaProgramadaId, periodo, estudianteIds)
 
   for (const estudianteId of estudianteIds) {
     try {
-      // 1. Obtener datos del estudiante
-      const estudiante = await prisma.estudiante.findUnique({
-        where: { id: estudianteId },
-        include: { usuario: true }
-      });
-      if (!estudiante) continue;
-
-      // 2. Faltas del estudiante en esta materia (para el aviso de exceso de faltas)
+      // 1. Faltas del estudiante en esta materia (para el aviso de exceso de faltas)
       const asistencias = soloLectivas(await prisma.asistencia.findMany({
         where: { estudianteId, materiaProgramadaId }
       }), await periodosLectivos(prisma));   // solo fechas lectivas
       const faltas = contarAsistencia(asistencias).faltas;
 
-      // 3. Verificar exceso de faltas
-      if (faltas > limiteFaltas && estudiante.emailTutor) {
-        const yaNotificado = await prisma.notificacion.findFirst({
-          where: {
-            estudianteId,
-            tipo: 'EXCESO_FALTAS',
-            estadoEnvio: 'ENVIADO'
-          }
+      // 2. Exceso de faltas: el aviso va a la cola persistente de correos
+      //    (uno por estudiante, materia y gestión; nunca se repite)
+      if (faltas > limiteFaltas) {
+        const programacion = await prisma.materiaProgramada.findUnique({
+          where: { id: materiaProgramadaId },
+          select: { gestion: true, materia: { select: { nombre: true } } },
         });
-        if (!yaNotificado) {
-          try {
-            const programacion = await prisma.materiaProgramada.findUnique({
-              where: { id: materiaProgramadaId },
-              include: { materia: true }
-            });
-            const materiaNombre = programacion?.materia?.nombre || 'General';
-
-            await emailService.enviarAlertaInasistencia(
-              estudiante.usuario.nombre,
-              materiaNombre,
-              faltas,
-              limiteFaltas,
-              estudiante.emailTutor
-            );
-            await prisma.notificacion.create({
-              data: {
-                estudianteId,
-                tipo: 'EXCESO_FALTAS',
-                emailDestino: estudiante.emailTutor,
-                estadoEnvio: 'ENVIADO',
-                mensaje: `Exceso de faltas: ${faltas}/${limiteFaltas} en ${materiaNombre}`
-              }
-            });
-          } catch (emailError) {
-            console.error('Error enviando correo EXCESO_FALTAS:', emailError.message);
-            await prisma.notificacion.create({
-              data: {
-                estudianteId,
-                tipo: 'EXCESO_FALTAS',
-                emailDestino: estudiante.emailTutor || 'desconocido',
-                estadoEnvio: 'FALLIDO',
-                mensaje: 'No se pudo enviar el correo de alerta' // el detalle técnico queda solo en el log del servidor
-              }
-            }).catch(() => {});
-          }
-        }
+        await avisarExcesoFaltas({
+          estudianteId, materiaProgramadaId, gestion: programacion?.gestion,
+          materia: programacion?.materia?.nombre || 'General', faltas, limite: limiteFaltas,
+        });
       }
     } catch (estError) {
       console.error(`Error procesando estudiante ${estudianteId}:`, estError.message);
