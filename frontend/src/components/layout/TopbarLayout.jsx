@@ -25,7 +25,7 @@ const TopbarLayout = ({ children, tabs }) => {
     <div className="min-h-screen bg-[var(--ios-bg)] font-sans p-4">
       
       {/* Top Header Soft UI */}
-      <header className="max-w-7xl mx-auto rounded-3xl mb-6 overflow-hidden transition-all" style={{ backgroundColor: 'var(--ios-surface)', boxShadow: 'var(--soft-shadow-flat)', border: '1px solid rgba(255, 255, 255, 0.7)' }}>
+      <header className="max-w-7xl mx-auto rounded-3xl mb-6 overflow-hidden transition-all" style={{ backgroundColor: 'var(--ios-surface)', boxShadow: 'var(--panel-shadow)', border: 'var(--panel-border)' }}>
         <div className="px-8 py-5 flex justify-between items-center border-b" style={{ borderColor: 'var(--ios-separator-2)' }}>
           <div>
             <h1 className="text-xl font-extrabold tracking-tight" style={{ color: 'var(--ios-label)' }}>

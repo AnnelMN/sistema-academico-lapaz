@@ -23,10 +23,10 @@ const ThemeToggle = ({ showLabel = true, className = '' }) => {
           label: 'Modo Oscuro',
           icon: <Moon size={14} className="text-blue-400" />,
           style: {
-            backgroundColor: '#272D3C',
-            color: '#F8FAFC',
-            boxShadow: 'var(--soft-shadow-sm)',
-            border: '1px solid rgba(255,255,255,0.1)'
+            backgroundColor: '#000000',
+            color: '#FFFFFF',
+            boxShadow: '0 0 10px rgba(255,255,255,0.07)',
+            border: '1px solid transparent'
           }
         };
       case 'light':
