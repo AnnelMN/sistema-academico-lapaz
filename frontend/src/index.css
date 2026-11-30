@@ -6,6 +6,11 @@
 
 /* ─── Soft UI & Neumorphism Design System ──────────────────────── */
 :root {
+  /* Contorno de los paneles grandes (menú lateral, panel principal, barra superior).
+     En claro y B/N es el borde blanco de siempre; el tema oscuro lo difumina. */
+  --panel-border:      1px solid rgba(255, 255, 255, 0.7);
+  --panel-shadow:      var(--soft-shadow-flat);
+
   /* Paleta Soft UI Base (Modo Claro) */
   --soft-bg:           #EBF0F5;
   --soft-surface:      #FFFFFF;
@@ -99,48 +104,55 @@ html.theme-bw, [data-theme="bw"] {
   filter: grayscale(100%);
 }
 
-/* ─── Tema Oscuro (Dark Mode Glass) ──────────────────────────── */
+/* ─── Tema Oscuro (estilo iPhone / iOS Dark Mode) ────────────── */
+/* Paleta del modo oscuro de iOS: fondo negro, superficies elevadas
+   #1C1C1E / #2C2C2E, sin sombras ni bordes en tarjetas y colores de sistema. */
 html.theme-dark, [data-theme="dark"] {
-  --soft-bg:           #14171F;
-  --soft-surface:      #1F2430;
-  --soft-surface-glass: rgba(31, 36, 48, 0.85);
-  --soft-surface-2:    #272D3C;
+  --soft-bg:           #000000;   /* systemBackground */
+  --soft-surface:      #000000;   /* tarjetas también en negro puro */
+  --soft-surface-glass: rgba(0, 0, 0, 0.88);
+  --soft-surface-2:    #0C0C0D;   /* inputs y cabeceras: apenas distinguibles */
 
-  --soft-shadow-flat:  8px 8px 24px rgba(8, 10, 14, 0.6), -8px -8px 24px rgba(40, 46, 62, 0.4);
-  --soft-shadow-sm:    4px 4px 12px rgba(8, 10, 14, 0.5), -4px -4px 12px rgba(40, 46, 62, 0.35);
-  --soft-shadow-inset: inset 3px 3px 6px rgba(8, 10, 14, 0.6), inset -3px -3px 6px rgba(40, 46, 62, 0.35);
+  /* En iOS oscuro la profundidad la da el color, no la sombra */
+  --soft-shadow-flat:  none;
+  --soft-shadow-sm:    none;
+  --soft-shadow-inset: none;
 
-  --ios-blue:          #3B82F6;
-  --ios-blue-dark:     #1E3A8A;
-  --ios-blue-light:    #1E293B;
+  --ios-blue:          #0A84FF;   /* systemBlue */
+  --ios-blue-dark:     #0A84FF;
+  --ios-blue-light:    rgba(10, 132, 255, 0.18);
 
-  --ios-green:         #10B981;
-  --ios-green-light:   #064E3B;
-  --ios-red:           #EF4444;
-  --ios-red-light:     #7F1D1D;
-  --ios-orange:        #F59E0B;
-  --ios-orange-light:  #78350F;
+  --ios-green:         #30D158;   /* systemGreen */
+  --ios-green-light:   rgba(48, 209, 88, 0.18);
+  --ios-red:           #FF453A;   /* systemRed */
+  --ios-red-light:     rgba(255, 69, 58, 0.18);
+  --ios-orange:        #FF9F0A;   /* systemOrange */
+  --ios-orange-light:  rgba(255, 159, 10, 0.18);
 
   --ios-bg:            var(--soft-bg);
   --ios-surface:       var(--soft-surface);
   --ios-surface-2:     var(--soft-surface-2);
 
-  --ios-separator:     #2D3546;
-  --ios-separator-2:   #222734;
+  /* Separadores finos de iOS, apenas visibles (no blancos) */
+  --ios-separator:     #1C1C1E;
+  --ios-separator-2:   #141416;
 
-  --ios-label:         #F8FAFC;
-  --ios-label-2:       #E2E8F0;
-  --ios-secondary:     #94A3B8;
-  --ios-tertiary:      #64748B;
+  --ios-label:         #FFFFFF;
+  --ios-label-2:       rgba(235, 235, 245, 0.86);
+  --ios-secondary:     #8E8E93;   /* systemGray */
+  --ios-tertiary:      #636366;   /* systemGray2 */
 
-  --ios-active-bg:     #2A3245;
-  --ios-active-text:   #93C5FD;
-  --ios-active-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  --ios-active-bg:     #141416;
+  --ios-active-text:   #0A84FF;
+  --ios-active-shadow: none;
 
-  --ios-shadow:        var(--soft-shadow-flat);
-  --ios-shadow-md:     12px 12px 30px rgba(8, 10, 14, 0.8);
-  --ios-shadow-blue:   0 8px 24px rgba(30, 58, 138, 0.35);
+  --ios-shadow:        none;
+  --ios-shadow-md:     none;
+  --ios-shadow-blue:   none;
 
+  /* Paneles grandes: sin línea, con contorno difuminado */
+  --panel-border:      1px solid transparent;
+  --panel-shadow:      0 0 26px rgba(255, 255, 255, 0.06), 0 0 2px rgba(255, 255, 255, 0.08);
 }
 
 /* ─── Reset base ─────────────────────────────────────────────── */
@@ -315,6 +327,57 @@ body {
     border-color: var(--ios-blue);
     box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.15);
   }
+}
+
+/* ─── Tema oscuro (iOS, negro puro): tarjetas negras con contorno difuminado ─── */
+html.theme-dark .ios-card,
+html.theme-dark .glass-card {
+  border-color: transparent;
+  box-shadow: 0 0 22px rgba(255, 255, 255, 0.06), 0 0 2px rgba(255, 255, 255, 0.08);
+}
+html.theme-dark .ios-card:hover {
+  transform: none;
+  background-color: #000000;
+  box-shadow: 0 0 28px rgba(255, 255, 255, 0.09), 0 0 2px rgba(255, 255, 255, 0.1);
+}
+
+/* Campos de texto y selectores: relleno gris de iOS, sin borde */
+html.theme-dark .ios-input,
+html.theme-dark .ios-select {
+  background-color: var(--ios-surface-2);
+  border-color: transparent;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.05);
+}
+html.theme-dark .ios-input:focus,
+html.theme-dark .ios-select:focus {
+  background-color: var(--ios-surface-2);
+  border-color: var(--ios-blue);
+  box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.25);
+}
+
+/* Botón principal: azul de sistema, plano */
+html.theme-dark .ios-btn-primary {
+  background: var(--ios-blue);
+  box-shadow: none;
+}
+html.theme-dark .ios-btn-primary:hover {
+  box-shadow: none;
+  opacity: 0.88;
+}
+
+/* Botón secundario: relleno gris con texto azul */
+html.theme-dark .ios-btn-ghost {
+  background-color: var(--ios-surface-2);
+  border-color: transparent;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.05);
+}
+
+/* Separadores de tabla de solo 0.5px, como en las listas de iOS */
+html.theme-dark .ios-table thead th {
+  border-bottom-width: 0.5px;
+}
+html.theme-dark .ios-badge {
+  box-shadow: none;
 }
 
 /* ─── Adaptación Global para Modo Oscuro y Modo Blanco y Negro ─── */

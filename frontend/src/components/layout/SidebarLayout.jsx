@@ -41,8 +41,8 @@ const SidebarLayout = ({
         className="w-[230px] flex flex-col flex-shrink-0 rounded-3xl transition-all print:hidden"
         style={{
           backgroundColor: 'var(--ios-surface)',
-          boxShadow: 'var(--soft-shadow-flat)',
-          border: '1px solid rgba(255, 255, 255, 0.7)'
+          boxShadow: 'var(--panel-shadow)',
+          border: 'var(--panel-border)'
         }}
       >
         {/* Logo / Institución */}
@@ -159,7 +159,7 @@ const SidebarLayout = ({
       </aside>
 
       {/* ── Área de contenido principal Soft UI ────────────────── */}
-      <main className="flex-1 flex flex-col min-w-0 overflow-hidden rounded-3xl print:block print:overflow-visible print:rounded-none" style={{ backgroundColor: 'var(--ios-surface)', boxShadow: 'var(--soft-shadow-flat)', border: '1px solid rgba(255, 255, 255, 0.7)' }}>
+      <main className="flex-1 flex flex-col min-w-0 overflow-hidden rounded-3xl print:block print:overflow-visible print:rounded-none" style={{ backgroundColor: 'var(--ios-surface)', boxShadow: 'var(--panel-shadow)', border: 'var(--panel-border)' }}>
 
         {/* Header superior estilo Cápsula Soft UI */}
         <header
