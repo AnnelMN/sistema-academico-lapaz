@@ -38,24 +38,25 @@
 }
 
 html.theme-dark .login-page {
+  /* Estilo iOS Dark Mode */
   --lg-bg-1: #000000;
-  --lg-bg-2: #050505;
-  --lg-bg-3: #0B0B0D;
-  --lg-wave-1: #3B82F6;
-  --lg-wave-2: #1E3A8A;
-  --lg-snow: #E2E8F0;
-  --lg-snow-opacity: 0.22;
-  --lg-card: #0E0E10;
-  --lg-title: #E2E8F0;
-  --lg-text: #F1F5F9;
-  --lg-muted: #94A3B8;
-  --lg-border: #27272A;
-  --lg-input-bg: #000000;
-  --lg-focus: #60A5FA;
-  --lg-focus-ring: rgba(96, 165, 250, 0.18);
-  --lg-btn: #2563EB;
-  --lg-btn-hover: #1D4ED8;
-  --lg-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --lg-bg-2: #000000;
+  --lg-bg-3: #000000;
+  --lg-wave-1: #0A84FF;
+  --lg-wave-2: #0A3D7A;
+  --lg-snow: #FFFFFF;
+  --lg-snow-opacity: 0.18;
+  --lg-card: #000000;
+  --lg-title: #FFFFFF;
+  --lg-text: #FFFFFF;
+  --lg-muted: #8E8E93;
+  --lg-border: #1C1C1E;   /* separador de iOS, solo en la línea del título y el QR */
+  --lg-input-bg: #0C0C0D;
+  --lg-focus: #0A84FF;
+  --lg-focus-ring: rgba(10, 132, 255, 0.25);
+  --lg-btn: #0A84FF;
+  --lg-btn-hover: #0071E3;
+  --lg-shadow: 0 0 40px rgba(255, 255, 255, 0.07), 0 0 2px rgba(255, 255, 255, 0.08);   /* contorno difuminado */
 }
 
 html.theme-bw .login-page {
@@ -209,6 +210,9 @@ html.theme-bw .login-page {
   border-color: var(--lg-focus);
   box-shadow: 0 0 0 4px var(--lg-focus-ring);
 }
+/* iOS: campos rellenos sin borde (el borde azul aparece solo al escribir) */
+html.theme-dark .login-input { border-color: transparent; box-shadow: 0 0 10px rgba(255, 255, 255, 0.05); }
+html.theme-dark .login-input:focus { border-color: var(--lg-focus); box-shadow: 0 0 0 4px var(--lg-focus-ring); }
 .login-input--icon { padding-left: 42px; }
 .login-input--action { padding-right: 44px; }
 .login-input--code {

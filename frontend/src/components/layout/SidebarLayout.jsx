@@ -80,8 +80,8 @@ const SidebarLayout = ({
           ${menuAbierto ? 'translate-x-0' : '-translate-x-[120%]'}`}
         style={{
           backgroundColor: 'var(--ios-surface)',
-          boxShadow: 'var(--soft-shadow-flat)',
-          border: '1px solid rgba(255, 255, 255, 0.7)'
+          boxShadow: 'var(--panel-shadow)',
+          border: 'var(--panel-border)'
         }}
       >
         {/* Escudo / Institución */}
@@ -205,7 +205,7 @@ const SidebarLayout = ({
       </aside>
 
       {/* ── Contenido principal ────────────────────────────────── */}
-      <main className="flex-1 flex flex-col min-w-0 overflow-hidden rounded-3xl print:block print:overflow-visible print:rounded-none" style={{ backgroundColor: 'var(--ios-surface)', boxShadow: 'var(--soft-shadow-flat)', border: '1px solid rgba(255, 255, 255, 0.7)' }}>
+      <main className="flex-1 flex flex-col min-w-0 overflow-hidden rounded-3xl print:block print:overflow-visible print:rounded-none" style={{ backgroundColor: 'var(--ios-surface)', boxShadow: 'var(--panel-shadow)', border: 'var(--panel-border)' }}>
 
         {/* Encabezado superior (computadora) */}
         <header
