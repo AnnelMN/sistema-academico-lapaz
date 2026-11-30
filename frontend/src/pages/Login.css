@@ -38,24 +38,24 @@
 }
 
 html.theme-dark .login-page {
-  --lg-bg-1: #0B1120;
-  --lg-bg-2: #0F1A33;
-  --lg-bg-3: #132447;
+  --lg-bg-1: #000000;
+  --lg-bg-2: #050505;
+  --lg-bg-3: #0B0B0D;
   --lg-wave-1: #3B82F6;
   --lg-wave-2: #1E3A8A;
   --lg-snow: #E2E8F0;
   --lg-snow-opacity: 0.22;
-  --lg-card: #151B2B;
+  --lg-card: #0E0E10;
   --lg-title: #E2E8F0;
   --lg-text: #F1F5F9;
   --lg-muted: #94A3B8;
-  --lg-border: #2D3546;
-  --lg-input-bg: #0F1522;
+  --lg-border: #27272A;
+  --lg-input-bg: #000000;
   --lg-focus: #60A5FA;
   --lg-focus-ring: rgba(96, 165, 250, 0.18);
   --lg-btn: #2563EB;
   --lg-btn-hover: #1D4ED8;
-  --lg-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.6);
+  --lg-shadow: 0 24px 60px -18px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.05);
 }
 
 html.theme-bw .login-page {

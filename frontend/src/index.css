@@ -99,20 +99,20 @@ html.theme-bw, [data-theme="bw"] {
   filter: grayscale(100%);
 }
 
-/* ─── Tema Oscuro (Dark Mode Glass) ──────────────────────────── */
+/* ─── Tema Oscuro (negro intenso) ────────────────────────────── */
 html.theme-dark, [data-theme="dark"] {
-  --soft-bg:           #14171F;
-  --soft-surface:      #1F2430;
-  --soft-surface-glass: rgba(31, 36, 48, 0.85);
-  --soft-surface-2:    #272D3C;
+  --soft-bg:           #000000;
+  --soft-surface:      #0E0E10;
+  --soft-surface-glass: rgba(14, 14, 16, 0.88);
+  --soft-surface-2:    #18181B;
 
-  --soft-shadow-flat:  8px 8px 24px rgba(8, 10, 14, 0.6), -8px -8px 24px rgba(40, 46, 62, 0.4);
-  --soft-shadow-sm:    4px 4px 12px rgba(8, 10, 14, 0.5), -4px -4px 12px rgba(40, 46, 62, 0.35);
-  --soft-shadow-inset: inset 3px 3px 6px rgba(8, 10, 14, 0.6), inset -3px -3px 6px rgba(40, 46, 62, 0.35);
+  --soft-shadow-flat:  0 8px 24px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  --soft-shadow-sm:    0 4px 12px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --soft-shadow-inset: inset 0 2px 6px rgba(0, 0, 0, 0.9), inset 0 0 0 1px rgba(255, 255, 255, 0.06);
 
   --ios-blue:          #3B82F6;
   --ios-blue-dark:     #1E3A8A;
-  --ios-blue-light:    #1E293B;
+  --ios-blue-light:    #0F1B33;
 
   --ios-green:         #10B981;
   --ios-green-light:   #064E3B;
@@ -125,20 +125,20 @@ html.theme-dark, [data-theme="dark"] {
   --ios-surface:       var(--soft-surface);
   --ios-surface-2:     var(--soft-surface-2);
 
-  --ios-separator:     #2D3546;
-  --ios-separator-2:   #222734;
+  --ios-separator:     #27272A;
+  --ios-separator-2:   #1C1C1F;
 
   --ios-label:         #F8FAFC;
   --ios-label-2:       #E2E8F0;
   --ios-secondary:     #94A3B8;
   --ios-tertiary:      #64748B;
 
-  --ios-active-bg:     #2A3245;
+  --ios-active-bg:     #1C1C1F;
   --ios-active-text:   #93C5FD;
-  --ios-active-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  --ios-active-shadow: 0 6px 20px rgba(0, 0, 0, 0.9);
 
   --ios-shadow:        var(--soft-shadow-flat);
-  --ios-shadow-md:     12px 12px 30px rgba(8, 10, 14, 0.8);
+  --ios-shadow-md:     0 12px 30px rgba(0, 0, 0, 0.95), 0 0 0 1px rgba(255, 255, 255, 0.06);
   --ios-shadow-blue:   0 8px 24px rgba(30, 58, 138, 0.35);
 
 }
