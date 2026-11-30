@@ -11,10 +11,13 @@ router.use(authMiddleware(['ADMINISTRATIVO', 'DIRECTOR']));
 // Materias
 router.get('/materias', academicoController.getMaterias);
 router.post('/materias', academicoController.createMateria);
+router.put('/materias/:id', academicoController.updateMateria);
 
 // Cursos
 router.get('/cursos', academicoController.getCursos);
 router.post('/cursos', academicoController.createCurso);
+router.put('/cursos/:id', academicoController.updateCurso);
+router.get('/cursos/:id/estudiantes', academicoController.getEstudiantesCurso);
 
 // Docentes (lista filtrada)
 router.get('/docentes', academicoController.getDocentes);
@@ -25,5 +28,12 @@ router.get('/director/dashboard', authMiddleware(['DIRECTOR']), academicoControl
 // Programaciones (Horarios)
 router.get('/programaciones', programacionesController.getProgramaciones);
 router.post('/programaciones', programacionesController.createProgramacion);
+
+// Horario por períodos (bloques) y jornada por curso
+router.get('/horarios/curso/:cursoId', programacionesController.getHorarioCurso);
+router.post('/horarios/bloques', programacionesController.createBloque);
+router.put('/horarios/bloques/:id', programacionesController.updateBloque);
+router.delete('/horarios/bloques/:id', programacionesController.deleteBloque);
+router.put('/horarios/jornada', programacionesController.updateJornada);
 
 module.exports = router;

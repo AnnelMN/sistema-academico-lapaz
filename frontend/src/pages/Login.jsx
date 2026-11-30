@@ -1,9 +1,12 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import authService from '../services/auth.service';
-import { Eye, EyeOff, ArrowLeft } from 'lucide-react';
+import { Eye, EyeOff, ArrowLeft, Mail, Lock } from 'lucide-react';
 import ThemeToggle from '../components/ThemeToggle';
+import escudo from '../assets/escudo.png';
+import './Login.css';
+import { saludoSegunHora } from '../utils/saludo';
 
 const dashboardRoutes = {
   DIRECTOR: '/director',
@@ -44,32 +47,71 @@ const Login = () => {
     setLocalError('');
 
     if (!email.trim() || !password) {
-      setLocalError('Ingrese sus credenciales institucionales');
+      setLocalError('Ingrese su correo y contraseña');
       return;
     }
 
     try {
       setLoading(true);
       const data = await login(email, password);
-      if (data.requires2FA) {
-        setTempToken(data.tempToken);
-        setRequiresSetup(false);
-        setCode('');
-        setStep(2);
-        return;
-      }
-      if (data.requiresSetup2FA) {
-        setTempToken(data.tempToken);
-        setRequiresSetup(true);
-        setSetupQr(data.qrDataUrl || '');
-        setManualKey(data.manualKey || '');
-        setCode('');
-        setStep(2);
-        return;
-      }
-      if (dashboardRoutes[data.user.rol]) navigate(dashboardRoutes[data.user.rol]);
+      siguientePaso(data);
     } catch (err) {
       setLocalError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Después de la contraseña: crear la personal (si era temporal) y luego 2FA
+  const siguientePaso = (data) => {
+    if (data.requiresPasswordChange) {
+      setTempToken(data.tempToken);
+      setNewPassword('');
+      setConfirmPassword('');
+      setStep(3);
+      return;
+    }
+    if (data.requires2FA) {
+      setTempToken(data.tempToken);
+      setRequiresSetup(false);
+      setCode('');
+      setStep(2);
+      return;
+    }
+    if (data.requiresSetup2FA) {
+      setTempToken(data.tempToken);
+      setRequiresSetup(true);
+      setSetupQr(data.qrDataUrl || '');
+      setManualKey(data.manualKey || '');
+      setCode('');
+      setStep(2);
+      return;
+    }
+    if (data.user && dashboardRoutes[data.user.rol]) navigate(dashboardRoutes[data.user.rol]);
+  };
+
+  // Primer ingreso con contraseña temporal: la persona crea su contraseña personal
+  const handleNuevaClave = async (e) => {
+    e.preventDefault();
+    setLocalError('');
+    if (newPassword.length < 10 || !/[A-Za-z]/.test(newPassword) || !/\d/.test(newPassword)) {
+      setLocalError('La contraseña debe tener al menos 10 caracteres, una letra y un número');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setLocalError('Las contraseñas no coinciden');
+      return;
+    }
+    try {
+      setLoading(true);
+      const data = await authService.primerIngreso(tempToken, newPassword);
+      setNewPassword('');
+      setConfirmPassword('');
+      setPassword('');
+      setFormMessage('Contraseña personal creada.');
+      siguientePaso(data);
+    } catch (err) {
+      setLocalError(err.response?.data?.error || 'No se pudo guardar la contraseña');
     } finally {
       setLoading(false);
     }
@@ -175,318 +217,303 @@ const Login = () => {
     setLocalError('');
   };
 
+  const titulo = mode === 'login' && step === 3
+    ? 'Crea tu contraseña'
+    : mode === 'forgot-email'
+    ? 'Recuperar contraseña'
+    : mode === 'forgot-reset'
+      ? 'Verificar recuperación'
+      : requiresSetup ? 'Configurar 2FA' : 'Verificación en dos pasos';
+
+  const subtitulo = mode === 'login' && step === 3
+    ? 'Su contraseña temporal solo sirve para este primer ingreso. Cree una personal que solo usted conozca.'
+    : mode === 'forgot-email'
+    ? 'No se envía ningún correo; se usará el código de Authenticator.'
+    : mode === 'forgot-reset'
+      ? 'Ingrese el código de 6 dígitos de su app y una nueva contraseña.'
+      : requiresSetup
+        ? 'Escanea el QR y confirma el código para activar 2FA.'
+        : 'Abre tu app Authenticator y escribe el código actual.';
+
+  const alertaError = (mensaje) => mensaje && (
+    <div className="login-alert login-alert--error" role="alert">{mensaje}</div>
+  );
+
   return (
-    <div
-      className="min-h-screen flex items-center justify-center p-5 font-sans relative"
-      style={{ backgroundColor: 'var(--ios-bg)' }}
-    >
-      <div className="absolute top-5 right-5">
+    <div className="login-page">
+      {/* Silueta del Illimani (el mismo paisaje del escudo) */}
+      <svg className="login-andes" viewBox="0 0 1440 320" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+        <path className="login-andes-cordillera" d="M0 320V228L90 206L170 222L260 184L340 204L430 176L520 198L600 172L1120 160L1200 186L1290 170L1370 194L1440 182V320Z" />
+        <path className="login-andes-illimani" d="M0 320V262L160 250L300 232L420 206L520 170L600 128L660 96L700 78L760 98L820 60L880 84L960 40L1040 90L1120 140L1220 180L1320 208L1440 222V320Z" />
+        <path className="login-andes-nieve" d="M610 122L660 96L700 78L760 98L820 60L880 84L960 40L1040 90L1090 120L1060 126L1030 112L1000 134L970 110L940 130L905 108L870 128L840 104L805 126L775 110L740 130L705 104L670 128L640 114Z" />
+        <path className="login-andes-colinas" d="M0 320V286L200 270L380 282L560 256L760 276L960 250L1160 272L1440 254V320Z" />
+      </svg>
+
+      <div className="login-theme">
         <ThemeToggle showLabel={true} />
       </div>
 
-      <div
-        className="w-full max-w-[860px] flex overflow-hidden"
-        style={{
-          backgroundColor: 'var(--ios-surface)',
-          borderRadius: 'var(--ios-radius-lg)',
-          boxShadow: 'var(--ios-shadow-md)',
-          minHeight: '500px',
-        }}
-      >
-        <div className="flex-1 p-10 md:p-12 flex flex-col justify-center">
-          <div className="flex items-center gap-3 mb-8">
-            <div
-              className="w-10 h-10 rounded-2xl flex items-center justify-center"
-              style={{ backgroundColor: 'var(--ios-blue)' }}
-            >
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
-                <path d="M12 3L2 8l10 5 10-5-10-5z" fill="white" opacity="0.9" />
-                <path d="M2 16l10 5 10-5" stroke="white" strokeWidth="2" strokeLinecap="round" fill="none" opacity="0.7" />
-                <path d="M2 12l10 5 10-5" stroke="white" strokeWidth="2" strokeLinecap="round" fill="none" />
-              </svg>
-            </div>
+      <main className="login-card">
+        <div className="login-brand">
+          <img src={escudo} alt='Escudo de la U.E. La Paz "A"' />
+          <div className="login-brand-name">U.E. La Paz &quot;A&quot;</div>
+          <div className="login-brand-sub">Sistema Académico</div>
+        </div>
+
+        {mode === 'login' && step === 1 ? (
+          <div className="login-heading">
+            <h1>{saludoSegunHora()}</h1>
+          </div>
+        ) : (
+          <div className="login-heading">
+            <h1>{titulo}</h1>
+            <p>{subtitulo}</p>
+          </div>
+        )}
+
+        {formMessage && <div className="login-alert login-alert--ok">{formMessage}</div>}
+
+        {mode === 'forgot-email' ? (
+          <form onSubmit={handleForgotEmail} className="login-form">
             <div>
-              <div className="text-[13px] font-bold" style={{ color: 'var(--ios-blue)' }}>
-                U.E. La Paz &quot;A&quot;
-              </div>
-              <div className="text-[11px]" style={{ color: 'var(--ios-secondary)' }}>
-                Sistema Académico 2026
-              </div>
-            </div>
-          </div>
-
-          <div className="mb-7">
-            <h1 className="text-[26px] font-bold mb-1" style={{ color: 'var(--ios-label)' }}>
-              {mode === 'forgot-email'
-                ? 'Recuperar contraseña'
-                : mode === 'forgot-reset'
-                  ? 'Verificar recuperación'
-                  : step === 1 ? 'Iniciar sesión' : requiresSetup ? 'Configurar 2FA' : 'Verificación en dos pasos'}
-            </h1>
-            <p className="text-[13px]" style={{ color: 'var(--ios-secondary)' }}>
-              {mode === 'forgot-email'
-                ? 'No se envía ningún correo; se usará el código de Authenticator.'
-                : mode === 'forgot-reset'
-                  ? 'Ingrese el código de 6 dígitos de su app y una nueva contraseña.'
-                    : step === 1
-                    ? 'Ingresa tus credenciales para acceder al sistema.'
-                    : requiresSetup
-                      ? 'Escanea el QR y confirma el código para activar 2FA.'
-                      : 'Abre tu app Authenticator y escribe el código actual.'}
-            </p>
-          </div>
-
-          {formMessage && (
-            <div
-              className="mb-5 text-[12px] font-medium px-4 py-3 rounded-xl"
-              style={{ backgroundColor: 'var(--ios-green-light)', color: 'var(--ios-green)' }}
-            >
-              {formMessage}
-            </div>
-          )}
-
-          {mode === 'forgot-email' ? (
-            <form onSubmit={handleForgotEmail} className="space-y-5">
-              <div>
-                <label className="block text-[12px] font-medium mb-1.5" style={{ color: 'var(--ios-secondary)' }}>
-                  Email de la cuenta
-                </label>
+              <label className="login-label" htmlFor="forgot-email">Email de la cuenta</label>
+              <div className="login-field">
+                <Mail size={17} className="login-field-icon" />
                 <input
+                  id="forgot-email"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="usuario@lapaz.edu.bo"
-                  className="ios-input"
+                  placeholder="ejemplo@gmail.com"
+                  className="login-input login-input--icon"
                   autoComplete="email"
                   autoFocus
                 />
-                <p className="text-[11px] mt-2" style={{ color: 'var(--ios-secondary)' }}>
-                  Si la cuenta existe y tiene 2FA activo, se solicitará el código de Authenticator. No se envía ningún correo.
-                </p>
               </div>
+              <p className="login-hint">
+                Si la cuenta existe y tiene 2FA activo, se solicitará el código de Authenticator. No se envía ningún correo.
+              </p>
+            </div>
 
-              {localError && (
-                <div
-                  className="text-[12px] font-medium px-4 py-3 rounded-xl"
-                  style={{ backgroundColor: 'var(--ios-red-light)', color: 'var(--ios-red)' }}
-                >
-                  {localError}
-                </div>
-              )}
+            {alertaError(localError)}
 
-              <div className="space-y-2">
-                <button type="submit" disabled={loading} className="ios-btn-primary w-full">
-                  {loading ? 'Verificando...' : 'Continuar'}
-                </button>
+            <div>
+              <button type="submit" disabled={loading} className="login-btn">
+                {loading ? 'Verificando...' : 'Continuar'}
+              </button>
+              <button type="button" onClick={resetForgot} className="login-back">
+                <ArrowLeft size={14} />
+                Volver al inicio
+              </button>
+            </div>
+          </form>
+        ) : mode === 'forgot-reset' ? (
+          <form onSubmit={handleResetPassword} className="login-form">
+            <div>
+              <label className="login-label" htmlFor="reset-code">Código de 6 dígitos</label>
+              <input
+                id="reset-code"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={resetCode}
+                onChange={(e) => setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="123456"
+                className="login-input login-input--code"
+                autoComplete="one-time-code"
+                autoFocus
+              />
+            </div>
+
+            <div>
+              <label className="login-label" htmlFor="reset-password">Nueva contraseña</label>
+              <div className="login-field">
+                <Lock size={17} className="login-field-icon" />
+                <input
+                  id="reset-password"
+                  type={showNewPassword ? 'text' : 'password'}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Mínimo 10 caracteres"
+                  className="login-input login-input--icon login-input--action"
+                  autoComplete="new-password"
+                />
                 <button
                   type="button"
-                  onClick={resetForgot}
-                  className="w-full flex items-center justify-center gap-1 text-[12px] font-semibold py-2"
-                  style={{ color: 'var(--ios-secondary)' }}
+                  onClick={() => setShowNewPassword((value) => !value)}
+                  className="login-eye"
+                  aria-label={showNewPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
                 >
-                  <ArrowLeft size={14} />
-                  Volver al inicio
+                  {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
-            </form>
-          ) : mode === 'forgot-reset' ? (
-            <form onSubmit={handleResetPassword} className="space-y-5">
-              <div>
-                <label className="block text-[12px] font-medium mb-1.5" style={{ color: 'var(--ios-secondary)' }}>
-                  Código de 6 dígitos
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={resetCode}
-                  onChange={(e) => setResetCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="123456"
-                  className="ios-input text-center text-2xl tracking-[0.45em]"
-                  autoComplete="one-time-code"
-                  autoFocus
-                />
-              </div>
+              <p className="login-hint">Debe tener al menos 10 caracteres, una letra y un número.</p>
+            </div>
 
-              <div>
-                <label className="block text-[12px] font-medium mb-1.5" style={{ color: 'var(--ios-secondary)' }}>
-                  Nueva contraseña
-                </label>
-                <div className="relative">
-                  <input
-                    type={showNewPassword ? 'text' : 'password'}
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Mínimo 10 caracteres"
-                    className="ios-input pr-12"
-                    autoComplete="new-password"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowNewPassword((value) => !value)}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 transition-colors"
-                    style={{ color: 'var(--ios-tertiary)' }}
-                    aria-label={showNewPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                  >
-                    {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
-                <p className="text-[11px] mt-2" style={{ color: 'var(--ios-secondary)' }}>
-                  Debe tener al menos 10 caracteres, una letra y un número.
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-[12px] font-medium mb-1.5" style={{ color: 'var(--ios-secondary)' }}>
-                  Confirmar nueva contraseña
-                </label>
+            <div>
+              <label className="login-label" htmlFor="reset-confirm">Confirmar nueva contraseña</label>
+              <div className="login-field">
+                <Lock size={17} className="login-field-icon" />
                 <input
+                  id="reset-confirm"
                   type={showNewPassword ? 'text' : 'password'}
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Repite la contraseña"
-                  className="ios-input"
+                  className="login-input login-input--icon"
                   autoComplete="new-password"
                 />
               </div>
+            </div>
 
-              {localError && (
-                <div
-                  className="text-[12px] font-medium px-4 py-3 rounded-xl"
-                  style={{ backgroundColor: 'var(--ios-red-light)', color: 'var(--ios-red)' }}
-                >
-                  {localError}
-                </div>
-              )}
+            {alertaError(localError)}
 
-              <div className="space-y-2">
-                <button type="submit" disabled={loading} className="ios-btn-primary w-full">
-                  {loading ? 'Actualizando...' : 'Restablecer contraseña'}
-                </button>
-                <button
-                  type="button"
-                  onClick={resetForgot}
-                  className="w-full flex items-center justify-center gap-1 text-[12px] font-semibold py-2"
-                  style={{ color: 'var(--ios-secondary)' }}
-                >
-                  <ArrowLeft size={14} />
-                  Cancelar
-                </button>
-              </div>
-            </form>
-          ) : step === 2 ? (
-            <form onSubmit={handleVerify2FA} className="space-y-5">
-              {requiresSetup && setupQr && (
-                <div className="text-center">
-                  <p className="text-[12px] font-semibold mb-3" style={{ color: 'var(--ios-label)' }}>
-                    Escanea este QR con Authenticator
-                  </p>
-                  <img
-                    src={setupQr}
-                    alt="QR para activar 2FA"
-                    className="w-48 h-48 mx-auto border rounded-2xl"
-                    style={{ borderColor: 'var(--ios-separator-2)' }}
-                  />
-                  {manualKey && (
-                    <code className="block text-[11px] font-mono break-all mt-3 px-3 py-2 rounded-xl" style={{ backgroundColor: 'var(--ios-bg)', color: 'var(--ios-label)' }}>
-                      {manualKey}
-                    </code>
-                  )}
-                </div>
-              )}
-              <div>
-                <label className="block text-[12px] font-medium mb-1.5" style={{ color: 'var(--ios-secondary)' }}>
-                  {requiresSetup ? 'Código de 6 dígitos de la app' : 'Código de 6 dígitos'}
-                </label>
+            <div>
+              <button type="submit" disabled={loading} className="login-btn">
+                {loading ? 'Actualizando...' : 'Restablecer contraseña'}
+              </button>
+              <button type="button" onClick={resetForgot} className="login-back">
+                <ArrowLeft size={14} />
+                Cancelar
+              </button>
+            </div>
+          </form>
+        ) : step === 3 ? (
+          <form onSubmit={handleNuevaClave} className="login-form">
+            <div>
+              <label className="login-label" htmlFor="primer-nueva">Nueva contraseña</label>
+              <div className="login-field">
+                <Lock size={17} className="login-field-icon" />
                 <input
-                  id="login-2fa"
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  value={code}
-                  onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="123456"
-                  className="ios-input text-center text-2xl tracking-[0.45em]"
-                  autoComplete="one-time-code"
+                  id="primer-nueva"
+                  type={showNewPassword ? 'text' : 'password'}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Mínimo 10 caracteres"
+                  className="login-input login-input--icon login-input--action"
+                  autoComplete="new-password"
                   autoFocus
                 />
-                <p className="text-[11px] mt-2" style={{ color: 'var(--ios-secondary)' }}>
-                  {requiresSetup
-                    ? 'Después de escanear, escribe el código actual de UE La Paz A para activarlo.'
-                    : 'El código expira cada 30 segundos. Si falla, espera el siguiente intento.'}
-                </p>
-              </div>
-
-              {(localError || error) && (
-                <div
-                  className="text-[12px] font-medium px-4 py-3 rounded-xl"
-                  style={{ backgroundColor: 'var(--ios-red-light)', color: 'var(--ios-red)' }}
-                >
-                  {localError || error}
-                </div>
-              )}
-
-              <div className="pt-1 space-y-2">
-                <button type="submit" disabled={loading || code.length !== 6} className="ios-btn-primary w-full">
-                  {loading
-                    ? requiresSetup ? 'Activando...' : 'Verificando...'
-                    : requiresSetup ? 'Confirmar y activar 2FA' : 'Verificar y entrar'}
-                </button>
-                <button
-                  type="button"
-                  onClick={resetLogin}
-                  className="w-full flex items-center justify-center gap-1 text-[12px] font-semibold py-2"
-                  style={{ color: 'var(--ios-secondary)' }}
-                >
-                  <ArrowLeft size={14} />
-                  Volver
+                <button type="button" onClick={() => setShowNewPassword((value) => !value)} className="login-eye"
+                  aria-label={showNewPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}>
+                  {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
-            </form>
-          ) : (
-            <form onSubmit={handleSubmit} className="space-y-5">
-              <div>
-                <label className="block text-[12px] font-medium mb-1.5" style={{ color: 'var(--ios-secondary)' }}>
-                  Email institucional
-                </label>
+              <p className="login-hint">Debe tener al menos 10 caracteres, una letra y un número.</p>
+            </div>
+            <div>
+              <label className="login-label" htmlFor="primer-repetir">Confirmar contraseña</label>
+              <div className="login-field">
+                <Lock size={17} className="login-field-icon" />
+                <input
+                  id="primer-repetir"
+                  type={showNewPassword ? 'text' : 'password'}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Repite la contraseña"
+                  className="login-input login-input--icon"
+                  autoComplete="new-password"
+                />
+              </div>
+            </div>
+            {alertaError(localError)}
+            <div>
+              <button type="submit" disabled={loading} className="login-btn">
+                {loading ? 'Guardando...' : 'Guardar y continuar'}
+              </button>
+              <button type="button" onClick={resetLogin} className="login-back">
+                <ArrowLeft size={14} />
+                Volver
+              </button>
+            </div>
+          </form>
+        ) : step === 2 ? (
+          <form onSubmit={handleVerify2FA} className="login-form">
+            {requiresSetup && setupQr && (
+              <div className="login-qr">
+                <p>Escanea este QR con Authenticator</p>
+                <img src={setupQr} alt="QR para activar 2FA" />
+                {manualKey && <code>{manualKey}</code>}
+              </div>
+            )}
+            <div>
+              <label className="login-label" htmlFor="login-2fa">
+                {requiresSetup ? 'Código de 6 dígitos de la app' : 'Código de 6 dígitos'}
+              </label>
+              <input
+                id="login-2fa"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                placeholder="123456"
+                className="login-input login-input--code"
+                autoComplete="one-time-code"
+                autoFocus
+              />
+              <p className="login-hint">
+                {requiresSetup
+                  ? 'Después de escanear, escribe el código actual de UE La Paz A para activarlo.'
+                  : 'El código expira cada 30 segundos. Si falla, espera el siguiente intento.'}
+              </p>
+            </div>
+
+            {alertaError(localError || error)}
+
+            <div>
+              <button type="submit" disabled={loading || code.length !== 6} className="login-btn">
+                {loading
+                  ? requiresSetup ? 'Activando...' : 'Verificando...'
+                  : requiresSetup ? 'Confirmar y activar 2FA' : 'Verificar y entrar'}
+              </button>
+              <button type="button" onClick={resetLogin} className="login-back">
+                <ArrowLeft size={14} />
+                Volver
+              </button>
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={handleSubmit} className="login-form">
+            <div>
+              <label className="login-label" htmlFor="login-email">Correo electrónico</label>
+              <div className="login-field">
+                <Mail size={17} className="login-field-icon" />
                 <input
                   id="login-email"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="usuario@lapaz.edu.bo"
-                  className="ios-input"
+                  placeholder="ejemplo@gmail.com"
+                  className="login-input login-input--icon"
                   autoComplete="email"
                 />
               </div>
+            </div>
 
-              <div>
-                <label className="block text-[12px] font-medium mb-1.5" style={{ color: 'var(--ios-secondary)' }}>
-                  Contraseña
-                </label>
-                <div className="relative">
-                  <input
-                    id="login-password"
-                    type={showPassword ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Tu contraseña"
-                    className="ios-input pr-12"
-                    autoComplete="current-password"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 transition-colors"
-                    style={{ color: 'var(--ios-tertiary)' }}
-                    aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                  >
-                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
-                  </button>
-                </div>
+            <div>
+              <label className="login-label" htmlFor="login-password">Contraseña</label>
+              <div className="login-field">
+                <Lock size={17} className="login-field-icon" />
+                <input
+                  id="login-password"
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Tu contraseña"
+                  className="login-input login-input--icon login-input--action"
+                  autoComplete="current-password"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="login-eye"
+                  aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
               </div>
-
-              <div className="text-right -mt-2">
+              <div style={{ textAlign: 'right', marginTop: 8 }}>
                 <button
                   type="button"
                   onClick={() => {
@@ -494,83 +521,28 @@ const Login = () => {
                     setLocalError('');
                     setFormMessage('');
                   }}
-                  className="text-[12px] font-semibold"
-                  style={{ color: 'var(--ios-blue)' }}
+                  className="login-link"
                 >
                   ¿Olvidaste tu contraseña?
                 </button>
               </div>
-
-              {(localError || error) && (
-                <div
-                  className="text-[12px] font-medium px-4 py-3 rounded-xl"
-                  style={{ backgroundColor: 'var(--ios-red-light)', color: 'var(--ios-red)' }}
-                >
-                  {localError || error}
-                </div>
-              )}
-
-              <div className="pt-1">
-                <button
-                  id="login-submit"
-                  type="submit"
-                  disabled={loading}
-                  className="ios-btn-primary w-full"
-                >
-                  {loading ? 'Validando...' : 'Ingresar al sistema'}
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
-
-        <div
-          className="hidden md:flex w-[38%] flex-col items-center justify-center relative overflow-hidden"
-          style={{ background: 'linear-gradient(145deg, var(--ios-blue) 0%, var(--ios-blue-dark) 100%)' }}
-        >
-          <div
-            className="absolute -top-12 -right-12 w-48 h-48 rounded-full"
-            style={{ backgroundColor: 'rgba(255,255,255,0.06)' }}
-          />
-          <div
-            className="absolute -bottom-16 -left-16 w-64 h-64 rounded-full"
-            style={{ backgroundColor: 'rgba(255,255,255,0.05)' }}
-          />
-
-          <div className="relative z-10 text-center px-8">
-            <div
-              className="w-20 h-20 rounded-3xl mx-auto mb-6 flex items-center justify-center"
-              style={{ backgroundColor: 'rgba(255,255,255,0.15)', backdropFilter: 'blur(10px)' }}
-            >
-              <svg width="44" height="44" viewBox="0 0 24 24" fill="none">
-                <path d="M12 3L2 8l10 5 10-5-10-5z" fill="white" opacity="0.95" />
-                <path d="M2 16l10 5 10-5" stroke="white" strokeWidth="1.8" strokeLinecap="round" fill="none" opacity="0.7" />
-                <path d="M2 12l10 5 10-5" stroke="white" strokeWidth="1.8" strokeLinecap="round" fill="none" />
-              </svg>
             </div>
 
-            <h2 className="text-white text-[18px] font-bold mb-2 leading-snug">
-              Gestión Académica
-            </h2>
-            <p className="text-[13px] leading-relaxed" style={{ color: 'rgba(255,255,255,0.7)' }}>
-              Unidad Educativa<br />La Paz &quot;A&quot; · Bolivia
-            </p>
+            {alertaError(localError || error)}
 
-            <div className="mt-8 space-y-2">
-              {[
-                'Registro de notas y asistencia',
-                'Predicción con IA · Random Forest',
-                'Acceso protegido con 2FA',
-              ].map((feat) => (
-                <div key={feat} className="flex items-center gap-2 text-[11px]" style={{ color: 'rgba(255,255,255,0.75)' }}>
-                  <div className="w-1.5 h-1.5 rounded-full bg-white opacity-60" />
-                  {feat}
-                </div>
-              ))}
-            </div>
+            <button id="login-submit" type="submit" disabled={loading} className="login-btn">
+              {loading ? 'Validando...' : 'Ingresar al sistema'}
+            </button>
+          </form>
+        )}
+
+        <div className="login-footer">
+          Unidad Educativa La Paz &quot;A&quot; · Bolivia
+          <div className="mt-1.5">
+            <Link to="/privacidad" className="login-footer-link">Política de privacidad</Link>
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 };

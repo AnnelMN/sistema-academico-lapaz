@@ -3,17 +3,23 @@ export const MENU_PROFESOR = [
   {
     title: 'Mi Panel',
     items: [
-      { label: 'Dashboard',       path: '/profesor',             dotHex: '#007AFF', exact: true },
-      { label: 'Registrar notas', path: '/profesor/notas',       dotHex: '#FF9500' },
-      { label: 'Asistencia',      path: '/profesor/asistencia',  dotHex: '#34C759' },
+      { label: 'Dashboard',       path: '/profesor', exact: true },
+      { label: 'Registrar notas', path: '/profesor/notas' },
+      { label: 'Asistencia',      path: '/profesor/asistencia' },
     ],
   },
   {
     title: 'Consultas',
     items: [
-      { label: 'Predicción IA',   path: '/profesor/predicciones', dotHex: '#AF52DE' },
-      { label: 'Mi horario',      path: '/profesor/horario',      dotHex: '#FF9500' },
-      { label: 'Reportes',        path: '/profesor/reportes',     dotHex: '#8E8E93' },
+      { label: 'Predicción IA',   path: '/profesor/predicciones' },
+      { label: 'Mi horario',      path: '/profesor/horario' },
+      { label: 'Reportes',        path: '/profesor/reportes' },
+    ],
+  },
+  {
+    title: 'Cuenta',
+    items: [
+      { label: 'Ajustes',         path: '/profesor/ajustes' },
     ],
   },
 ];

@@ -15,6 +15,11 @@ export const createMateria = async (materiaData) => {
   return response.data;
 };
 
+export const updateMateria = async (id, materiaData) => {
+  const response = await api.put(`/api/academico/materias/${encodeURIComponent(id)}`, materiaData);
+  return response.data;
+};
+
 export const getCursos = async () => {
   const response = await api.get('/api/academico/cursos');
   return response.data;
@@ -22,6 +27,17 @@ export const getCursos = async () => {
 
 export const createCurso = async (cursoData) => {
   const response = await api.post('/api/academico/cursos', cursoData);
+  return response.data;
+};
+
+// Estudiantes activos del curso (solo id y nombre)
+export const getEstudiantesCurso = async (id) => {
+  const response = await api.get(`/api/academico/cursos/${encodeURIComponent(id)}/estudiantes`);
+  return response.data;
+};
+
+export const updateCurso = async (id, cursoData) => {
+  const response = await api.put(`/api/academico/cursos/${encodeURIComponent(id)}`, cursoData);
   return response.data;
 };
 
@@ -36,7 +52,28 @@ export const getProgramaciones = async (cursoId = null) => {
   return response.data;
 };
 
-export const createProgramacion = async (programacionData) => {
-  const response = await api.post('/api/academico/programaciones', programacionData);
+// ── Horario por períodos ─────────────────────────────────────────────
+export const getHorarioCurso = async (cursoId) => {
+  const response = await api.get(`/api/academico/horarios/curso/${encodeURIComponent(cursoId)}`);
+  return response.data;
+};
+
+export const crearBloqueHorario = async (datos) => {
+  const response = await api.post('/api/academico/horarios/bloques', datos);
+  return response.data;
+};
+
+export const actualizarBloqueHorario = async (id, datos) => {
+  const response = await api.put(`/api/academico/horarios/bloques/${encodeURIComponent(id)}`, datos);
+  return response.data;
+};
+
+export const eliminarBloqueHorario = async (id) => {
+  const response = await api.delete(`/api/academico/horarios/bloques/${encodeURIComponent(id)}`);
+  return response.data;
+};
+
+export const guardarJornadaCurso = async (datos) => {
+  const response = await api.put('/api/academico/horarios/jornada', datos);
   return response.data;
 };

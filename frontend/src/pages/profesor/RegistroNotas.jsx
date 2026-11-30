@@ -1,38 +1,23 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Save, AlertCircle, CheckCircle, Info, Lock, Loader2 } from 'lucide-react';
+import { Save, AlertCircle, CheckCircle, Info, Loader2 } from 'lucide-react';
 import SidebarLayout from '../../components/layout/SidebarLayout';
 import PlanillaNotas from '../../components/notas/PlanillaNotas';
 import ConfiguradorCasillas from '../../components/notas/ConfiguradorCasillas';
+import ImportarExcel from '../../components/notas/ImportarExcel';
+import BotonRegistroExcel from '../../components/notas/BotonRegistroExcel';
+import CabeceraPlanilla from '../../components/notas/CabeceraPlanilla';
+import ResumenPlanilla from '../../components/notas/ResumenPlanilla';
+import { MENU_PROFESOR } from '../../constants/menuProfesor';
 import { getMisMaterias, getPeriodoActual, getPlanilla, guardarCalificaciones } from '../../services/notas.service';
-import { leerEntero, MAX_AUTOEVALUACION, MAX_CASILLA } from '../../utils/calculoNotas';
+import { leerEntero, leerCasilla, MAX_AUTOEVALUACION, MAX_CASILLA } from '../../utils/calculoNotas';
 
 // Registro de notas por casillas (escala SER 10 · SABER 45 · HACER 40 · AUTOEVALUACIÓN 5).
 // El docente configura sus casillas, califica cada una en la escala de su dimensión
 // (SER 0–10, SABER 0–45, HACER 0–40) y registra la autoevaluación (0 a 5).
 // Los subtotales y el total se ven al instante; al guardar, el servidor recalcula.
 
-const menuGroups = [
-  {
-    title: 'Mi Panel',
-    items: [
-      { label: 'Dashboard', path: '/profesor', dotColor: 'bg-[#60a5fa]' },
-      { label: 'Registrar notas', path: '/profesor/notas', dotColor: 'bg-[#fb923c]', exact: true },
-      { label: 'Asistencia', path: '/profesor/asistencia', dotColor: 'bg-[#34d399]' },
-    ],
-  },
-  {
-    title: 'Consultas',
-    items: [
-      { label: 'Predicción IA', path: '/profesor/predicciones', dotColor: 'bg-[#a78bfa]' },
-      { label: 'Mi horario', path: '/profesor/horario', dotColor: 'bg-[#fbbf24]' },
-      { label: 'Reportes', path: '/profesor/reportes', dotColor: 'bg-[#9ca3af]' },
-    ],
-  },
-];
-
 const ETIQUETA_TRIMESTRE = { 1: '1.er', 2: '2.º', 3: '3.er' };
 
-const fechaCorta = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
 const horaActual = () => new Date().toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' });
 
 // Quita del borrador las celdas de casillas que ya no existen (por ejemplo, una casilla quitada)
@@ -57,7 +42,7 @@ function calcularPendientes(planilla, cambios) {
       }
     } else {
       const [estudianteId, casillaId] = clave.split('|');
-      const valor = leerEntero(texto, maximoDe.get(casillaId) ?? 0);
+      const valor = leerCasilla(texto, maximoDe.get(casillaId) ?? 0); // entero, 'NP' o null
       if (Number.isNaN(valor)) { resultado.invalidos += 1; continue; }
       if (valor !== (porId.get(estudianteId)?.valores[casillaId] ?? null)) {
         resultado.calificaciones.push({ estudianteId, casillaId, valor });
@@ -122,7 +107,7 @@ export default function RegistroNotas() {
 
   const guardar = async () => {
     if (pendientes.invalidos > 0) {
-      setResultado({ tipo: 'error', texto: `Hay ${pendientes.invalidos} casilla(s) con valores no válidos (en rojo): SER 0 a 10, SABER 0 a 45, HACER 0 a 40; autoevaluación 0 a 5. Corrígelas para guardar.` });
+      setResultado({ tipo: 'error', texto: `Hay ${pendientes.invalidos} casilla(s) con valores no válidos (en rojo): SER 0 a 10, SABER 0 a 45, HACER 0 a 40 (o NP si no presentó); autoevaluación 0 a 5. Corrígelas para guardar.` });
       return;
     }
     if (cantidadCambios === 0) return;
@@ -147,42 +132,72 @@ export default function RegistroNotas() {
 
   const materiaActual = materias.find((m) => m.id === materiaId);
 
+  // Importación del Excel confirmada por el servidor: se muestra la planilla ya guardada
+  const alImportar = ({ guardadas, planilla: nueva }) => {
+    setPlanilla(nueva);
+    setCambios({});
+    setMensaje(null);
+    const partes = [`${guardadas.calificaciones} nota(s)`];
+    if (guardadas.autoevaluaciones) partes.push(`${guardadas.autoevaluaciones} autoevaluación(es)`);
+    setResultado({ tipo: 'exito', texto: `Excel importado correctamente: ${partes.join(' y ')} guardada(s) a las ${horaActual()}` });
+  };
+
   return (
     <SidebarLayout
-      menuGroups={menuGroups}
-      sidebarColor="bg-[#8B0000]"
-      headerTitle="Registro de Calificaciones"
-      headerSubtitle="Cada casilla sobre los puntos de su dimensión: SER 10 · SABER 45 · HACER 40 · AUTOEVALUACIÓN 5"
+      menuGroups={MENU_PROFESOR}
+      headerTitle="Registrar notas"
+      headerSubtitle="Planilla por casillas del trimestre"
     >
       <div className="space-y-5">
-        {/* Filtros */}
-        <div className="ios-card p-4 flex flex-wrap gap-4 items-end">
-          <div className="flex-1 min-w-[220px]">
-            <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>Materia y curso</label>
-            <select
-              value={materiaId}
-              disabled={hayBorrador}
-              onChange={(e) => { setMateriaId(e.target.value); setCambios({}); setMensaje(null); setResultado(null); }}
-              className="ios-input w-full text-[12px]"
-            >
-              {materias.map((m) => (
-                <option key={m.id} value={m.id}>{m.curso.nivel}° {m.curso.paralelo} — {m.materia.nombre}</option>
-              ))}
-            </select>
-          </div>
-          <div className="w-44">
-            <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>Trimestre</label>
-            <select
-              value={trimestre ?? planilla?.trimestre ?? ''}
-              disabled={hayBorrador || !planilla}
-              onChange={(e) => { setTrimestre(Number(e.target.value)); setCambios({}); setMensaje(null); setResultado(null); }}
-              className="ios-input w-full text-[12px]"
-            >
-              {[1, 2, 3].map((t) => (
-                <option key={t} value={t}>{ETIQUETA_TRIMESTRE[t]} trimestre{periodo?.trimestre === t ? ' (activo)' : ''}</option>
-              ))}
-            </select>
-          </div>
+        {/* Materia, trimestre, filtros y acciones */}
+        <CabeceraPlanilla
+          materia={materiaActual}
+          planilla={planilla}
+          cargando={cargando}
+          modo="edicion"
+          filtros={(
+            <>
+              <div className="flex-1 min-w-[220px]">
+                <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>Materia y curso</label>
+                <select
+                  value={materiaId}
+                  disabled={hayBorrador}
+                  onChange={(e) => { setMateriaId(e.target.value); setCambios({}); setMensaje(null); setResultado(null); }}
+                  className="ios-input w-full text-[12px]"
+                >
+                  {materias.map((m) => (
+                    <option key={m.id} value={m.id}>{m.curso.nivel}° {m.curso.paralelo} — {m.materia.nombre}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="w-44">
+                <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>Trimestre</label>
+                <select
+                  value={trimestre ?? planilla?.trimestre ?? ''}
+                  disabled={hayBorrador || !planilla}
+                  onChange={(e) => { setTrimestre(Number(e.target.value)); setCambios({}); setMensaje(null); setResultado(null); }}
+                  className="ios-input w-full text-[12px]"
+                >
+                  {[1, 2, 3].map((t) => (
+                    <option key={t} value={t}>{ETIQUETA_TRIMESTRE[t]} trimestre{periodo?.trimestre === t ? ' (activo)' : ''}</option>
+                  ))}
+                </select>
+              </div>
+            </>
+          )}
+        >
+          {planilla?.editable && !cargando && (
+            <ImportarExcel
+              materia={materiaActual}
+              trimestre={planilla.trimestre}
+              deshabilitado={hayBorrador || guardando}
+              motivo="Guarda o descarta las notas sin guardar antes de importar"
+              onImportado={alImportar}
+            />
+          )}
+          {materiaActual && (
+            <BotonRegistroExcel materia={materiaActual} className="ios-btn-ghost text-[12px] flex items-center gap-2" />
+          )}
           {planilla?.editable && (
             <button
               type="button"
@@ -193,22 +208,9 @@ export default function RegistroNotas() {
               <Save size={15} /> {guardando ? 'Guardando…' : `Guardar notas${cantidadCambios ? ` (${cantidadCambios})` : ''}`}
             </button>
           )}
-        </div>
+        </CabeceraPlanilla>
 
-        {/* Periodo y estado */}
-        {planilla && !cargando && (
-          <div className="flex flex-wrap items-center gap-3 text-[12px]" style={{ color: 'var(--ios-secondary)' }}>
-            <span>
-              {materiaActual ? `${materiaActual.materia.nombre} · ` : ''}Trimestre {planilla.trimestre}
-              {planilla.periodo ? ` · ${fechaCorta(planilla.periodo.fechaInicio)} al ${fechaCorta(planilla.periodo.fechaFin)}` : ' · sin fechas configuradas'}
-            </span>
-            {!planilla.editable && (
-              <span className="flex items-center gap-1 font-medium" style={{ color: 'var(--ios-orange)' }}>
-                <Lock size={13} /> {planilla.motivoNoEditable}
-              </span>
-            )}
-          </div>
-        )}
+        {!cargando && planilla.estudiantes?.length > 0 && <ResumenPlanilla planilla={planilla} />}
 
         {hayBorrador && (
           <div className="flex flex-wrap items-center gap-3 p-3 rounded-xl text-[12px]" style={{ backgroundColor: 'var(--ios-orange-light)', color: 'var(--ios-label)' }}>
@@ -240,7 +242,10 @@ export default function RegistroNotas() {
         )}
 
         {cargando && materiaId && (
-          <div className="ios-card p-8 text-center text-[13px]" style={{ color: 'var(--ios-secondary)' }}>Cargando planilla…</div>
+          <div className="flex flex-col items-center justify-center h-40 gap-3">
+            <Loader2 size={28} className="animate-spin" style={{ color: 'var(--ios-blue)' }} />
+            <p className="text-[13px] font-medium" style={{ color: 'var(--ios-secondary)' }}>Cargando planilla…</p>
+          </div>
         )}
 
         {!cargando && planilla.editable && (
@@ -295,11 +300,14 @@ export default function RegistroNotas() {
         )}
 
         {!cargando && (
-          <p className="text-[11px] leading-relaxed" style={{ color: 'var(--ios-tertiary)' }}>
-            Cada componente es el promedio de sus casillas, redondeado (0,5 sube); un 0 sí cuenta. Si a un estudiante le falta alguna
-            casilla, ese componente queda «Pend.» y la nota final muestra «Calificación pendiente» hasta completar SER, SABER, HACER y la
-            autoevaluación. La columna «Asist.» se calcula sola con las listas de asistencia (presente y justificado cuentan); sin listas no cuenta.
-          </p>
+          <div className="flex gap-3 p-4 rounded-2xl text-[11.5px] leading-relaxed" style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-label-2, var(--ios-label))' }}>
+            <Info size={16} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--ios-blue)' }} />
+            <p>
+              <strong>¿Cómo se calcula?</strong> Cada componente es el promedio de sus casillas, redondeado (0,5 sube); un 0 sí cuenta. Si a un estudiante le falta alguna
+              casilla, ese componente queda «Pend.» y la nota final muestra «Calificación pendiente» hasta completar SER, SABER, HACER y la
+              autoevaluación. La columna «Asist.» se calcula sola con las listas de asistencia (presente y justificado cuentan); sin listas no cuenta.
+            </p>
+          </div>
         )}
       </div>
     </SidebarLayout>

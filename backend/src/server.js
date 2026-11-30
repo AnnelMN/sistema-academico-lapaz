@@ -34,7 +34,8 @@ app.use(cors({ origin: origenesPermitidos() }));
 app.use('/api', limiteGeneral);
 app.use(
   ['/api/auth/login', '/api/auth/2fa/authenticate', '/api/auth/2fa/setup-authenticate',
-    '/api/auth/forgot-password', '/api/auth/reset-password'],
+    '/api/auth/forgot-password', '/api/auth/reset-password',
+    '/api/auth/primer-ingreso', '/api/auth/invitacion/verificar', '/api/auth/invitacion/aceptar'],
   limiteAutenticacion
 );
 // Límite explícito del cuerpo JSON: 1 MB alcanza para guardar de una sola vez
@@ -53,6 +54,8 @@ app.use('/api/notificaciones', notificacionesRoutes);
 app.use('/api/predicciones', prediccionesRoutes);
 app.use('/api/reportes', reportesRoutes);
 app.use('/api/auditoria', require('./routes/auditoria.routes'));
+app.use('/api/configuracion', require('./routes/configuracion.routes'));
+app.use('/api/perfil', require('./routes/perfil.routes'));
 
 // Global error handler
 app.use((err, req, res, next) => {
@@ -71,4 +74,10 @@ const PORT = process.env.PORT || 3000;
 
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
+  // Cola persistente de correos: revisa la BD periódicamente; tras un reinicio o un
+  // despliegue retoma los correos pendientes. Con EMAIL_MODO=desactivado no envía
+  // nada (solo el correo de prueba del Director).
+  const { iniciarTrabajador } = require('./services/correo/colaCorreos');
+  const { prepararEnvio, planificar } = require('./services/correo/notificacionesAcademicas');
+  iniciarTrabajador({ preparar: prepararEnvio, planificar });
 });

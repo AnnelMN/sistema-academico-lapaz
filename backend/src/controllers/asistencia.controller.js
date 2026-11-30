@@ -1,6 +1,6 @@
 const prisma = require('../lib/prisma');
 const { evaluarRiesgoEnSegundoPlano } = require('../services/riesgoService');
-const emailService = require('../services/emailService');
+const { avisarExcesoFaltas } = require('../services/correo/notificacionesAcademicas');
 const {
   esIdValido,
   verificarAccesoProgramacion,
@@ -12,22 +12,28 @@ const {
 const { recalcularNotas } = require('../services/calificacionService');
 const { accionDe, registrarCambios } = require('../services/auditoriaService');
 const qrAsistencia = require('../services/qrAsistenciaService');
+const { esDiaHabil: esFechaHabil, soloLectivas, periodosLectivos } = require('../lib/fechasLectivas');
 
-const ESTADOS_VALIDOS = new Set(['PRESENTE', 'AUSENTE', 'JUSTIFICADO']);
+// Códigos del registro oficial: P = PRESENTE, F = AUSENTE (falta), A = ATRASO, L = JUSTIFICADO (licencia)
+const ESTADOS_VALIDOS = new Set(['PRESENTE', 'AUSENTE', 'ATRASO', 'JUSTIFICADO']);
 const MAX_REGISTROS_POR_LISTA = 200;
 
-// Asistencia = (PRESENTE + JUSTIFICADO) / registros × 100 (el justificado cuenta como asistencia)
+// Asistencia = (PRESENTE + JUSTIFICADO + ATRASO) / registros × 100: solo la falta
+// resta y solo ella cuenta para el límite de faltas. (En la casilla de SER el
+// atraso vale 2/3: ver calificacionService.valorAsistencia.)
 const contarAsistencia = (registros) => {
   const presentes = registros.filter(a => a.estado === 'PRESENTE').length;
   const justificados = registros.filter(a => a.estado === 'JUSTIFICADO').length;
+  const atrasos = registros.filter(a => a.estado === 'ATRASO').length;
   const faltas = registros.filter(a => a.estado === 'AUSENTE').length;
   const total = registros.length;
   return {
     presentes,
     justificados,
+    atrasos,
     faltas,
     total,
-    porcentaje: total > 0 ? ((presentes + justificados) / total) * 100 : null,
+    porcentaje: total > 0 ? ((presentes + justificados + atrasos) / total) * 100 : null,
   };
 };
 
@@ -91,8 +97,8 @@ exports.getEstudiantesConAsistencia = async (req, res) => {
         return d >= fechaInicio && d <= fechaFin;
       });
 
-      // Estadísticas del trimestre (el justificado cuenta como asistencia)
-      const stats = contarAsistencia(todasLasAsistencias);
+      // Estadísticas del trimestre (licencia y atraso cuentan como asistencia)
+      const stats = contarAsistencia(todasLasAsistencias.filter((a) => esFechaHabil(a.fecha)));   // fechas lectivas
 
       return {
         id: est.id,
@@ -102,6 +108,7 @@ exports.getEstudiantesConAsistencia = async (req, res) => {
         totalRegistros: stats.total,
         presentes: stats.presentes,
         justificados: stats.justificados,
+        atrasos: stats.atrasos,
         faltas: stats.faltas,
         porcentajeAsistencia: stats.porcentaje === null ? null : Math.round(stats.porcentaje), // null = sin registros aún
         trimestre: periodo?.trimestre ?? null,
@@ -165,65 +172,23 @@ async function procesarTrasRegistro(materiaProgramadaId, periodo, estudianteIds)
 
   for (const estudianteId of estudianteIds) {
     try {
-      // 1. Obtener datos del estudiante
-      const estudiante = await prisma.estudiante.findUnique({
-        where: { id: estudianteId },
-        include: { usuario: true }
-      });
-      if (!estudiante) continue;
-
-      // 2. Faltas del estudiante en esta materia (para el aviso de exceso de faltas)
-      const asistencias = await prisma.asistencia.findMany({
+      // 1. Faltas del estudiante en esta materia (para el aviso de exceso de faltas)
+      const asistencias = soloLectivas(await prisma.asistencia.findMany({
         where: { estudianteId, materiaProgramadaId }
-      });
+      }), await periodosLectivos(prisma));   // solo fechas lectivas
       const faltas = contarAsistencia(asistencias).faltas;
 
-      // 3. Verificar exceso de faltas
-      if (faltas > limiteFaltas && estudiante.emailTutor) {
-        const yaNotificado = await prisma.notificacion.findFirst({
-          where: {
-            estudianteId,
-            tipo: 'EXCESO_FALTAS',
-            estadoEnvio: 'ENVIADO'
-          }
+      // 2. Exceso de faltas: el aviso va a la cola persistente de correos
+      //    (uno por estudiante, materia y gestión; nunca se repite)
+      if (faltas > limiteFaltas) {
+        const programacion = await prisma.materiaProgramada.findUnique({
+          where: { id: materiaProgramadaId },
+          select: { gestion: true, materia: { select: { nombre: true } } },
         });
-        if (!yaNotificado) {
-          try {
-            const programacion = await prisma.materiaProgramada.findUnique({
-              where: { id: materiaProgramadaId },
-              include: { materia: true }
-            });
-            const materiaNombre = programacion?.materia?.nombre || 'General';
-
-            await emailService.enviarAlertaInasistencia(
-              estudiante.usuario.nombre,
-              materiaNombre,
-              faltas,
-              limiteFaltas,
-              estudiante.emailTutor
-            );
-            await prisma.notificacion.create({
-              data: {
-                estudianteId,
-                tipo: 'EXCESO_FALTAS',
-                emailDestino: estudiante.emailTutor,
-                estadoEnvio: 'ENVIADO',
-                mensaje: `Exceso de faltas: ${faltas}/${limiteFaltas} en ${materiaNombre}`
-              }
-            });
-          } catch (emailError) {
-            console.error('Error enviando correo EXCESO_FALTAS:', emailError.message);
-            await prisma.notificacion.create({
-              data: {
-                estudianteId,
-                tipo: 'EXCESO_FALTAS',
-                emailDestino: estudiante.emailTutor || 'desconocido',
-                estadoEnvio: 'FALLIDO',
-                mensaje: 'No se pudo enviar el correo de alerta' // el detalle técnico queda solo en el log del servidor
-              }
-            }).catch(() => {});
-          }
-        }
+        await avisarExcesoFaltas({
+          estudianteId, materiaProgramadaId, gestion: programacion?.gestion,
+          materia: programacion?.materia?.nombre || 'General', faltas, limite: limiteFaltas,
+        });
       }
     } catch (estError) {
       console.error(`Error procesando estudiante ${estudianteId}:`, estError.message);
@@ -267,7 +232,7 @@ exports.registrarAsistencia = async (req, res) => {
       return res.status(400).json({ error: `Máximo ${MAX_REGISTROS_POR_LISTA} estudiantes por lista` });
     }
     if (!registros.every(r => ESTADOS_VALIDOS.has(r.estado))) {
-      return res.status(400).json({ error: 'Estado inválido: use PRESENTE, AUSENTE o JUSTIFICADO' });
+      return res.status(400).json({ error: 'Estado inválido: use PRESENTE, AUSENTE (falta), ATRASO o JUSTIFICADO (licencia)' });
     }
 
     // Reglas de fecha: válida, de lunes a viernes, no futura y dentro del trimestre activo

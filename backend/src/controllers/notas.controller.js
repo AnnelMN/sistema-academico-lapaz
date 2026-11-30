@@ -6,7 +6,10 @@ const {
   cargarContexto, calcularDesdeContexto, recalcularNotas, valorAsistencia,
 } = require('../services/calificacionService');
 const { evaluarRiesgoEnSegundoPlano } = require('../services/riesgoService');
-const { accionDe, registrarCambios } = require('../services/auditoriaService');
+const { registrarCambios } = require('../services/auditoriaService');
+const registroExcel = require('../services/registroExcelService');
+const importacion = require('../services/importacionExcelService');
+const { escribirCalificaciones } = require('../services/guardadoNotasService');
 
 // ════════════════════════════════════════════════════════════════════
 // Notas por casillas (escala SER 10 · SABER 45 · HACER 40 · AUTOEVALUACIÓN 5)
@@ -15,6 +18,9 @@ const { accionDe, registrarCambios } = require('../services/auditoriaService');
 //   GET  /api/notas/planilla          PROFESOR (las suyas) · DIRECTOR (solo ver)
 //   PUT  /api/notas/casillas          solo PROFESOR, trimestre activo
 //   PUT  /api/notas/calificaciones    solo PROFESOR, trimestre activo
+//   GET  /api/notas/registro-excel    PROFESOR (las suyas) · DIRECTOR: registro oficial .xlsm
+//   POST /api/notas/importar-excel/vista-previa   solo PROFESOR, trimestre activo (no guarda)
+//   POST /api/notas/importar-excel/confirmar      solo PROFESOR, trimestre activo
 // ════════════════════════════════════════════════════════════════════
 
 const MAX_NOMBRE_CASILLA = 60;
@@ -59,16 +65,23 @@ async function prepararAcceso(user, materiaProgramadaId, { paraEscribir }) {
   return { programacion, activo, trimestreActivo };
 }
 
+// Valores de las casillas para la planilla: «NP» si el docente marcó «no presentó»
+const valoresParaPlanilla = (ctx, estudianteId) => {
+  const np = ctx.noPresentadosPorEstudiante?.get(estudianteId);
+  return Object.fromEntries([...(ctx.valoresPorEstudiante.get(estudianteId) || [])]
+    .map(([casillaId, valor]) => [casillaId, np?.has(casillaId) ? 'NP' : valor]));
+};
+
 // Fila de un estudiante DESACTIVADO (solo la ve el Director): su nota guardada,
 // congelada como historial, sin recalcular.
 const filaHistorica = (ctx, e) => {
   const nota = ctx.notasPorEstudiante.get(e.id);
-  const asistencia = ctx.asistenciaPorEstudiante.get(e.id) || { presentes: 0, justificados: 0, ausentes: 0, total: 0 };
+  const asistencia = ctx.asistenciaPorEstudiante.get(e.id) || { presentes: 0, justificados: 0, atrasos: 0, ausentes: 0, total: 0 };
   return {
     id: e.id,
     nombre: e.usuario.nombre,
     activo: false,
-    valores: Object.fromEntries(ctx.valoresPorEstudiante.get(e.id) || []),
+    valores: valoresParaPlanilla(ctx, e.id),
     asistencia: { ...asistencia, valor: valorAsistencia(asistencia) },
     autoevaluacion: nota?.autoevaluacion ?? null,
     // null = pendiente (o sin nota): nunca se inventa un 0
@@ -107,12 +120,12 @@ async function construirPlanilla(materiaProgramadaId, trimestre, { editable, mot
     estudiantes: ctx.estudiantes.filter((e) => incluirInactivos || e.usuario.activo).map((e) => {
       if (!e.usuario.activo) return filaHistorica(ctx, e);
       const calculo = calcularDesdeContexto(ctx, e.id);
-      const asistencia = ctx.asistenciaPorEstudiante.get(e.id) || { presentes: 0, justificados: 0, ausentes: 0, total: 0 };
+      const asistencia = ctx.asistenciaPorEstudiante.get(e.id) || { presentes: 0, justificados: 0, atrasos: 0, ausentes: 0, total: 0 };
       return {
         id: e.id,
         nombre: e.usuario.nombre,
         activo: true,
-        valores: Object.fromEntries(ctx.valoresPorEstudiante.get(e.id) || []),
+        valores: valoresParaPlanilla(ctx, e.id),
         asistencia: { ...asistencia, valor: calculo.asistencia },
         autoevaluacion: calculo.autoevaluacion,
         ser: calculo.ser,
@@ -145,6 +158,8 @@ exports.getMisMaterias = async (req, res) => {
         materia: true,
         curso: true,
         docente: { include: { usuario: { select: { nombre: true } } } },
+        // Horas de clase por períodos (para «Mi horario» y el panel del profesor)
+        bloques: { select: { id: true, dia: true, periodoInicio: true, cantidad: true } },
       },
     });
 
@@ -191,6 +206,97 @@ exports.getPlanilla = async (req, res) => {
     res.json(planilla);
   } catch (error) {
     responderError(res, error, 'getPlanilla');
+  }
+};
+
+// ── GET /api/notas/registro-excel?materiaProgramadaId= ───────────────
+// Registro oficial de la materia (los 3 trimestres) en .xlsm, con el formato
+// del registro pedagógico de la institución. Mismos permisos que la planilla.
+exports.exportarRegistro = async (req, res) => {
+  try {
+    const { materiaProgramadaId } = req.query;
+    await prepararAcceso(req.user, materiaProgramadaId, { paraEscribir: false });
+    const { buffer, nombreArchivo } = await registroExcel.generarRegistroMateria(materiaProgramadaId);
+    res.set({
+      'Content-Type': registroExcel.TIPO_MIME,
+      'Content-Disposition': `attachment; filename="${nombreArchivo}"`,
+      'Cache-Control': 'no-store',
+    });
+    res.send(buffer);
+  } catch (error) {
+    if (error instanceof registroExcel.ErrorRegistro) return res.status(error.status).json({ error: error.message });
+    responderError(res, error, 'exportarRegistro');
+  }
+};
+
+// ── Importación del registro oficial llenado en Excel ────────────────
+// El cuerpo es el archivo (application/octet-stream, máx. 5 MB); los parámetros
+// van en la URL. Solo el docente de la materia y en el trimestre activo.
+const responderErrorImportacion = (res, error, contexto) => {
+  if (error instanceof importacion.ErrorImportacion) return res.status(error.status).json({ error: error.message });
+  return responderError(res, error, contexto);
+};
+
+async function leerArchivoImportado(req) {
+  const { materiaProgramadaId } = req.query;
+  const acceso = await prepararAcceso(req.user, materiaProgramadaId, { paraEscribir: true });
+  if (!Buffer.isBuffer(req.body) || !req.body.length) throw new ErrorValidacion(400, 'No se recibió ningún archivo');
+  const extraido = importacion.extraerRegistro(importacion.leerLibro(req.body), acceso.trimestreActivo);
+  return { materiaProgramadaId, ...acceso, extraido };
+}
+
+// POST /api/notas/importar-excel/vista-previa?materiaProgramadaId=
+// Lee y valida el archivo y lo compara con lo guardado. NO guarda nada.
+exports.vistaPreviaImportacion = async (req, res) => {
+  try {
+    const { materiaProgramadaId, programacion, trimestreActivo, extraido } = await leerArchivoImportado(req);
+    const estado = await importacion.cargarEstado(materiaProgramadaId, trimestreActivo, programacion);
+    res.json(importacion.analizar(extraido, estado));
+  } catch (error) {
+    responderErrorImportacion(res, error, 'vistaPreviaImportacion');
+  }
+};
+
+// POST /api/notas/importar-excel/confirmar?materiaProgramadaId=&huella=&importarAutoevaluacion=true|false
+// Vuelve a validar el MISMO archivo y guarda. Si alguien cambió las notas después
+// de la vista previa (la huella no coincide), no guarda y pide repetirla.
+exports.confirmarImportacion = async (req, res) => {
+  try {
+    const { huella } = req.query;
+    const importarAutoevaluacion = req.query.importarAutoevaluacion === 'true';
+    if (typeof huella !== 'string' || !/^[a-f0-9]{64}$/.test(huella)) {
+      throw new ErrorValidacion(400, 'Falta la vista previa: vuelva a revisar el archivo antes de confirmar');
+    }
+    const { materiaProgramadaId, programacion, trimestreActivo, extraido } = await leerArchivoImportado(req);
+
+    let resultado;
+    await prisma.$transaction(async (tx) => {
+      const estado = await importacion.cargarEstado(materiaProgramadaId, trimestreActivo, programacion, tx);
+      if (estado.huella !== huella) {
+        throw new ErrorValidacion(409, 'Las notas de esta materia cambiaron después de la vista previa. Revise el archivo otra vez antes de importar.');
+      }
+      const plan = importacion.analizar(extraido, estado);
+      const bloquean = importacion.erroresQueBloquean(plan, importarAutoevaluacion);
+      if (bloquean.length) {
+        throw new ErrorValidacion(422, `El archivo tiene ${bloquean.length} error(es); corríjalos y vuelva a intentarlo.`, { errores: bloquean });
+      }
+      if (!importacion.hayCambios(plan, importarAutoevaluacion)) {
+        throw new ErrorValidacion(400, 'El archivo no tiene notas nuevas ni cambios respecto a lo guardado');
+      }
+      resultado = await importacion.aplicarPlan(tx, plan, estado, {
+        materiaProgramadaId, programacion, usuarioId: req.user.id, importarAutoevaluacion,
+      });
+    }, OPCIONES_TRANSACCION);
+
+    evaluarRiesgoEnSegundoPlano(resultado.afectados.filter((id) => resultado.resultados.get(id)),
+      { materiaProgramadaId, trimestre: trimestreActivo, origen: 'notas' });
+
+    res.json({
+      guardadas: resultado.guardadas,
+      planilla: await construirPlanilla(materiaProgramadaId, trimestreActivo, { editable: true, programacion }),
+    });
+  } catch (error) {
+    responderErrorImportacion(res, error, 'confirmarImportacion');
   }
 };
 
@@ -383,8 +489,9 @@ exports.guardarCalificaciones = async (req, res) => {
       if (!casilla) throw new ErrorValidacion(400, 'La casilla no pertenece a esta materia y trimestre');
       if (casilla.esAsistencia) throw new ErrorValidacion(400, 'La casilla de asistencia se calcula automáticamente y no se puede editar');
       const maximo = MAX_CASILLA[casilla.dimension];
-      if (c.valor !== null && !esEnteroEnRango(c.valor, 0, maximo)) {
-        throw new ErrorValidacion(400, `Las casillas de ${casilla.dimension} deben ser números enteros entre 0 y ${maximo}`);
+      // «NP» = no presentó (cuenta como 0 y avisa al tutor)
+      if (c.valor !== null && c.valor !== 'NP' && !esEnteroEnRango(c.valor, 0, maximo)) {
+        throw new ErrorValidacion(400, `Las casillas de ${casilla.dimension} deben ser números enteros entre 0 y ${maximo}, o NP (no presentó)`);
       }
       const par = `${c.estudianteId}|${c.casillaId}`;
       if (pares.has(par)) throw new ErrorValidacion(400, 'Hay calificaciones repetidas para el mismo estudiante y casilla');
@@ -405,68 +512,10 @@ exports.guardarCalificaciones = async (req, res) => {
 
     let resultados;
     await prisma.$transaction(async (tx) => {
-      // Valores anteriores, para la auditoría (quién cambió qué y desde qué valor)
-      const [previas, notasPrevias] = await Promise.all([
-        tx.calificacionCasilla.findMany({
-          where: { casillaId: { in: [...new Set(calificaciones.map((c) => c.casillaId))] }, estudianteId: { in: afectados } },
-          select: { casillaId: true, estudianteId: true, valor: true },
-        }),
-        tx.nota.findMany({
-          where: { materiaProgramadaId, trimestre, estudianteId: { in: [...autoPorEstudiante.keys()] } },
-          select: { estudianteId: true, autoevaluacion: true },
-        }),
-      ]);
-      const valorPrevio = new Map(previas.map((p) => [`${p.estudianteId}|${p.casillaId}`, p.valor]));
-      const autoPrevias = new Map(notasPrevias.map((n) => [n.estudianteId, n.autoevaluacion]));
-
-      const cambios = [];
-      const aGuardar = [];
-      const aBorrar = [];
-      for (const c of calificaciones) {
-        const anterior = valorPrevio.get(`${c.estudianteId}|${c.casillaId}`) ?? null;
-        if (anterior === c.valor) continue;
-        if (c.valor === null) aBorrar.push(c);
-        else aGuardar.push(c);
-        cambios.push({
-          entidad: 'CALIFICACION_CASILLA', accion: accionDe(anterior, c.valor), entidadId: c.casillaId,
-          materiaProgramadaId, estudianteId: c.estudianteId, usuarioId: req.user.id,
-          valorAnterior: anterior === null ? null : { valor: anterior, trimestre },
-          valorNuevo: c.valor === null ? null : { valor: c.valor, trimestre },
-        });
-      }
-      for (const [estudianteId, valor] of autoPorEstudiante) {
-        const anterior = autoPrevias.get(estudianteId) ?? null;
-        if (anterior === valor) continue;
-        cambios.push({
-          entidad: 'AUTOEVALUACION', accion: accionDe(anterior, valor),
-          materiaProgramadaId, estudianteId, usuarioId: req.user.id,
-          valorAnterior: anterior === null ? null : { valor: anterior, trimestre },
-          valorNuevo: valor === null ? null : { valor, trimestre },
-        });
-      }
-
-      // Todas las casillas en 1 o 2 consultas (antes, una por casilla: muy lento con la BD remota)
-      if (aBorrar.length) {
-        await tx.calificacionCasilla.deleteMany({
-          where: { OR: aBorrar.map((c) => ({ casillaId: c.casillaId, estudianteId: c.estudianteId })) },
-        });
-      }
-      if (aGuardar.length) {
-        await tx.$executeRaw`
-          INSERT INTO calificaciones_casilla (id, "casillaId", "estudianteId", valor, "registradoPorId", "creadoEn", "actualizadoEn")
-          SELECT gen_random_uuid()::text, t.c, t.e, t.v, ${req.user.id}, now(), now()
-          FROM unnest(${aGuardar.map((c) => c.casillaId)}::text[], ${aGuardar.map((c) => c.estudianteId)}::text[], ${aGuardar.map((c) => c.valor)}::int[]) AS t(c, e, v)
-          ON CONFLICT ("casillaId", "estudianteId") DO UPDATE SET
-            valor = EXCLUDED.valor, "registradoPorId" = EXCLUDED."registradoPorId", "actualizadoEn" = now()`;
-      }
-      // Se recalcula a TODO el curso: calificar por primera vez una casilla hace
-      // que cuente (con 0) también para quienes aún no tienen nota en ella.
-      resultados = await recalcularNotas(materiaProgramadaId, trimestre, {
-        autoevaluaciones: autoPorEstudiante,
-        cliente: tx,
-        programacion,
-      });
-      await registrarCambios(tx, cambios);
+      ({ resultados } = await escribirCalificaciones(tx, {
+        materiaProgramadaId, trimestre, programacion, usuarioId: req.user.id,
+        calificaciones, autoPorEstudiante, afectados,
+      }));
     }, OPCIONES_TRANSACCION);
 
     // Riesgo (pausado mientras IA_HABILITADA no sea "true"): usa todas las materias

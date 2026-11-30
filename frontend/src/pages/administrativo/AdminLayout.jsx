@@ -1,34 +1,37 @@
-import React from 'react';
 import { Outlet } from 'react-router-dom';
 import SidebarLayout from '../../components/layout/SidebarLayout';
 
-const AdminLayout = () => {
-  const menuGroups = [
-    {
-      title: 'General',
-      items: [
-        { label: 'Dashboard',       path: '/administrativo',               dotHex: '#007AFF', exact: true },
-      ]
-    },
-      {
-        title: 'Gestión',
-        items: [
-          { label: 'Cursos', path: '/administrativo/cursos', dotHex: '#FF9500' },
-          { label: 'Materias', path: '/administrativo/materias', dotHex: '#FF9500' },
-          { label: 'Horarios', path: '/administrativo/horarios', dotHex: '#34C759' },
-        ]
-      }
-  ];
+const menuGroups = [
+  {
+    title: 'General',
+    items: [
+      { label: 'Dashboard', path: '/administrativo', exact: true },
+    ]
+  },
+  {
+    title: 'Gestión',
+    items: [
+      { label: 'Cursos',   path: '/administrativo/cursos' },
+      { label: 'Materias', path: '/administrativo/materias' },
+      { label: 'Horarios', path: '/administrativo/horarios' },
+    ]
+  },
+  {
+    title: 'Cuenta',
+    items: [
+      { label: 'Ajustes', path: '/administrativo/ajustes' },
+    ]
+  }
+];
 
-  return (
-    <SidebarLayout
-      menuGroups={menuGroups}
-      headerTitle="Panel Administrativo"
-      headerSubtitle="U.E. La Paz 'A' · Gestión 2026"
-    >
-      <Outlet />
-    </SidebarLayout>
-  );
-};
+const AdminLayout = () => (
+  <SidebarLayout
+    menuGroups={menuGroups}
+    headerTitle="Panel Administrativo"
+    headerSubtitle='Unidad Educativa La Paz "A"'
+  >
+    <Outlet />
+  </SidebarLayout>
+);
 
 export default AdminLayout;

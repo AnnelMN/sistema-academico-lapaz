@@ -1,57 +1,26 @@
-import React, { useState, useEffect } from 'react';
-import { BrainCircuit, AlertTriangle, Info, CheckCircle, Activity, BookOpen } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { BrainCircuit, BookOpen, Activity, Loader2, Lightbulb, Info, CalendarRange } from 'lucide-react';
 import estudianteService from '../../services/estudiante.service';
 import PrediccionNoDisponible from '../../components/PrediccionNoDisponible';
+import Anillo from '../../components/panel/Anillo';
 import { prediccionNoDisponible } from '../../constants/ia';
+import { NIVELES_RIESGO } from '../../constants/riesgo';
 
-const riesgoConfig = {
-  RIESGO_ALTO: {
-    iconBg: 'var(--ios-red-light)',
-    iconColor: 'var(--ios-red)',
-    icon: AlertTriangle,
-    titulo: 'Riesgo Alto',
-    color: 'var(--ios-red)',
-    cardBg: 'var(--ios-red-light)',
-    mensaje: 'El modelo indica una alta probabilidad de reprobación. Es urgente tomar medidas para mejorar tus notas y asistencia.',
-    dotColor: 'var(--ios-red)',
-  },
-  RIESGO_MEDIO: {
-    iconBg: 'var(--ios-orange-light)',
-    iconColor: 'var(--ios-orange)',
-    icon: Info,
-    titulo: 'Riesgo Medio',
-    color: 'var(--ios-orange)',
-    cardBg: 'var(--ios-orange-light)',
-    mensaje: 'Presta atención a tu rendimiento. Estás en el límite y podrías reprobar si no mantienes la constancia.',
-    dotColor: 'var(--ios-orange)',
-  },
-  SIN_RIESGO: {
-    iconBg: 'var(--ios-green-light)',
-    iconColor: 'var(--ios-green)',
-    icon: CheckCircle,
-    titulo: 'Sin Riesgo',
-    color: 'var(--ios-green)',
-    cardBg: 'var(--ios-green-light)',
-    mensaje: '¡Excelente trabajo! Continúa con este nivel de dedicación.',
-    dotColor: 'var(--ios-green)',
-  },
-  SIN_EVALUAR: {
-    iconBg: 'var(--ios-bg)',
-    iconColor: 'var(--ios-tertiary)',
-    icon: BrainCircuit,
-    titulo: 'Aún no evaluado',
-    color: 'var(--ios-secondary)',
-    cardBg: 'var(--ios-bg)',
-    mensaje: 'El modelo no tiene suficientes datos aún para generar una predicción en este trimestre.',
-    dotColor: 'var(--ios-tertiary)',
-  },
+const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
+
+// Mensaje de cada categoría: qué significa, sin alarmar (la predicción es orientativa)
+const MENSAJE = {
+  RIESGO_ALTO: 'El modelo estima que podrías terminar el año con 3 o más áreas reprobadas. Todavía estás a tiempo: con apoyo de tus profesores y más constancia puedes cambiarlo.',
+  RIESGO_MEDIO: 'El modelo estima que podrías terminar el año con 1 o 2 áreas reprobadas. Presta atención a las materias más bajas y a tu asistencia.',
+  SIN_RIESGO: 'El modelo estima que terminarás el año sin áreas reprobadas. ¡Buen trabajo! Continúa con este nivel de dedicación.',
+  SIN_EVALUAR: 'El modelo aún no tiene suficientes datos para generar una predicción en este trimestre.',
 };
 
-const recomendaciones = {
+const RECOMENDACIONES = {
   RIESGO_ALTO: [
     'Habla con tus profesores para identificar las áreas exactas donde necesitas reforzar.',
-    'No faltes a más clases; la inasistencia es un factor crítico en el modelo predictivo.',
-    'Se enviará una notificación a tus tutores para buscar apoyo en conjunto.',
+    'No faltes a más clases: la asistencia es uno de los factores que más pesan.',
+    'Se avisará a tu tutor por correo para buscar apoyo en conjunto.',
   ],
   RIESGO_MEDIO: [
     'Organiza un horario de estudio extra en casa.',
@@ -67,22 +36,39 @@ const Prediccion = () => {
   const [prediccion, setPrediccion] = useState(null);
   const [loading, setLoading]       = useState(true);
 
-  useEffect(() => { cargarPrediccion(); }, []);
+  useEffect(() => {
+    const cargarPrediccion = async () => {
+      try {
+        setPrediccion(await estudianteService.getMiPrediccion());
+      } catch (err) {
+        console.error(err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    cargarPrediccion();
+  }, []);
 
-  const cargarPrediccion = async () => {
-    try {
-      setPrediccion(await estudianteService.getMiPrediccion());
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const encabezado = (
+    <div className="ios-card p-5 flex items-start gap-3">
+      <span className="w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0"
+        style={{ backgroundColor: tinte('#8B5CF6'), color: '#8B5CF6' }}>
+        <BrainCircuit size={20} />
+      </span>
+      <div>
+        <h2 className="text-[18px] font-extrabold leading-tight" style={{ color: 'var(--ios-label)' }}>Mi predicción de rendimiento</h2>
+        <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--ios-secondary)' }}>
+          Una estimación orientativa a partir de tus notas y tu asistencia
+        </p>
+      </div>
+    </div>
+  );
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-48">
-        <div className="text-[14px]" style={{ color: 'var(--ios-secondary)' }}>Analizando datos académicos...</div>
+      <div className="flex flex-col items-center justify-center h-64 gap-3">
+        <Loader2 size={30} className="animate-spin" style={{ color: 'var(--ios-blue)' }} />
+        <p className="text-[13px] font-medium" style={{ color: 'var(--ios-secondary)' }}>Cargando tu predicción...</p>
       </div>
     );
   }
@@ -90,159 +76,115 @@ const Prediccion = () => {
   if (prediccionNoDisponible(prediccion)) {
     return (
       <div className="space-y-5 max-w-4xl">
-        <div>
-          <h2 className="text-[20px] font-bold" style={{ color: 'var(--ios-label)' }}>
-            Mi Predicción de Rendimiento
-          </h2>
-        </div>
+        {encabezado}
         <PrediccionNoDisponible />
       </div>
     );
   }
 
   const nivel = prediccion?.nivelRiesgo || 'SIN_EVALUAR';
-  const cfg = riesgoConfig[nivel] || riesgoConfig.SIN_EVALUAR;
-  const Icon = cfg.icon;
-  const sinEvaluar = !prediccion || nivel === 'SIN_EVALUAR';
-  const recoms = recomendaciones[nivel] || [];
+  const cfg = NIVELES_RIESGO[nivel];
+  const sinEvaluar = !prediccion || !cfg;
+  const color = cfg?.color || 'var(--ios-secondary)';
+  const Icono = cfg?.icon || BrainCircuit;
+  const confianza = sinEvaluar ? null : Math.round((prediccion.probabilidad ?? 0) * 100);
+  const promedio = sinEvaluar || prediccion.promedioNotas === null || prediccion.promedioNotas === undefined ? null : Math.round(prediccion.promedioNotas);
+  const asistencia = sinEvaluar || prediccion.porcentajeAsistencia === null || prediccion.porcentajeAsistencia === undefined ? null : Math.round(prediccion.porcentajeAsistencia);
 
   return (
     <div className="space-y-5 max-w-4xl">
+      {encabezado}
 
-      <div>
-        <h2 className="text-[20px] font-bold" style={{ color: 'var(--ios-label)' }}>
-          Mi Predicción de Rendimiento
-        </h2>
-        <p className="text-[13px] mt-0.5" style={{ color: 'var(--ios-secondary)' }}>
-          Análisis predictivo basado en Machine Learning con tu historial y asistencia.
-        </p>
-      </div>
-
-      {/* Main card */}
-      <div
-        className="ios-card p-6 flex flex-col md:flex-row gap-6 items-start md:items-center"
-        style={{ backgroundColor: cfg.cardBg }}
-      >
-        <div
-          className="w-14 h-14 rounded-3xl flex items-center justify-center flex-shrink-0"
-          style={{ backgroundColor: 'rgba(255,255,255,0.8)' }}
-        >
-          <Icon size={28} style={{ color: cfg.iconColor }} />
-        </div>
-
-        <div className="flex-1">
-          <div className="text-[10px] font-semibold uppercase tracking-widest mb-1"
-            style={{ color: 'var(--ios-secondary)' }}>
-            Estado actual · IA
-          </div>
-          <h3 className="text-[26px] font-bold mb-2 leading-none" style={{ color: cfg.color }}>
-            {cfg.titulo}
-          </h3>
-          <p className="text-[13px] leading-relaxed max-w-2xl" style={{ color: 'var(--ios-label-2)' }}>
-            {cfg.mensaje}
-          </p>
-        </div>
-
-        {!sinEvaluar && (
-          <div
-            className="rounded-2xl p-5 text-center min-w-[130px]"
-            style={{ backgroundColor: 'rgba(255,255,255,0.8)' }}
-          >
-            <div className="text-[11px] font-semibold uppercase tracking-wider mb-1"
-              style={{ color: 'var(--ios-secondary)' }}>
-              Probabilidad
+      {/* Resultado */}
+      <div className="ios-card overflow-hidden">
+        <div className="h-1.5" style={{ backgroundColor: color }} />
+        <div className="p-6 flex flex-col md:flex-row gap-6 items-start md:items-center">
+          <span className="w-16 h-16 rounded-3xl flex items-center justify-center flex-shrink-0" style={{ color, backgroundColor: tinte(color, 14) }}>
+            <Icono size={30} />
+          </span>
+          <div className="flex-1">
+            <div className="text-[10px] font-bold uppercase tracking-widest mb-1" style={{ color: 'var(--ios-secondary)' }}>
+              Mi nivel de riesgo · orientativo
             </div>
-            <div className="text-[30px] font-bold leading-none" style={{ color: cfg.color }}>
-              {(prediccion.probabilidad * 100).toFixed(1)}%
-            </div>
-            <div className="text-[10px] mt-1" style={{ color: 'var(--ios-tertiary)' }}>de reprobación</div>
+            <h3 className="text-[26px] font-extrabold mb-2 leading-none" style={{ color }}>
+              {cfg?.label || 'Aún no evaluado'}
+            </h3>
+            <p className="text-[13px] leading-relaxed max-w-2xl" style={{ color: 'var(--ios-label)' }}>
+              {MENSAJE[nivel] || MENSAJE.SIN_EVALUAR}
+            </p>
           </div>
-        )}
+          {confianza !== null && (
+            <div className="flex items-center gap-3 rounded-2xl p-4" style={{ backgroundColor: 'var(--ios-bg)' }}>
+              <div className="relative">
+                <Anillo valor={confianza} color={color} tamano={64} />
+                <span className="absolute inset-0 flex items-center justify-center text-[13px] font-extrabold" style={{ color: 'var(--ios-label)' }}>
+                  {confianza}%
+                </span>
+              </div>
+              <div className="max-w-[120px]">
+                <div className="text-[11px] font-bold" style={{ color: 'var(--ios-label)' }}>Confianza del modelo</div>
+                <div className="text-[10.5px] leading-snug mt-0.5" style={{ color: 'var(--ios-tertiary)' }}>Qué tan seguro está de esta categoría</div>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {!sinEvaluar && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-
           {/* Factores */}
           <div className="ios-card p-5">
-            <h4 className="text-[13px] font-semibold mb-4 flex items-center gap-2" style={{ color: 'var(--ios-label)' }}>
-              <BrainCircuit size={15} style={{ color: 'var(--ios-blue)' }} />
-              Factores analizados
+            <h4 className="text-[14px] font-bold mb-4 flex items-center gap-2" style={{ color: 'var(--ios-label)' }}>
+              <BrainCircuit size={16} style={{ color: '#8B5CF6' }} /> Datos que usó el modelo
             </h4>
             <div className="space-y-5">
-              <div>
-                <div className="flex justify-between items-end mb-2">
-                  <div className="flex items-center gap-2 text-[12px] font-medium" style={{ color: 'var(--ios-label)' }}>
-                    <BookOpen size={13} style={{ color: 'var(--ios-secondary)' }} />
-                    Promedio de Notas
+              {[
+                { icon: BookOpen, texto: 'Promedio de todas tus materias', valor: promedio, sufijo: ' pts', barra: promedio, colorBarra: promedio !== null && promedio < 51 ? 'var(--ios-red)' : 'var(--ios-blue)' },
+                { icon: Activity, texto: 'Asistencia general', valor: asistencia, sufijo: '%', barra: asistencia, colorBarra: asistencia !== null && asistencia < 80 ? 'var(--ios-orange)' : 'var(--ios-green)' },
+              ].map(({ icon: I, texto, valor, sufijo, barra, colorBarra }) => (
+                <div key={texto}>
+                  <div className="flex justify-between items-end mb-2">
+                    <div className="flex items-center gap-2 text-[12px] font-semibold" style={{ color: 'var(--ios-label)' }}>
+                      <I size={14} style={{ color: 'var(--ios-secondary)' }} /> {texto}
+                    </div>
+                    <div className="text-[14px] font-extrabold" style={{ color: 'var(--ios-label)' }}>{valor === null ? '—' : `${valor}${sufijo}`}</div>
                   </div>
-                  <div className="text-[13px] font-bold" style={{ color: 'var(--ios-label)' }}>
-                    {prediccion.promedioNotas?.toFixed(1)} pts
-                  </div>
-                </div>
-                <div className="h-2 w-full rounded-full overflow-hidden" style={{ backgroundColor: 'var(--ios-separator)' }}>
-                  <div
-                    className="h-full rounded-full"
-                    style={{
-                      width: `${Math.min(prediccion.promedioNotas, 100)}%`,
-                      backgroundColor: prediccion.promedioNotas < 51 ? 'var(--ios-red)' : 'var(--ios-blue)',
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex justify-between items-end mb-2">
-                  <div className="flex items-center gap-2 text-[12px] font-medium" style={{ color: 'var(--ios-label)' }}>
-                    <Activity size={13} style={{ color: 'var(--ios-secondary)' }} />
-                    Asistencia Global
-                  </div>
-                  <div className="text-[13px] font-bold" style={{ color: 'var(--ios-label)' }}>
-                    {prediccion.porcentajeAsistencia?.toFixed(1)}%
+                  <div className="h-2 w-full rounded-full overflow-hidden" style={{ backgroundColor: 'var(--ios-separator-2)' }}>
+                    {barra !== null && <div className="h-full rounded-full" style={{ width: `${Math.min(barra, 100)}%`, backgroundColor: colorBarra }} />}
                   </div>
                 </div>
-                <div className="h-2 w-full rounded-full overflow-hidden" style={{ backgroundColor: 'var(--ios-separator)' }}>
-                  <div
-                    className="h-full rounded-full"
-                    style={{
-                      width: `${Math.min(prediccion.porcentajeAsistencia, 100)}%`,
-                      backgroundColor: prediccion.porcentajeAsistencia < 80 ? 'var(--ios-orange)' : 'var(--ios-green)',
-                    }}
-                  />
+              ))}
+              {prediccion.trimestre && (
+                <div className="flex items-center gap-2 text-[12px]" style={{ color: 'var(--ios-secondary)' }}>
+                  <CalendarRange size={14} /> Trimestre analizado: <strong style={{ color: 'var(--ios-label)' }}>{prediccion.trimestre}</strong>
                 </div>
-              </div>
+              )}
             </div>
-
-            <div
-              className="mt-5 p-3 rounded-xl text-[11px] leading-relaxed"
-              style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-blue)' }}
-            >
-              <strong>Nota técnica:</strong> Este cálculo utiliza el algoritmo Random Forest comparando tu
-              rendimiento histórico con el de gestiones pasadas. Trimestre analizado: <strong>{prediccion.trimestre}</strong>.
+            <div className="mt-5 p-3 rounded-xl text-[11px] leading-relaxed flex gap-2" style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-label)' }}>
+              <Info size={14} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--ios-blue)' }} />
+              <span>
+                Se calcula con un modelo de aprendizaje automático (Random Forest) a partir de tu promedio y asistencia en todas tus materias,
+                las áreas que hoy repruebas, tu curso y el trimestre. Es una orientación: tus profesores y el director toman las decisiones.
+              </span>
             </div>
           </div>
 
           {/* Recomendaciones */}
           <div className="ios-card p-5">
-            <h4 className="text-[13px] font-semibold mb-4" style={{ color: 'var(--ios-label)' }}>
-              Recomendaciones del sistema
+            <h4 className="text-[14px] font-bold mb-4 flex items-center gap-2" style={{ color: 'var(--ios-label)' }}>
+              <Lightbulb size={16} style={{ color: 'var(--ios-orange)' }} /> Recomendaciones
             </h4>
-            <ul className="space-y-3">
-              {recoms.map((rec, i) => (
-                <li key={i} className="flex gap-2.5 text-[12px]" style={{ color: 'var(--ios-label-2)' }}>
-                  <div
-                    className="w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0"
-                    style={{ backgroundColor: cfg.dotColor }}
-                  />
+            <ul className="space-y-2.5">
+              {(RECOMENDACIONES[nivel] || []).map((rec) => (
+                <li key={rec} className="flex gap-3 p-3 rounded-xl text-[12.5px] leading-relaxed" style={{ backgroundColor: 'var(--ios-bg)', color: 'var(--ios-label)' }}>
+                  <span className="w-1.5 h-1.5 rounded-full mt-2 flex-shrink-0" style={{ backgroundColor: color }} />
                   {rec}
                 </li>
               ))}
             </ul>
           </div>
-
         </div>
       )}
-
     </div>
   );
 };

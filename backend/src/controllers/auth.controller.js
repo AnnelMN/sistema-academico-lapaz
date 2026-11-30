@@ -6,6 +6,7 @@ const QRCode = require('qrcode');
 const prisma = require('../lib/prisma');
 const { cifrar, descifrar } = require('../lib/cifrado');
 const { esContrasenaRobusta, MENSAJE_CONTRASENA, COSTO_BCRYPT } = require('../lib/validaciones');
+const acceso = require('../services/accesoService');
 
 // Huella del hash de la contraseña para el token de recuperación: un HMAC que
 // no revela nada del hash (antes se enviaban sus primeros 16 caracteres) y que
@@ -61,6 +62,46 @@ const limpiarIntentos = () => {
 };
 setInterval(limpiarIntentos, 10 * 60 * 1000).unref();
 
+// Segundo paso del inicio de sesión (verificación en dos pasos obligatoria):
+// pide el código TOTP o, si aún no la activó, entrega el QR para activarla.
+async function pasoDosFactores(user) {
+  // PASO 1 de 2FA: si tiene 2FA activo, emitir pre-token corto y pedir código TOTP.
+  if (user.twoFactorEnabled) {
+    const tempToken = jwt.sign(
+      { id: user.id, purpose: '2fa-pending' },
+      process.env.JWT_SECRET,
+      { expiresIn: '5m' }
+    );
+    return { requires2FA: true, tempToken };
+  }
+
+  const secret = speakeasy.generateSecret({
+    name: `UE La Paz A (${user.email})`,
+    issuer: 'UE La Paz A',
+    length: 32,
+  });
+
+  await prisma.usuario.update({
+    where: { id: user.id },
+    data: { twoFactorSecret: cifrar(secret.base32), twoFactorEnabled: false },
+  });
+
+  const qrDataUrl = await QRCode.toDataURL(secret.otpauth_url);
+  const tempToken = jwt.sign(
+    { id: user.id, purpose: '2fa-setup-pending' },
+    process.env.JWT_SECRET,
+    { expiresIn: '10m' }
+  );
+
+  return {
+    requiresSetup2FA: true,
+    tempToken,
+    qrDataUrl,
+    manualKey: secret.base32,
+  };
+
+}
+
 const login = async (req, res) => {
   try {
     const { email, password } = req.body;
@@ -110,69 +151,71 @@ const login = async (req, res) => {
       console.error('No se pudo actualizar el costo del hash:', err.message);
     }
 
-    // PASO 1 de 2FA: si tiene 2FA activo, emitir pre-token corto y pedir código TOTP.
-    if (user.twoFactorEnabled) {
+    // Contraseña temporal (creada por la Dirección): antes de la verificación en
+    // dos pasos, la persona debe crear su contraseña personal
+    if (user.debeCambiarPassword) {
+      if (user.passwordTemporalExpira && user.passwordTemporalExpira < new Date()) {
+        return res.status(401).json({ error: 'La contraseña temporal venció. Pida una nueva a la Dirección.' });
+      }
       const tempToken = jwt.sign(
-        { id: user.id, purpose: '2fa-pending' },
+        { id: user.id, purpose: 'password-change-pending', tv: user.tokenVersion },
         process.env.JWT_SECRET,
-        { expiresIn: '5m' }
+        { expiresIn: '10m' }
       );
-      return res.json({ requires2FA: true, tempToken });
+      return res.json({ requiresPasswordChange: true, tempToken });
     }
 
-    const secret = speakeasy.generateSecret({
-      name: `UE La Paz A (${user.email})`,
-      issuer: 'UE La Paz A',
-      length: 32,
-    });
-
-    await prisma.usuario.update({
-      where: { id: user.id },
-      data: { twoFactorSecret: cifrar(secret.base32), twoFactorEnabled: false },
-    });
-
-    const qrDataUrl = await QRCode.toDataURL(secret.otpauth_url);
-    const tempToken = jwt.sign(
-      { id: user.id, purpose: '2fa-setup-pending' },
-      process.env.JWT_SECRET,
-      { expiresIn: '10m' }
-    );
-
-    return res.json({
-      requiresSetup2FA: true,
-      tempToken,
-      qrDataUrl,
-      manualKey: secret.base32,
-    });
-
-    const payload = {
-      id: user.id,
-      rol: user.rol,
-      email: user.email,
-      tv: user.tokenVersion,
-    };
-
-    const token = jwt.sign(
-      payload,
-      process.env.JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRES_IN || '8h' }
-    );
-
-    res.json({
-      token,
-      user: {
-        id: user.id,
-        nombre: user.nombre,
-        email: user.email,
-        rol: user.rol,
-        estudianteId: user.estudiante?.id,
-        docenteId: user.docente?.id,
-      }
-    });
-
+    return res.json(await pasoDosFactores(user));
   } catch (error) {
     console.error('Login error:', error);
     res.status(500).json({ error: 'Server error during login' });
+  }
+};
+
+// POST /api/auth/primer-ingreso — { tempToken, nuevaPassword }
+// Primer inicio de sesión con contraseña temporal: crea la contraseña personal y
+// continúa con la verificación en dos pasos.
+const primerIngreso = async (req, res) => {
+  try {
+    const { tempToken, nuevaPassword } = req.body || {};
+    let decoded;
+    try {
+      decoded = jwt.verify(String(tempToken || ''), process.env.JWT_SECRET, { algorithms: ['HS256'] });
+    } catch {
+      return res.status(401).json({ error: 'La sesión para crear la contraseña venció. Inicie sesión otra vez.' });
+    }
+    if (decoded.purpose !== 'password-change-pending' || !decoded.id) return res.status(401).json({ error: 'Solicitud no válida' });
+    const actual = await prisma.usuario.findUnique({ where: { id: decoded.id }, select: { tokenVersion: true } });
+    if (!actual || actual.tokenVersion !== decoded.tv) return res.status(401).json({ error: 'La solicitud ya no es válida. Inicie sesión otra vez.' });
+    const user = await acceso.cambiarContrasenaInicial(decoded.id, nuevaPassword);
+    return res.json(await pasoDosFactores(user));
+  } catch (error) {
+    if (error instanceof acceso.ErrorAcceso) return res.status(error.status).json({ error: error.message });
+    console.error('Error en el primer ingreso:', error.message);
+    return res.status(500).json({ error: 'No se pudo guardar la contraseña' });
+  }
+};
+
+// POST /api/auth/invitacion/verificar — { token } → nombre y correo de la cuenta
+const verificarInvitacion = async (req, res) => {
+  try {
+    res.json(await acceso.verificarInvitacion(req.body?.token));
+  } catch (error) {
+    if (error instanceof acceso.ErrorAcceso) return res.status(error.status).json({ error: error.message });
+    console.error('Error al verificar la invitación:', error.message);
+    return res.status(500).json({ error: 'No se pudo verificar la invitación' });
+  }
+};
+
+// POST /api/auth/invitacion/aceptar — { token, password } (un solo uso)
+const aceptarInvitacion = async (req, res) => {
+  try {
+    const r = await acceso.aceptarInvitacion(req.body?.token, req.body?.password);
+    res.json({ ok: true, email: r.email, mensaje: 'Contraseña creada. Ya puede iniciar sesión.' });
+  } catch (error) {
+    if (error instanceof acceso.ErrorAcceso) return res.status(error.status).json({ error: error.message });
+    console.error('Error al aceptar la invitación:', error.message);
+    return res.status(500).json({ error: 'No se pudo crear la contraseña' });
   }
 };
 
@@ -186,7 +229,7 @@ const authenticate = async (req, res) => {
 
     let decoded;
     try {
-      decoded = jwt.verify(tempToken, process.env.JWT_SECRET);
+      decoded = jwt.verify(tempToken, process.env.JWT_SECRET, { algorithms: ['HS256'] });
     } catch {
       return res.status(401).json({ error: 'Sesión 2FA expirada, inicia de nuevo' });
     }
@@ -255,7 +298,7 @@ const setupAuthenticate = async (req, res) => {
 
     let decoded;
     try {
-      decoded = jwt.verify(tempToken, process.env.JWT_SECRET);
+      decoded = jwt.verify(tempToken, process.env.JWT_SECRET, { algorithms: ['HS256'] });
     } catch {
       return res.status(401).json({ error: 'Sesión expirada, ingrese de nuevo' });
     }
@@ -363,7 +406,7 @@ const resetPassword = async (req, res) => {
 
     let decoded;
     try {
-      decoded = jwt.verify(tempToken, process.env.JWT_SECRET);
+      decoded = jwt.verify(tempToken, process.env.JWT_SECRET, { algorithms: ['HS256'] });
     } catch {
       return res.status(401).json({ error: 'Sesión expirada, solicite recuperación de nuevo' });
     }
@@ -400,7 +443,7 @@ const resetPassword = async (req, res) => {
     await prisma.usuario.update({
       where: { id: user.id },
       // Nueva contraseña → se cierran todas las sesiones abiertas
-      data: { password: await bcrypt.hash(newPassword, COSTO_BCRYPT), tokenVersion: { increment: 1 } },
+      data: { password: await bcrypt.hash(newPassword, COSTO_BCRYPT), tokenVersion: { increment: 1 }, debeCambiarPassword: false, passwordTemporalExpira: null },
     });
 
     clearFailures(passwordResetAttempts, resetKey);
@@ -452,6 +495,9 @@ const cerrarSesiones = async (req, res) => {
 };
 
 module.exports = {
+  primerIngreso,
+  verificarInvitacion,
+  aceptarInvitacion,
   cerrarSesiones,
   login,
   authenticate,

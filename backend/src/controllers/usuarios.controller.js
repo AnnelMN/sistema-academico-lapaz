@@ -1,21 +1,41 @@
-const bcrypt = require('bcryptjs');
 const prisma = require('../lib/prisma');
 const { esIdValido } = require('../lib/acceso');
 const {
-  MENSAJE_CONTRASENA, COSTO_BCRYPT, normalizarEmail, esContrasenaRobusta, normalizarNombre, esRolGestionable,
+  normalizarEmail, normalizarNombre, esRolGestionable,
 } = require('../lib/validaciones');
+const {
+  ErrorEspecialidad, materiasElegidas, datosCrearDocente, datosActualizarDocente,
+} = require('../services/especialidadService');
+const acceso = require('../services/accesoService');
+const { enviarInvitacion } = require('../services/correo/correosCuenta');
+const config = require('../config/correo');
 
 // Gestión de usuarios (solo DIRECTOR; ver usuarios.routes.js).
 // - El Director crea Docentes (PROFESOR), Administrativos y Estudiantes; no puede
 //   crear otro Director ni asignar ese rol.
-// - Las contraseñas se guardan SOLO como hash bcrypt y nunca se devuelven: el
-//   Director puede asignar una nueva, pero no ver la actual de nadie.
-// - Estudiante: curso y correo del tutor obligatorios. Docente: especialidad.
+// - El Director NO escribe contraseñas: al crear una cuenta elige enviar una
+//   INVITACIÓN por correo (la persona crea su contraseña con un enlace de un solo
+//   uso, 72 h) o generar una CONTRASEÑA TEMPORAL única (se muestra una sola vez,
+//   vence en 72 h y obliga a crear una personal al primer ingreso). Las contraseñas
+//   se guardan SOLO como hash bcrypt y nunca se devuelven (ver accesoService.js).
+// - Estudiante: curso y correo del tutor obligatorios.
+// - Docente: su especialidad son las materias que dicta (una o varias), elegidas de
+//   las materias registradas (`materiasIds`). El texto `especialidad` se completa
+//   con sus nombres. Por compatibilidad se acepta aún `especialidad` como texto.
 // - No se cambia el rol de un Estudiante o Docente (sus notas, asistencia o
 //   materias dependen de ese perfil): se crea un usuario nuevo.
 // - Desactivar no borra nada: el usuario no puede ingresar, deja de aparecer en
 //   las listas del docente y su historial académico se conserva.
 // El Director no puede cambiar su propio rol ni desactivar su propia cuenta.
+
+// Género (lo registra la Dirección; para el estudiante es la columna SEXO del registro oficial)
+const GENEROS = ['FEMENINO', 'MASCULINO', 'OTRO', 'PREFIERO_NO_DECIR'];
+const generoValido = (valor) => {
+  if (valor === undefined) return undefined;
+  if (valor === null || valor === '') return null;
+  if (!GENEROS.includes(valor)) throw new ErrorUsuario(400, 'Género no válido');
+  return valor;
+};
 
 const ETIQUETA_ROL = { PROFESOR: 'Docente', ADMINISTRATIVO: 'Administrativo', ESTUDIANTE: 'Estudiante', DIRECTOR: 'Director' };
 
@@ -25,13 +45,19 @@ const SELECT_USUARIO = {
   email: true,
   rol: true,
   activo: true,
+  genero: true,
   estudiante: {
     select: {
       emailTutor: true,
       curso: { select: { id: true, nivel: true, paralelo: true } },
     },
   },
-  docente: { select: { especialidad: true } },
+  docente: {
+    select: {
+      especialidad: true,
+      especialidades: { select: { materia: { select: { id: true, nombre: true, nivel: true, niveles: true } } } },
+    },
+  },
 };
 
 const esEmailDuplicado = (error) => error?.code === 'P2002';
@@ -65,7 +91,7 @@ function emailTutorValido(valor, emailEstudiante) {
 }
 
 const responderError = (res, error, contexto, mensaje) => {
-  if (error instanceof ErrorUsuario) return res.status(error.status).json({ error: error.message });
+  if (error instanceof ErrorUsuario || error instanceof ErrorEspecialidad) return res.status(error.status).json({ error: error.message });
   if (esEmailDuplicado(error)) return res.status(409).json({ error: 'Ya existe un usuario con ese correo' });
   console.error(`Error en ${contexto}:`, error);
   return res.status(500).json({ error: mensaje });
@@ -75,10 +101,11 @@ const responderError = (res, error, contexto, mensaje) => {
 const getUsuarios = async (req, res) => {
   try {
     const usuarios = await prisma.usuario.findMany({
-      select: { ...SELECT_USUARIO, creadoEn: true },
+      select: { ...SELECT_USUARIO, creadoEn: true, debeCambiarPassword: true, passwordTemporalExpira: true },
       orderBy: { creadoEn: 'desc' },
     });
-    res.json(usuarios);
+    const estados = await acceso.estadosDeAcceso(usuarios);
+    res.json(usuarios.map(({ debeCambiarPassword, passwordTemporalExpira, ...u }) => ({ ...u, acceso: estados.get(u.id) })));
   } catch (error) {
     responderError(res, error, 'getUsuarios', 'Error al obtener los usuarios');
   }
@@ -90,12 +117,16 @@ const createUsuario = async (req, res) => {
     const body = req.body || {};
     const nombre = normalizarNombre(body.nombre);
     const email = normalizarEmail(body.email);
-    const { password, rol } = body;
+    const { rol } = body;
+    const metodo = body.acceso === 'TEMPORAL' ? 'TEMPORAL' : 'INVITACION';
 
     if (!nombre) throw new ErrorUsuario(400, 'El nombre es obligatorio (máximo 100 caracteres)');
     if (!email) throw new ErrorUsuario(400, 'El correo electrónico no es válido');
     if (!esRolGestionable(rol)) throw new ErrorUsuario(400, 'Rol inválido: puede crear Docentes, Administrativos o Estudiantes');
-    if (!esContrasenaRobusta(password)) throw new ErrorUsuario(400, MENSAJE_CONTRASENA);
+    if (body.password !== undefined) throw new ErrorUsuario(400, 'La contraseña no se escribe al crear la cuenta: elija enviar una invitación o generar una contraseña temporal');
+    if (metodo === 'INVITACION' && config.modo() === 'desactivado') {
+      throw new ErrorUsuario(409, 'El envío de correos está desactivado: no se puede enviar la invitación. Elija «Contraseña temporal».');
+    }
 
     const existente = await prisma.usuario.findUnique({ where: { email }, select: { id: true } });
     if (existente) throw new ErrorUsuario(409, 'Ya existe un usuario con ese correo');
@@ -103,9 +134,12 @@ const createUsuario = async (req, res) => {
     const data = {
       nombre,
       email,
-      password: await bcrypt.hash(password, COSTO_BCRYPT),
+      // Contraseña aleatoria que nadie conoce hasta que la persona cree la suya
+      password: await acceso.contrasenaInutilizable(),
       rol,
     };
+    const genero = generoValido(body.genero);
+    if (genero) data.genero = genero;
 
     if (rol === 'ESTUDIANTE') {
       const curso = await cursoValido(body.cursoId);
@@ -117,13 +151,19 @@ const createUsuario = async (req, res) => {
         },
       };
     } else if (rol === 'PROFESOR') {
-      const especialidad = normalizarEspecialidad(body.especialidad);
-      if (!especialidad) throw new ErrorUsuario(400, 'La especialidad del docente es obligatoria (máximo 100 caracteres)');
-      data.docente = { create: { especialidad } };
+      if (body.materiasIds !== undefined) {
+        data.docente = { create: datosCrearDocente(await materiasElegidas(prisma, body.materiasIds)) };
+      } else {
+        // Compatibilidad: especialidad como texto (scripts y seeds anteriores)
+        const especialidad = normalizarEspecialidad(body.especialidad);
+        if (!especialidad) throw new ErrorUsuario(400, 'Elige al menos una materia que dicte el docente.');
+        data.docente = { create: { especialidad } };
+      }
     }
 
     const nuevo = await prisma.usuario.create({ data, select: SELECT_USUARIO });
-    res.status(201).json(nuevo);
+    res.set('Cache-Control', 'no-store');
+    res.status(201).json({ ...nuevo, acceso: await darAcceso(nuevo, metodo, req.user.id) });
   } catch (error) {
     responderError(res, error, 'createUsuario', 'Error al crear el usuario');
   }
@@ -147,6 +187,8 @@ const updateUsuario = async (req, res) => {
     if (!actual) throw new ErrorUsuario(404, 'Usuario no encontrado');
 
     const updateData = {};
+    const genero = generoValido(body.genero);
+    if (genero !== undefined) updateData.genero = genero;
 
     if (body.nombre !== undefined && body.nombre !== '') {
       const nombre = normalizarNombre(body.nombre);
@@ -181,9 +223,9 @@ const updateUsuario = async (req, res) => {
       updateData.rol = body.rol;
     }
 
+    // El Director ya no asigna contraseñas: usa «Contraseña temporal» o «Reenviar invitación»
     if (body.password !== undefined && body.password !== '') {
-      if (!esContrasenaRobusta(body.password)) throw new ErrorUsuario(400, MENSAJE_CONTRASENA);
-      updateData.password = await bcrypt.hash(body.password, COSTO_BCRYPT);
+      throw new ErrorUsuario(400, 'Las contraseñas no se asignan manualmente: use «Contraseña temporal» o «Reenviar invitación»');
     }
 
     // Cambio de contraseña o de rol → se cierran todas las sesiones de ese usuario
@@ -201,18 +243,26 @@ const updateUsuario = async (req, res) => {
       if (Object.keys(cambios).length) updateData.estudiante = { update: cambios };
     }
 
-    // Perfil de docente: especialidad (obligatoria al pasar de Administrativo a Docente)
+    // Perfil de docente: materias que dicta (obligatorias al pasar de Administrativo a Docente)
     if (actual.docente || crearDocente) {
-      let especialidad;
-      if (body.especialidad !== undefined && body.especialidad !== '') {
-        especialidad = normalizarEspecialidad(body.especialidad);
-        if (!especialidad) throw new ErrorUsuario(400, 'La especialidad no es válida (máximo 100 caracteres)');
-      }
-      if (crearDocente) {
-        if (!especialidad) throw new ErrorUsuario(400, 'La especialidad del docente es obligatoria');
-        updateData.docente = { create: { especialidad } };
-      } else if (especialidad) {
-        updateData.docente = { update: { especialidad } };
+      if (body.materiasIds !== undefined) {
+        const materias = await materiasElegidas(prisma, body.materiasIds);
+        updateData.docente = crearDocente
+          ? { create: datosCrearDocente(materias) }
+          : { update: datosActualizarDocente(materias) };
+      } else {
+        // Compatibilidad: especialidad como texto
+        let especialidad;
+        if (body.especialidad !== undefined && body.especialidad !== '') {
+          especialidad = normalizarEspecialidad(body.especialidad);
+          if (!especialidad) throw new ErrorUsuario(400, 'La especialidad no es válida (máximo 100 caracteres)');
+        }
+        if (crearDocente) {
+          if (!especialidad) throw new ErrorUsuario(400, 'Elige al menos una materia que dicte el docente.');
+          updateData.docente = { create: { especialidad } };
+        } else if (especialidad) {
+          updateData.docente = { update: { especialidad } };
+        }
       }
     }
 
@@ -255,7 +305,70 @@ const toggleEstado = async (req, res) => {
   }
 };
 
+// Entrega el acceso a una cuenta: invitación por correo o contraseña temporal
+// realizadoPorId: el Director (queda en la auditoría, sin contraseñas ni enlaces)
+async function darAcceso(usuario, metodo, realizadoPorId) {
+  if (metodo === 'TEMPORAL') {
+    const t = await acceso.asignarTemporal(usuario.id, undefined, realizadoPorId);
+    // Se muestra UNA sola vez al Director para que la entregue en persona
+    return { metodo, contrasenaTemporal: t.temporal, expiraEn: t.expiraEn };
+  }
+  const inv = await acceso.crearInvitacion(usuario.id, undefined, realizadoPorId);
+  const envio = await enviarInvitacion({ usuarioId: usuario.id, nombre: usuario.nombre, email: usuario.email, rol: usuario.rol, token: inv.token });
+  return {
+    metodo,
+    expiraEn: inv.expiraEn,
+    enviada: Boolean(envio.creada),
+    mensaje: envio.creada
+      ? (config.modo() === 'prueba'
+        ? `Invitación generada. Modo prueba: el correo llega al destinatario de prueba, no a ${usuario.email}.`
+        : `Se envió la invitación a ${usuario.email}. Vence en 72 horas.`)
+      : 'La cuenta quedó creada, pero no se pudo enviar la invitación. Use «Reenviar invitación» o genere una contraseña temporal.',
+  };
+}
+
+// Cuenta a la que el Director puede dar acceso (no a otro Director ni a cuentas desactivadas)
+async function cuentaGestionable(id) {
+  if (!esIdValido(id)) throw new ErrorUsuario(400, 'Usuario no válido');
+  const u = await prisma.usuario.findUnique({ where: { id }, select: { id: true, nombre: true, email: true, rol: true, activo: true } });
+  if (!u) throw new ErrorUsuario(404, 'Usuario no encontrado');
+  if (!esRolGestionable(u.rol)) throw new ErrorUsuario(403, 'No se puede gestionar el acceso de una cuenta de Director');
+  if (!u.activo) throw new ErrorUsuario(409, 'La cuenta está desactivada: actívela primero');
+  return u;
+}
+
+// POST /api/usuarios/:id/invitacion — envía (o reenvía) la invitación
+const reenviarInvitacion = async (req, res) => {
+  try {
+    if (config.modo() === 'desactivado') throw new ErrorUsuario(409, 'El envío de correos está desactivado: genere una contraseña temporal.');
+    const u = await cuentaGestionable(req.params.id);
+    const r = await darAcceso(u, 'INVITACION', req.user.id);
+    res.status(r.enviada ? 200 : 502).json({ ok: r.enviada, ...r });
+  } catch (error) {
+    responderError(res, error, 'reenviarInvitacion', 'No se pudo enviar la invitación');
+  }
+};
+
+// POST /api/usuarios/:id/contrasena-temporal — genera una nueva (cierra sus sesiones)
+const generarTemporal = async (req, res) => {
+  try {
+    const u = await cuentaGestionable(req.params.id);
+    res.set('Cache-Control', 'no-store');
+    res.json({ ok: true, ...(await darAcceso(u, 'TEMPORAL', req.user.id)) });
+  } catch (error) {
+    responderError(res, error, 'generarTemporal', 'No se pudo generar la contraseña temporal');
+  }
+};
+
+// GET /api/usuarios/opciones-acceso — ¿se pueden enviar invitaciones por correo?
+const opcionesAcceso = (req, res) => {
+  res.json({ envioCorreos: config.modo(), invitacionDisponible: config.modo() !== 'desactivado', vigenciaHoras: acceso.VIGENCIA_MS / 3600000 });
+};
+
 module.exports = {
+  reenviarInvitacion,
+  generarTemporal,
+  opcionesAcceso,
   getUsuarios,
   createUsuario,
   updateUsuario,

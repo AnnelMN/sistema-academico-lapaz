@@ -4,6 +4,7 @@ const { periodoActivo, hoyLaPaz } = require('../services/periodoService');
 const { DIMENSIONES, cargarContexto, calcularDesdeContexto, valorAsistencia, notaAnual } = require('../services/calificacionService');
 const QRCode = require('qrcode');
 const qrAsistencia = require('../services/qrAsistenciaService');
+const { soloLectivas, periodosLectivos } = require('../lib/fechasLectivas');
 
 // Obtener el perfil del estudiante autenticado
 const getEstudiantePerfil = async (usuarioId) => {
@@ -65,7 +66,7 @@ exports.getMisNotas = async (req, res) => {
       const ctx = contextos[i];
       const calculo = calcularDesdeContexto(ctx, estudiante.id);
       const misValores = ctx.valoresPorEstudiante.get(estudiante.id) || new Map();
-      const miAsistencia = ctx.asistenciaPorEstudiante.get(estudiante.id) || { presentes: 0, justificados: 0, ausentes: 0, total: 0 };
+      const miAsistencia = ctx.asistenciaPorEstudiante.get(estudiante.id) || { presentes: 0, justificados: 0, atrasos: 0, ausentes: 0, total: 0 };
       const valorAsis = valorAsistencia(miAsistencia);
 
       // Detalle de MIS casillas: cuenta = si entra al promedio
@@ -80,7 +81,8 @@ exports.getMisNotas = async (req, res) => {
             // Vacía = aún no calificada (deja el componente pendiente); un 0 sí cuenta
             const propio = misValores.get(c.id);
             const calificada = Number.isInteger(propio);
-            return { nombre: c.nombre, orden: c.orden, esAsistencia: false, valor: calificada ? propio : null, cuenta: calificada };
+            const noPresentado = Boolean(ctx.noPresentadosPorEstudiante?.get(estudiante.id)?.has(c.id));
+            return { nombre: c.nombre, orden: c.orden, esAsistencia: false, valor: calificada ? propio : null, cuenta: calificada, noPresentado };
           });
       }
 
@@ -130,9 +132,11 @@ exports.getMisNotas = async (req, res) => {
 exports.getMiHorario = async (req, res) => {
   try {
     const estudiante = await getEstudiantePerfil(req.user.id);
+    // Mismo criterio que «Mis notas»: la gestión en curso
+    const gestion = (await periodoActivo())?.gestion ?? Number(hoyLaPaz().slice(0, 4));
 
-    const programaciones = await prisma.materiaProgramada.findMany({
-      where: { cursoId: estudiante.cursoId },
+    const todas = await prisma.materiaProgramada.findMany({
+      where: { cursoId: estudiante.cursoId, gestion },
       include: {
         materia: true,
         // Solo el nombre del docente: nunca devolver el objeto usuario completo
@@ -142,10 +146,16 @@ exports.getMiHorario = async (req, res) => {
             // activo: para mostrar "Docente por asignar" si el docente fue desactivado
             usuario: { select: { nombre: true, activo: true } }
           }
-        }
+        },
+        // Horas de clase por períodos
+        bloques: { select: { id: true, dia: true, periodoInicio: true, cantidad: true } },
       }
     });
 
+    // La asignación de un docente desactivado solo se muestra si tiene períodos
+    // (aparece como «Docente por asignar»); sin períodos es historial y se omite,
+    // igual que en «Mis notas».
+    const programaciones = todas.filter((p) => p.docente?.usuario?.activo !== false || p.bloques.length > 0);
     res.json(programaciones);
   } catch (error) {
     console.error('Error en getMiHorario:', error);
@@ -168,25 +178,26 @@ exports.getMiAsistencia = async (req, res) => {
       }
     });
 
-    // Agrupar por materia
+    // Agrupar por materia (solo fechas lectivas: lo demás es historial)
     const resumen = {};
-    asistencias.forEach(a => {
+    soloLectivas(asistencias, await periodosLectivos(prisma)).forEach(a => {
       const materiaNombre = a.materiaProgramada.materia.nombre;
       if (!resumen[materiaNombre]) {
-        resumen[materiaNombre] = { presentes: 0, ausentes: 0, justificados: 0, total: 0 };
+        resumen[materiaNombre] = { presentes: 0, ausentes: 0, justificados: 0, atrasos: 0, total: 0 };
       }
       resumen[materiaNombre].total++;
       if (a.estado === 'PRESENTE') resumen[materiaNombre].presentes++;
       if (a.estado === 'AUSENTE') resumen[materiaNombre].ausentes++;
       if (a.estado === 'JUSTIFICADO') resumen[materiaNombre].justificados++;
+      if (a.estado === 'ATRASO') resumen[materiaNombre].atrasos++;
     });
 
     // Formatear a array
     const data = Object.keys(resumen).map(materia => {
       const stats = resumen[materia];
-      // Según reglas, J no cuenta como falta. El % es sobre el total.
-      // El justificado cuenta como asistencia
-      const porcentaje = stats.total > 0 ? Math.round(((stats.presentes + stats.justificados) / stats.total) * 100) : 0;
+      // Solo la falta resta: licencia (JUSTIFICADO) y atraso cuentan como asistencia.
+      // El % es sobre el total de clases registradas.
+      const porcentaje = stats.total > 0 ? Math.round(((stats.presentes + stats.justificados + stats.atrasos) / stats.total) * 100) : 0;
       return {
         materia,
         faltas: stats.ausentes,

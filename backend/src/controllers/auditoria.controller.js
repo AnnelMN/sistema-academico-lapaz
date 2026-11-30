@@ -31,8 +31,10 @@ const getAuditoria = async (req, res) => {
     });
 
     // Nombres de quienes hicieron los cambios y de los estudiantes afectados
+    // Cuentas afectadas por cambios de acceso (CUENTA_USUARIO: entidadId = usuario)
+    const afectados = registros.filter((r) => r.entidad === 'CUENTA_USUARIO' && r.entidadId).map((r) => r.entidadId);
     const usuarios = await prisma.usuario.findMany({
-      where: { id: { in: [...new Set(registros.map((r) => r.usuarioId))] } },
+      where: { id: { in: [...new Set([...registros.map((r) => r.usuarioId), ...afectados])] } },
       select: { id: true, nombre: true, rol: true },
     });
     const estudiantes = await prisma.estudiante.findMany({
@@ -49,9 +51,13 @@ const getAuditoria = async (req, res) => {
       accion: r.accion,
       materiaProgramadaId: r.materiaProgramadaId,
       estudiante: r.estudianteId ? estudiantePorId.get(r.estudianteId) || null : null,
+      cuentaAfectada: r.entidad === 'CUENTA_USUARIO' ? usuarioPorId.get(r.entidadId)?.nombre || 'Usuario eliminado' : null,
       valorAnterior: r.valorAnterior,
       valorNuevo: r.valorNuevo,
-      realizadoPor: usuarioPorId.get(r.usuarioId)?.nombre || 'Usuario eliminado',
+      // Los scripts de mantenimiento (backend/scripts) se registran como SCRIPT_MANTENIMIENTO
+      realizadoPor: r.usuarioId === 'SCRIPT_MANTENIMIENTO'
+        ? 'Script de mantenimiento'
+        : usuarioPorId.get(r.usuarioId)?.nombre || 'Usuario eliminado',
       rol: usuarioPorId.get(r.usuarioId)?.rol || null,
     })));
   } catch (error) {

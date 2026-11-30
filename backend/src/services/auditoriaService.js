@@ -3,7 +3,7 @@
 // los dos o ninguno. Solo el Director puede consultarla (GET /api/auditoria) y
 // no existe ninguna ruta para editarla ni borrarla.
 
-const ENTIDADES = Object.freeze(['CALIFICACION_CASILLA', 'AUTOEVALUACION', 'CASILLA', 'ASISTENCIA']);
+const ENTIDADES = Object.freeze(['CALIFICACION_CASILLA', 'AUTOEVALUACION', 'CASILLA', 'ASISTENCIA', 'PERIODO_TRIMESTRAL', 'CUENTA_USUARIO']);
 
 // Determina la acción a partir del valor anterior y el nuevo (null = no existía / se borró)
 const accionDe = (anterior, nuevo) => {
@@ -37,4 +37,13 @@ async function registrarCambios(cliente, cambios) {
   });
 }
 
-module.exports = { ENTIDADES, accionDe, registrarCambios };
+// Cambios de acceso a una cuenta (C-03): quién lo hizo, a qué cuenta y qué pasó.
+// NUNCA se guarda una contraseña, un código ni un enlace.
+// evento: CONTRASENA_TEMPORAL | INVITACION_ENVIADA | INVITACION_ACEPTADA |
+//         CONTRASENA_INICIAL | CONTRASENA_CAMBIADA | CORREO_CAMBIADO
+const registrarEventoCuenta = (cliente, { usuarioAfectadoId, realizadoPorId, evento, detalle = {} }) => registrarCambios(cliente, [{
+  entidad: 'CUENTA_USUARIO', accion: 'MODIFICAR', entidadId: usuarioAfectadoId, usuarioId: realizadoPorId,
+  valorNuevo: { evento, ...detalle },
+}]);
+
+module.exports = { ENTIDADES, accionDe, registrarCambios, registrarEventoCuenta };

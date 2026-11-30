@@ -4,6 +4,7 @@
 
 export const DIAS_SEMANA = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'];
 
+
 const sinTildes = (texto) => texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 // Devuelve { dia, hora } (dia de DIAS_SEMANA, hora "HH:MM") o { dia: null, hora: null }

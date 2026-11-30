@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ShieldCheck, Copy, Check, ArrowLeft, Loader2, Eye, EyeOff } from 'lucide-react';
+import { ShieldCheck, Copy, Check, ArrowLeft, Loader2, Eye, EyeOff, LogOut } from 'lucide-react';
 import authService from '../../services/auth.service';
 import { useAuth } from '../../context/AuthContext';
 
@@ -8,7 +8,24 @@ const formatSecret = (secret = '') => secret.replace(/(.{4})/g, '$1 ').trim();
 
 const TwoFactorSetup = () => {
   const navigate = useNavigate();
-  const { user, refreshUser } = useAuth();
+  const { user, refreshUser, logout } = useAuth();
+  const [confirmarCierre, setConfirmarCierre] = useState(false);
+  const [cerrando, setCerrando] = useState(false);
+
+  // Cierra la sesión en todos los dispositivos (también en este) y vuelve al ingreso
+  const cerrarTodas = async () => {
+    setErr('');
+    setCerrando(true);
+    try {
+      await authService.cerrarSesiones();
+      logout();
+      navigate('/login', { replace: true });
+    } catch (e) {
+      setErr(e.response?.data?.error || 'No se pudieron cerrar las sesiones');
+      setCerrando(false);
+      setConfirmarCierre(false);
+    }
+  };
   const [qr, setQr] = useState('');
   const [manualKey, setManualKey] = useState('');
   const [code, setCode] = useState('');
@@ -246,6 +263,36 @@ const TwoFactorSetup = () => {
               {msg}
             </div>
           )}
+          {/* Cerrar todas las sesiones */}
+          <div className="mt-6 pt-5" style={{ borderTop: '1px solid var(--ios-separator-2)' }}>
+            <div className="flex items-start gap-3">
+              <span className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
+                style={{ backgroundColor: 'var(--ios-red-light)', color: 'var(--ios-red)' }}>
+                <LogOut size={16} />
+              </span>
+              <div className="flex-1 min-w-0">
+                <div className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>Cerrar sesión en todos los dispositivos</div>
+                <p className="text-[12px] mt-0.5 leading-relaxed" style={{ color: 'var(--ios-secondary)' }}>
+                  Úsalo si ingresaste en una computadora ajena o crees que alguien más usa tu cuenta. Se cerrarán todas tus sesiones, incluida esta.
+                </p>
+                {confirmarCierre ? (
+                  <div className="flex flex-wrap gap-2 mt-3">
+                    <button type="button" onClick={() => setConfirmarCierre(false)} disabled={cerrando} className="ios-btn-ghost text-[12px]">Cancelar</button>
+                    <button type="button" onClick={cerrarTodas} disabled={cerrando}
+                      className="text-[12px] font-bold px-4 py-2 rounded-xl text-white flex items-center gap-2" style={{ backgroundColor: 'var(--ios-red)' }}>
+                      {cerrando && <Loader2 size={13} className="animate-spin" />} Sí, cerrar todas
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" onClick={() => setConfirmarCierre(true)}
+                    className="mt-3 text-[12px] font-bold px-4 py-2 rounded-xl" style={{ color: 'var(--ios-red)', backgroundColor: 'var(--ios-red-light)' }}>
+                    Cerrar todas las sesiones
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
           {err && (
             <div
               className="mt-4 text-[12px] font-medium px-4 py-3 rounded-xl"

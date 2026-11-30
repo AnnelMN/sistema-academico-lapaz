@@ -1,11 +1,11 @@
 {
   "modelo_seleccionado": "random_forest",
   "criterio_seleccion": "Mayor F1 macro en el 20 % de prueba (separado por estudiante)",
-  "fecha_entrenamiento": "2026-11-21T17:02:24+00:00",
+  "fecha_entrenamiento": "2026-11-26T17:45:19+00:00",
   "scikit_learn": "1.9.1",
   "dataset": {
     "archivo": "dataset_riesgo_sintetico.csv",
-    "sha256_16": "f7ea2281f9c9dbc4",
+    "sha256_16": "b73dd10e8fe7fd87",
     "filas": 24000,
     "estudiantes": 8000,
     "tipo": "sintético (ver docs/DATASET_SINTETICO.md)"
@@ -28,69 +28,69 @@
     "RIESGO_ALTO": "3 o más áreas"
   },
   "variables_influyentes": {
-    "areas_reprobadas": 0.5461,
-    "promedio_notas": 0.4034,
-    "trimestre": 0.0244,
-    "porcentaje_asistencia": 0.023,
-    "nivel": 0.0031
+    "areas_reprobadas": 0.5304,
+    "promedio_notas": 0.4159,
+    "porcentaje_asistencia": 0.0243,
+    "trimestre": 0.0243,
+    "nivel": 0.0051
   },
   "modelos": {
     "arbol_decision": {
       "parametros": {
-        "max_depth": 5
+        "max_depth": 4
       },
       "validacion_cruzada": [
         {
           "parametros": {
             "max_depth": 3
           },
-          "f1_macro_validacion": 0.8127,
-          "desv": 0.0055
+          "f1_macro_validacion": 0.7713,
+          "desv": 0.0176
         },
         {
           "parametros": {
             "max_depth": 4
           },
-          "f1_macro_validacion": 0.8043,
-          "desv": 0.0079
+          "f1_macro_validacion": 0.7922,
+          "desv": 0.0086
         },
         {
           "parametros": {
             "max_depth": 5
           },
-          "f1_macro_validacion": 0.8171,
-          "desv": 0.0068
+          "f1_macro_validacion": 0.7894,
+          "desv": 0.0043
         },
         {
           "parametros": {
             "max_depth": 6
           },
-          "f1_macro_validacion": 0.8151,
-          "desv": 0.005
+          "f1_macro_validacion": 0.7888,
+          "desv": 0.0041
         },
         {
           "parametros": {
             "max_depth": 8
           },
-          "f1_macro_validacion": 0.8113,
-          "desv": 0.0083
+          "f1_macro_validacion": 0.7815,
+          "desv": 0.0055
         },
         {
           "parametros": {
             "max_depth": 10
           },
-          "f1_macro_validacion": 0.8063,
-          "desv": 0.004
+          "f1_macro_validacion": 0.7793,
+          "desv": 0.0052
         }
       ],
-      "accuracy": 0.8742,
-      "precision_macro": 0.8145,
-      "recall_macro": 0.8132,
-      "f1_macro": 0.8138,
+      "accuracy": 0.905,
+      "precision_macro": 0.8276,
+      "recall_macro": 0.7699,
+      "f1_macro": 0.7961,
       "f1_por_trimestre": {
-        "1": 0.707,
-        "2": 0.8217,
-        "3": 0.9105
+        "1": 0.637,
+        "2": 0.8089,
+        "3": 0.9126
       },
       "matriz_confusion": {
         "clases (filas = real, columnas = predicho)": [
@@ -100,40 +100,40 @@
         ],
         "valores": [
           [
-            2842,
-            163,
-            16
+            3669,
+            94,
+            5
           ],
           [
-            167,
-            507,
-            124
+            200,
+            395,
+            50
           ],
           [
-            21,
-            113,
-            847
+            38,
+            69,
+            280
           ]
         ]
       },
       "por_clase": {
         "SIN_RIESGO": {
-          "precision": 0.938,
-          "recall": 0.9407,
-          "f1-score": 0.9393,
-          "casos": 3021
+          "precision": 0.9391,
+          "recall": 0.9737,
+          "f1-score": 0.9561,
+          "casos": 3768
         },
         "RIESGO_MEDIO": {
-          "precision": 0.6475,
-          "recall": 0.6353,
-          "f1-score": 0.6414,
-          "casos": 798
+          "precision": 0.7079,
+          "recall": 0.6124,
+          "f1-score": 0.6567,
+          "casos": 645
         },
         "RIESGO_ALTO": {
-          "precision": 0.8582,
-          "recall": 0.8634,
-          "f1-score": 0.8608,
-          "casos": 981
+          "precision": 0.8358,
+          "recall": 0.7235,
+          "f1-score": 0.7756,
+          "casos": 387
         }
       }
     },
@@ -146,39 +146,39 @@
           "parametros": {
             "max_depth": 6
           },
-          "f1_macro_validacion": 0.8179,
-          "desv": 0.0084
+          "f1_macro_validacion": 0.7957,
+          "desv": 0.0061
         },
         {
           "parametros": {
             "max_depth": 8
           },
-          "f1_macro_validacion": 0.8162,
-          "desv": 0.0061
+          "f1_macro_validacion": 0.7928,
+          "desv": 0.0035
         },
         {
           "parametros": {
             "max_depth": 10
           },
-          "f1_macro_validacion": 0.8162,
-          "desv": 0.0054
+          "f1_macro_validacion": 0.7911,
+          "desv": 0.0021
         },
         {
           "parametros": {
             "max_depth": 14
           },
-          "f1_macro_validacion": 0.8158,
-          "desv": 0.0063
+          "f1_macro_validacion": 0.789,
+          "desv": 0.0021
         }
       ],
-      "accuracy": 0.8767,
-      "precision_macro": 0.8238,
-      "recall_macro": 0.8167,
-      "f1_macro": 0.82,
+      "accuracy": 0.9058,
+      "precision_macro": 0.8203,
+      "recall_macro": 0.7791,
+      "f1_macro": 0.7983,
       "f1_por_trimestre": {
-        "1": 0.7043,
-        "2": 0.84,
-        "3": 0.9107
+        "1": 0.6593,
+        "2": 0.8089,
+        "3": 0.9104
       },
       "matriz_confusion": {
         "clases (filas = real, columnas = predicho)": [
@@ -188,40 +188,40 @@
         ],
         "valores": [
           [
-            2853,
-            154,
-            14
+            3658,
+            105,
+            5
           ],
           [
-            175,
-            532,
-            91
+            183,
+            403,
+            59
           ],
           [
-            26,
-            132,
-            823
+            31,
+            69,
+            287
           ]
         ]
       },
       "por_clase": {
         "SIN_RIESGO": {
-          "precision": 0.9342,
-          "recall": 0.9444,
-          "f1-score": 0.9393,
-          "casos": 3021
+          "precision": 0.9447,
+          "recall": 0.9708,
+          "f1-score": 0.9576,
+          "casos": 3768
         },
         "RIESGO_MEDIO": {
-          "precision": 0.6504,
-          "recall": 0.6667,
-          "f1-score": 0.6584,
-          "casos": 798
+          "precision": 0.6984,
+          "recall": 0.6248,
+          "f1-score": 0.6596,
+          "casos": 645
         },
         "RIESGO_ALTO": {
-          "precision": 0.8869,
-          "recall": 0.8389,
-          "f1-score": 0.8622,
-          "casos": 981
+          "precision": 0.8177,
+          "recall": 0.7416,
+          "f1-score": 0.7778,
+          "casos": 387
         }
       }
     }

@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, Eye } from 'lucide-react';
+import { AlertCircle, Eye, Loader2 } from 'lucide-react';
 import PlanillaNotas from '../../components/notas/PlanillaNotas';
+import BotonRegistroExcel from '../../components/notas/BotonRegistroExcel';
+import CabeceraPlanilla from '../../components/notas/CabeceraPlanilla';
+import ResumenPlanilla from '../../components/notas/ResumenPlanilla';
 import { getMisMaterias, getPeriodoActual, getPlanilla } from '../../services/notas.service';
 
 // Notas para el Director: SOLO LECTURA (las registra el profesor de cada materia).
 
 const ETIQUETA_TRIMESTRE = { 1: '1.er', 2: '2.º', 3: '3.er' };
-const fechaCorta = (iso) => (iso ? iso.split('-').reverse().join('/') : '');
 
 const DirectorNotas = () => {
   const [materias, setMaterias] = useState([]);
@@ -40,53 +42,54 @@ const DirectorNotas = () => {
 
   const cargando = !planilla || planilla.materiaProgramadaId !== materiaId || (trimestre !== null && planilla.trimestre !== trimestre);
 
+  const materiaActual = materias.find((m) => m.id === materiaId);
+
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="text-[20px] font-bold" style={{ color: 'var(--ios-label)' }}>
-          Notas por materia
-        </h2>
-        <p className="text-[13px] mt-0.5" style={{ color: 'var(--ios-secondary)' }}>
-          SER 10 · SABER 45 · HACER 40 · AUTOEVALUACIÓN 5 = 100 · aprueba con 51
-        </p>
-      </div>
-
-      <div className="ios-card p-4 flex flex-wrap gap-4 items-end">
-        <div className="flex-1 min-w-[240px]">
-          <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>
-            Materia y curso
-          </label>
-          <select value={materiaId} onChange={(e) => setMateriaId(e.target.value)} className="ios-input w-full text-[12px]">
-            {materias.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.curso?.nivel}° {m.curso?.paralelo} — {m.materia?.nombre}
-                {m.docente?.usuario?.nombre ? ` (${m.docente.usuario.nombre})` : ''}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div className="w-48">
-          <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>
-            Trimestre
-          </label>
-          <select
-            value={trimestre ?? planilla?.trimestre ?? ''}
-            disabled={!planilla}
-            onChange={(e) => setTrimestre(Number(e.target.value))}
-            className="ios-input w-full text-[12px]"
-          >
-            {[1, 2, 3].map((t) => (
-              <option key={t} value={t}>{ETIQUETA_TRIMESTRE[t]} trimestre{periodo?.trimestre === t ? ' (activo)' : ''}</option>
-            ))}
-          </select>
-        </div>
-      </div>
+      <CabeceraPlanilla
+        materia={materiaActual}
+        planilla={planilla}
+        cargando={cargando}
+        modo="lectura"
+        docente={materiaActual?.docente?.usuario?.nombre}
+        filtros={(
+          <>
+            <div className="flex-1 min-w-[240px]">
+              <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>
+                Materia y curso
+              </label>
+              <select value={materiaId} onChange={(e) => setMateriaId(e.target.value)} className="ios-input w-full text-[12px]">
+                {materias.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.curso?.nivel}° {m.curso?.paralelo} — {m.materia?.nombre}
+                    {m.docente?.usuario?.nombre ? ` (${m.docente.usuario.nombre})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="w-48">
+              <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>
+                Trimestre
+              </label>
+              <select
+                value={trimestre ?? planilla?.trimestre ?? ''}
+                disabled={!planilla}
+                onChange={(e) => setTrimestre(Number(e.target.value))}
+                className="ios-input w-full text-[12px]"
+              >
+                {[1, 2, 3].map((t) => (
+                  <option key={t} value={t}>{ETIQUETA_TRIMESTRE[t]} trimestre{periodo?.trimestre === t ? ' (activo)' : ''}</option>
+                ))}
+              </select>
+            </div>
+          </>
+        )}
+      >
+        <BotonRegistroExcel materia={materiaActual} />
+      </CabeceraPlanilla>
 
       <div className="flex items-center gap-2 text-[12px]" style={{ color: 'var(--ios-secondary)' }}>
-        <Eye size={14} /> Vista de solo lectura: las notas las registra el profesor de cada materia.
-        {planilla?.periodo && !cargando && (
-          <span>· Trimestre {planilla.trimestre}: {fechaCorta(planilla.periodo.fechaInicio)} al {fechaCorta(planilla.periodo.fechaFin)}</span>
-        )}
+        <Eye size={14} /> Las notas las registra el profesor de cada materia; aquí solo se consultan.
       </div>
 
       {error && (
@@ -99,9 +102,17 @@ const DirectorNotas = () => {
         <div className="ios-card p-8 text-center text-[13px]" style={{ color: 'var(--ios-secondary)' }}>No hay materias programadas.</div>
       )}
 
-      {!error && materiaId && (cargando
-        ? <div className="ios-card p-8 text-center text-[13px]" style={{ color: 'var(--ios-secondary)' }}>Cargando planilla…</div>
-        : <PlanillaNotas planilla={planilla} editable={false} />)}
+      {!error && materiaId && (cargando ? (
+        <div className="flex flex-col items-center justify-center h-40 gap-3">
+          <Loader2 size={28} className="animate-spin" style={{ color: 'var(--ios-blue)' }} />
+          <p className="text-[13px] font-medium" style={{ color: 'var(--ios-secondary)' }}>Cargando planilla…</p>
+        </div>
+      ) : (
+        <>
+          {planilla.estudiantes?.length > 0 && <ResumenPlanilla planilla={planilla} />}
+          <PlanillaNotas planilla={planilla} editable={false} />
+        </>
+      ))}
     </div>
   );
 };

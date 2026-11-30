@@ -21,8 +21,9 @@ enum Rol {
 
 enum EstadoAsistencia {
   PRESENTE
-  AUSENTE
-  JUSTIFICADO
+  AUSENTE      // en pantalla: FALTA
+  JUSTIFICADO  // en pantalla: LICENCIA
+  ATRASO       // vale 2/3 en la casilla de asistencia de SER (registro oficial)
 }
 
 enum NivelRiesgo {
@@ -34,6 +35,14 @@ enum NivelRiesgo {
 enum TipoNotificacion {
   RIESGO_ALTO
   EXCESO_FALTAS
+  INASISTENCIA           // resumen diario de faltas (011)
+  CORRECCION_ASISTENCIA  // una falta ya avisada se corrigió
+  TAREA_NO_PRESENTADA    // casilla marcada «NP»
+  BAJO_RENDIMIENTO       // nota del trimestre < 51
+  SEGUIMIENTO_MITAD
+  SEGUIMIENTO_FIN
+  PRUEBA                 // correo de prueba del Director (sin estudiante)
+  CUENTA                 // al propio usuario: código de verificación y avisos de seguridad (013)
 }
 
 // Dimensiones que se califican por casillas (la AUTOEVALUACIÓN es un solo valor en Nota)
@@ -64,6 +73,17 @@ model Usuario {
   // Versión de sesión: al cambiarla, todos los tokens anteriores dejan de valer
   // (cambio de contraseña, de rol, desactivación o "cerrar todas las sesiones")
   tokenVersion Int @default(0)
+
+  // --- Perfil (013): editable por el propio usuario ---
+  genero            String?   // FEMENINO | MASCULINO | OTRO | PREFIERO_NO_DECIR
+  telefono          String?
+  fotoPerfil        Bytes?    // SIN USO: la foto de perfil se retiró (2026-11-29); columna conservada (013)
+  fotoActualizadaEn DateTime? // SIN USO
+  preferencias      Json      @default("{}") // { avisosSeguridad: boolean }
+
+  // --- Acceso inicial (014): contraseña temporal que debe cambiarse al ingresar ---
+  debeCambiarPassword    Boolean   @default(false)
+  passwordTemporalExpira DateTime?
 
   estudiante Estudiante?
   docente    Docente?
@@ -101,11 +121,28 @@ model Docente {
   id           String  @id @default(uuid())
   usuarioId    String  @unique
   usuario      Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  // Texto con los nombres de las materias que dicta (se completa desde `especialidades`)
   especialidad String
 
-  materias MateriaProgramada[]
+  materias       MateriaProgramada[]
+  // Materias que dicta el docente, elegidas por el Director (010)
+  especialidades DocenteMateria[]
 
   @@map("docentes")
+}
+
+// Materia que dicta un docente (su especialidad). No es una asignación a un curso:
+// eso es MateriaProgramada.
+model DocenteMateria {
+  docenteId String
+  docente   Docente  @relation(fields: [docenteId], references: [id], onDelete: Cascade)
+  materiaId String
+  materia   Materia  @relation(fields: [materiaId], references: [id], onDelete: Restrict)
+  creadoEn  DateTime @default(now())
+
+  @@id([docenteId, materiaId])
+  @@index([materiaId])
+  @@map("docente_materias")
 }
 
 // ─────────────────────────────────────────────
@@ -118,6 +155,7 @@ model Curso {
 
   estudiantes Estudiante[]
   horarios    MateriaProgramada[]
+  jornadas    JornadaCurso[]
 
   @@unique([nivel, paralelo])
   @@map("cursos")
@@ -130,9 +168,13 @@ model Materia {
   id           String @id @default(uuid())
   nombre       String
   cargaHoraria Int
+  // Nivel principal (el menor de `niveles`); se conserva para compatibilidad
   nivel        Int
+  // Niveles (1–6) para los que está habilitada la materia (009)
+  niveles      Int[]  @default([])
 
   programaciones MateriaProgramada[]
+  docentes       DocenteMateria[]
 
   @@map("materias")
 }
@@ -148,14 +190,47 @@ model MateriaProgramada {
   docente   Docente @relation(fields: [docenteId], references: [id])
   cursoId   String
   curso     Curso   @relation(fields: [cursoId], references: [id])
-  horario   String
+  // Texto antiguo "Día-HH:MM" (historial). Las horas de clase están en `bloques` (008)
+  horario   String?
   gestion   Int
 
   notas       Nota[]
   asistencias Asistencia[]
   casillas    Casilla[]
+  bloques     BloqueHorario[]
 
   @@map("materias_programadas")
+}
+
+// Bloque de clase: períodos consecutivos (1–4) de una asignación en un día.
+// No cruza el recreo (períodos 1–4 | 5–8). Ver src/lib/periodos.js y prisma/sql/008.
+model BloqueHorario {
+  id                  String            @id @default(uuid())
+  materiaProgramadaId String
+  materiaProgramada   MateriaProgramada @relation(fields: [materiaProgramadaId], references: [id], onDelete: Restrict)
+  dia                 String
+  periodoInicio       Int
+  cantidad            Int
+  creadoEn            DateTime          @default(now())
+  actualizadoEn       DateTime          @default(now()) @updatedAt
+
+  @@index([materiaProgramadaId])
+  @@index([dia])
+  @@map("bloques_horario")
+}
+
+// Jornada de un curso por día: termina en el 7.º o en el 8.º período
+model JornadaCurso {
+  id            String   @id @default(uuid())
+  cursoId       String
+  curso         Curso    @relation(fields: [cursoId], references: [id], onDelete: Restrict)
+  gestion       Int
+  dia           String
+  ultimoPeriodo Int
+  actualizadoEn DateTime @default(now()) @updatedAt
+
+  @@unique([cursoId, gestion, dia])
+  @@map("jornadas_curso")
 }
 
 // ─────────────────────────────────────────────
@@ -225,17 +300,56 @@ model PrediccionRiesgo {
 // ─────────────────────────────────────────────
 // TABLA 9b: Notificacion
 // ─────────────────────────────────────────────
+// Cola persistente de correos (011). estadoEnvio: PENDIENTE, PROCESANDO, ENVIADO
+// (aceptado por Gmail), FALLIDO, REPROGRAMADO o CANCELADO.
 model Notificacion {
-  id           String           @id @default(uuid())
-  estudianteId String
-  estudiante   Estudiante       @relation(fields: [estudianteId], references: [id])
-  tipo         TipoNotificacion
-  emailDestino String
-  estadoEnvio  String
-  mensaje      String?
-  enviadoEn    DateTime         @default(now())
+  id              String           @id @default(uuid())
+  estudianteId    String?
+  estudiante      Estudiante?      @relation(fields: [estudianteId], references: [id])
+  tipo            TipoNotificacion
+  emailDestino    String
+  estadoEnvio     String
+  mensaje         String?
+  asunto          String?
+  // Idempotencia: la misma situación nunca genera dos correos
+  clave           String?          @unique
+  datos           Json?
+  creadoEn        DateTime         @default(now())
+  programadoPara  DateTime         @default(now())
+  reprogramadoEn  DateTime?
+  procesandoDesde DateTime?
+  intentos        Int              @default(0)
+  ultimoError     String?
+  canceladoEn     DateTime?
+  // En modo prueba: dirección a la que realmente se envió
+  destinoReal     String?
+  enviadoEn       DateTime?
 
+  @@index([estadoEnvio, programadoPara], map: "notificaciones_cola_idx")
+  @@index([estudianteId, tipo], map: "notificaciones_estudiante_tipo_idx")
   @@map("notificaciones")
+}
+
+// Cada correo aceptado por Gmail: contador del límite diario (ventana de 24 h)
+model CorreoEnvio {
+  id             BigInt   @id @default(autoincrement())
+  enviadoEn      DateTime @default(now())
+  notificacionId String?
+  // Envío interrumpido (reinicio): no se sabe si salió; cuenta para el límite
+  incierto       Boolean  @default(false)
+
+  @@index([enviadoEn])
+  @@map("correo_envios")
+}
+
+// Suspensión temporal de los envíos (una sola fila, id = 1)
+model CorreoEstado {
+  id              Int       @id @default(1)
+  suspendidoHasta DateTime?
+  motivo          String?
+  actualizadoEn   DateTime  @default(now())
+
+  @@map("correo_estado")
 }
 
 // ─────────────────────────────────────────────
@@ -274,6 +388,8 @@ model CalificacionCasilla {
   estudianteId    String
   estudiante      Estudiante @relation(fields: [estudianteId], references: [id])
   valor           Int
+  // «NP»: actividad no presentada (cuenta como 0) — 011
+  noPresentado    Boolean    @default(false)
   registradoPorId String
   creadoEn        DateTime   @default(now())
   actualizadoEn   DateTime   @updatedAt
@@ -324,6 +440,9 @@ model CodigoVerificacion {
   usuarioId  String
   usuario    Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
   codigoHash String
+  // LOGIN | CAMBIO_CORREO (013) | INVITACION (014); dato: valor asociado CIFRADO
+  proposito  String   @default("LOGIN")
+  dato       String?
   expiraEn   DateTime
   intentos   Int      @default(0)
   usado      Boolean  @default(false)

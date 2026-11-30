@@ -1,5 +1,6 @@
 const prisma = require('../lib/prisma');
 const { rangoDeTrimestre } = require('./periodoService');
+const { esDiaHabil } = require('../lib/fechasLectivas');
 
 // ════════════════════════════════════════════════════════════════════
 // Escala de la UE La Paz "A" (ver AGENTS.md, Módulo 4)
@@ -8,7 +9,8 @@ const { rangoDeTrimestre } = require('./periodoService');
 //     SER 0–10, SABER 0–45, HACER 0–40 (como el registro oficial).
 //   - Cada dimensión = promedio de sus casillas, redondeado a entero (0,5 sube)
 //     ANTES de sumar.
-//   - En SER una casilla es la asistencia: (PRESENTE + JUSTIFICADO) / registros × 10.
+//   - En SER una casilla es la asistencia (registro oficial):
+//     (PRESENTE + JUSTIFICADO + ATRASO × 2/3) / registros × 10.
 //   - PENDIENTE (regla del 2026-11-23): si al estudiante le falta CUALQUIER casilla
 //     de un componente, ese componente queda pendiente (null) y no se calcula. Un 0
 //     sí cuenta. Un componente sin casillas también queda pendiente. La asistencia
@@ -30,9 +32,13 @@ const UMBRAL_POR_DEFECTO = 51;
 // a / b redondeado a entero (0,5 sube) usando solo enteros: sin errores de decimales
 const dividirRedondeando = (a, b) => Math.floor((2 * a + b) / (2 * b));
 
-// Casilla de asistencia de un estudiante; null si aún no tiene registros
-const valorAsistencia = ({ presentes = 0, justificados = 0, total = 0 }) => (
-  total > 0 ? dividirRedondeando(MAX_CASILLA.SER * (presentes + justificados), total) : null
+// Casilla de asistencia de un estudiante; null si aún no tiene registros.
+// Registro oficial: (P + L + A × 2/3) × 10 / días. Se multiplica todo por 3
+// para calcular solo con enteros: 10 × (3·(P + L) + 2·A) / (3 × días).
+const valorAsistencia = ({ presentes = 0, justificados = 0, atrasos = 0, total = 0 }) => (
+  total > 0
+    ? dividirRedondeando(MAX_CASILLA.SER * (3 * (presentes + justificados) + 2 * atrasos), 3 * total)
+    : null
 );
 
 // Puntaje de una dimensión: promedio redondeado de las casillas que cuentan
@@ -54,7 +60,7 @@ const notaAnual = (totales) => {
  * Calcula la nota trimestral de UN estudiante (función pura, sin base de datos).
  * @param casillas            [{ id, dimension, esAsistencia }]
  * @param valoresEstudiante   Map casillaId → valor (0 a MAX_CASILLA de su dimensión)
- * @param asistencia          { presentes, justificados, total } de este estudiante
+ * @param asistencia          { presentes, justificados, atrasos, total } de este estudiante
  * @param autoevaluacion      entero 0–5 o null
  * @param umbral              nota mínima de aprobación
  */
@@ -113,7 +119,9 @@ function calcularNotaEstudiante({
 
 // ── Acceso a datos ───────────────────────────────────────────────────
 
-const ESTADOS_ASISTIDOS = new Set(['PRESENTE', 'JUSTIFICADO']);
+// Estados que cuentan como "asistió" en el % de asistencia (IA, reportes).
+// En la casilla de SER el ATRASO vale 2/3 (ver valorAsistencia).
+const ESTADOS_ASISTIDOS = new Set(['PRESENTE', 'JUSTIFICADO', 'ATRASO']);
 
 /**
  * Carga todo lo necesario para calcular la planilla de una materia y trimestre.
@@ -133,7 +141,7 @@ async function cargarContexto(materiaProgramadaId, trimestre, cliente = prisma, 
     cliente.casilla.findMany({
       where: { materiaProgramadaId, trimestre },
       orderBy: [{ dimension: 'asc' }, { orden: 'asc' }],
-      include: { calificaciones: { select: { estudianteId: true, valor: true } } },
+      include: { calificaciones: { select: { estudianteId: true, valor: true, noPresentado: true } } },
     }),
     // Todos los del curso (también los desactivados, para que el Director vea su
     // historial); los cálculos y la planilla del docente usan solo los activos.
@@ -150,16 +158,17 @@ async function cargarContexto(materiaProgramadaId, trimestre, cliente = prisma, 
   const asistencias = rango
     ? await cliente.asistencia.findMany({
       where: { materiaProgramadaId, fecha: { gte: rango.inicio, lte: rango.fin } },
-      select: { estudianteId: true, estado: true },
+      select: { estudianteId: true, estado: true, fecha: true },
     })
     : [];
 
   const asistenciaPorEstudiante = new Map();
-  for (const a of asistencias) {
-    const r = asistenciaPorEstudiante.get(a.estudianteId) || { presentes: 0, justificados: 0, ausentes: 0, total: 0 };
+  for (const a of asistencias.filter((x) => esDiaHabil(x.fecha))) {   // fechas lectivas
+    const r = asistenciaPorEstudiante.get(a.estudianteId) || { presentes: 0, justificados: 0, atrasos: 0, ausentes: 0, total: 0 };
     r.total += 1;
     if (a.estado === 'PRESENTE') r.presentes += 1;
     else if (a.estado === 'JUSTIFICADO') r.justificados += 1;
+    else if (a.estado === 'ATRASO') r.atrasos += 1;
     else r.ausentes += 1;
     asistenciaPorEstudiante.set(a.estudianteId, r);
   }
@@ -173,11 +182,17 @@ async function cargarContexto(materiaProgramadaId, trimestre, cliente = prisma, 
       .map((c) => c.id)
   );
 
+  // «NP» (no presentó) se guarda como valor 0 + noPresentado: en el cálculo vale 0
   const valoresPorEstudiante = new Map();
+  const noPresentadosPorEstudiante = new Map(); // estudianteId → Set(casillaId)
   for (const c of casillas) {
     for (const cal of c.calificaciones) {
       if (!valoresPorEstudiante.has(cal.estudianteId)) valoresPorEstudiante.set(cal.estudianteId, new Map());
       valoresPorEstudiante.get(cal.estudianteId).set(c.id, cal.valor);
+      if (cal.noPresentado) {
+        if (!noPresentadosPorEstudiante.has(cal.estudianteId)) noPresentadosPorEstudiante.set(cal.estudianteId, new Set());
+        noPresentadosPorEstudiante.get(cal.estudianteId).add(c.id);
+      }
     }
   }
 
@@ -190,6 +205,7 @@ async function cargarContexto(materiaProgramadaId, trimestre, cliente = prisma, 
     idsActivos,
     notasPorEstudiante: new Map(notas.map((n) => [n.estudianteId, n])),
     valoresPorEstudiante,
+    noPresentadosPorEstudiante,
     asistenciaPorEstudiante,
     umbral: config?.umbralAprobacion || UMBRAL_POR_DEFECTO,
     periodo: rango ? { fechaInicio: rango.fechaInicio, fechaFin: rango.fechaFin } : null,
@@ -257,16 +273,24 @@ async function recalcularNotas(materiaProgramadaId, trimestre, {
 
 // Inserta o actualiza el resumen de varios estudiantes en UNA consulta.
 // Solo cambia las filas cuyos valores son distintos (así actualizadoEn refleja cambios reales).
+// Las filas viajan como UN texto JSON (jsonb_to_recordset) y no como listas de Postgres:
+// las listas con valores NULL (autoevaluación, total y aprobado pendientes) hacían fallar
+// la consulta preparada al repetirse en la misma conexión con otro patrón de NULL
+// (error 08P01 «insufficient data left in message»). Auditoría 2026-11-28.
 async function guardarNotasEnLote(cliente, materiaProgramadaId, trimestre, filas) {
-  const col = (f) => filas.map(({ calculo }) => f(calculo));
+  const datos = JSON.stringify(filas.map(({ estudianteId, calculo: c }) => ({
+    e: estudianteId,
+    ser: c.ser ?? null,
+    saber: c.saber ?? null,
+    hacer: c.hacer ?? null,
+    auto: c.autoevaluacion ?? null,
+    total: c.total ?? null,
+    aprobado: c.aprobado ?? null,
+  })));
   await cliente.$executeRaw`
     INSERT INTO notas (id, "estudianteId", "materiaProgramadaId", trimestre, ser, saber, hacer, autoevaluacion, total, aprobado, "creadoEn", "actualizadoEn")
     SELECT gen_random_uuid()::text, t.e, ${materiaProgramadaId}, ${trimestre}::int, t.ser, t.saber, t.hacer, t.auto, t.total, t.aprobado, now(), now()
-    FROM unnest(
-      ${filas.map((f) => f.estudianteId)}::text[], ${col((c) => c.ser)}::int[], ${col((c) => c.saber)}::int[],
-      ${col((c) => c.hacer)}::int[], ${col((c) => c.autoevaluacion)}::int[], ${col((c) => c.total)}::int[],
-      ${col((c) => c.aprobado)}::boolean[]
-    ) AS t(e, ser, saber, hacer, auto, total, aprobado)
+    FROM jsonb_to_recordset(${datos}::jsonb) AS t(e text, ser int, saber int, hacer int, auto int, total int, aprobado boolean)
     ON CONFLICT ("estudianteId", "materiaProgramadaId", trimestre) DO UPDATE SET
       ser = EXCLUDED.ser, saber = EXCLUDED.saber, hacer = EXCLUDED.hacer, autoevaluacion = EXCLUDED.autoevaluacion,
       total = EXCLUDED.total, aprobado = EXCLUDED.aprobado, "actualizadoEn" = now()

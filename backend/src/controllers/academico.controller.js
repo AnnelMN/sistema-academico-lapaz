@@ -2,88 +2,80 @@ const prisma = require('../lib/prisma');
 const { iaHabilitada, PREDICCION_NO_DISPONIBLE } = require('../services/iaService');
 const { idsUltimasPredicciones } = require('../services/prediccionesService');
 const { periodoActivo } = require('../services/periodoService');
+const cursoService = require('../services/cursoService');
+const materiaService = require('../services/materiaService');
+const { soloLectivas, periodosLectivos } = require('../lib/fechasLectivas');
 
 // MATERIAS
+// Materias con su número de programaciones (services/materiaService.js)
 const getMaterias = async (req, res) => {
   try {
-    const materias = await prisma.materia.findMany({
-      orderBy: { nombre: 'asc' }
-    });
-    // Formato sugerido por el frontend: agregar un 'estado' ficticio si no existe en BD, o activo por defecto
-    const materiasMapped = materias.map(m => ({
-      ...m,
-      estado: 'Activa' // Según el mockup, la mayoría están Activas
-    }));
-    res.json(materiasMapped);
+    res.json(await materiaService.listarMaterias(prisma));
   } catch (error) {
     console.error('Error fetching materias:', error);
-    res.status(500).json({ error: 'Server error' });
+    res.status(500).json({ error: 'No se pudieron cargar las materias' });
   }
 };
 
 const createMateria = async (req, res) => {
   try {
-    const { nombre, nivel, cargaHoraria } = req.body;
-    if (!nombre || !nivel || !cargaHoraria) {
-      return res.status(400).json({ error: 'Faltan datos obligatorios' });
-    }
-    const nuevaMateria = await prisma.materia.create({
-      data: {
-        nombre,
-        nivel: parseInt(nivel),
-        cargaHoraria: parseInt(cargaHoraria)
-      }
-    });
-    res.status(201).json(nuevaMateria);
+    const { status, body } = await materiaService.crearMateria(prisma, req.body);
+    res.status(status).json(body);
   } catch (error) {
     console.error('Error creating materia:', error);
-    res.status(500).json({ error: 'Server error' });
+    res.status(500).json({ error: 'No se pudo registrar la materia. Inténtalo de nuevo.' });
+  }
+};
+
+const updateMateria = async (req, res) => {
+  try {
+    const { status, body } = await materiaService.actualizarMateria(prisma, req.params.id, req.body);
+    res.status(status).json(body);
+  } catch (error) {
+    console.error('Error updating materia:', error);
+    res.status(500).json({ error: 'No se pudo guardar la materia. Inténtalo de nuevo.' });
   }
 };
 
 // CURSOS
+// Lista de cursos con estudiantes activos y materias programadas (services/cursoService.js)
 const getCursos = async (req, res) => {
   try {
-    const cursos = await prisma.curso.findMany({
-      orderBy: [
-        { nivel: 'asc' },
-        { paralelo: 'asc' }
-      ]
-    });
-    res.json(cursos);
+    res.json(await cursoService.listarCursos(prisma));
   } catch (error) {
     console.error('Error fetching cursos:', error);
-    res.status(500).json({ error: 'Server error' });
+    res.status(500).json({ error: 'No se pudieron cargar los cursos' });
   }
 };
 
 const createCurso = async (req, res) => {
   try {
-    const { nivel, paralelo } = req.body;
-
-    if (!nivel || !paralelo) {
-      return res.status(400).json({ error: 'Nivel y paralelo son requeridos' });
-    }
-
-    const existing = await prisma.curso.findFirst({
-      where: { nivel: parseInt(nivel), paralelo }
-    });
-
-    if (existing) {
-      return res.status(400).json({ error: 'Ya existe ese curso' });
-    }
-
-    const curso = await prisma.curso.create({
-      data: {
-        nivel: parseInt(nivel),
-        paralelo
-      }
-    });
-
-    res.status(201).json(curso);
+    const { status, body } = await cursoService.crearCurso(prisma, req.body);
+    res.status(status).json(body);
   } catch (error) {
     console.error('Error creating curso:', error);
-    res.status(500).json({ error: 'Server error creating curso' });
+    res.status(500).json({ error: 'No se pudo registrar el curso. Inténtalo de nuevo.' });
+  }
+};
+
+// Estudiantes activos del curso: solo nombre (services/cursoService.js)
+const getEstudiantesCurso = async (req, res) => {
+  try {
+    const { status, body } = await cursoService.listarEstudiantesCurso(prisma, req.params.id);
+    res.status(status).json(body);
+  } catch (error) {
+    console.error('Error fetching estudiantes del curso:', error);
+    res.status(500).json({ error: 'No se pudo cargar la lista de estudiantes' });
+  }
+};
+
+const updateCurso = async (req, res) => {
+  try {
+    const { status, body } = await cursoService.actualizarCurso(prisma, req.params.id, req.body);
+    res.status(status).json(body);
+  } catch (error) {
+    console.error('Error updating curso:', error);
+    res.status(500).json({ error: 'No se pudo guardar el curso. Inténtalo de nuevo.' });
   }
 };
 
@@ -141,7 +133,9 @@ const getDirectorDashboard = async (req, res) => {
           },
         },
       }),
-      prisma.asistencia.findMany({ select: { estado: true } }),
+      // Solo fechas lectivas (los registros en fin de semana o descanso son historial)
+      Promise.all([prisma.asistencia.findMany({ select: { estado: true, fecha: true } }), periodosLectivos(prisma)])
+        .then(([lista, periodos]) => soloLectivas(lista, periodos)),
       // Predicciones pausadas: no se consultan ni se envían datos de riesgo
       !prediccionesDisponibles ? Promise.resolve([]) : idsUltimasPredicciones().then((ids) => prisma.prediccionRiesgo.findMany({
         where: { id: { in: ids } },   // solo la última del modelo vigente por estudiante (R-05)
@@ -189,7 +183,7 @@ const getDirectorDashboard = async (req, res) => {
       : 0;
 
     const asistenciasValidas = asistencias.filter(
-      (asistencia) => asistencia.estado === 'PRESENTE' || asistencia.estado === 'JUSTIFICADO'
+      (asistencia) => asistencia.estado !== 'AUSENTE'   // presente, licencia y atraso cuentan como asistió
     ).length;
     const asistenciaMedia = asistencias.length
       ? Math.round((asistenciasValidas / asistencias.length) * 100)
@@ -257,8 +251,11 @@ const getDirectorDashboard = async (req, res) => {
 module.exports = {
   getMaterias,
   createMateria,
+  updateMateria,
   getCursos,
   createCurso,
+  updateCurso,
+  getEstudiantesCurso,
   getDocentes,
   getDirectorDashboard,
 };

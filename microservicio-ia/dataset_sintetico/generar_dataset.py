@@ -79,30 +79,36 @@ class Parametros:
     prob_caida_en_cambio_brusco: float = 0.70
 
     # ── Asistencia diaria por área (códigos P/F/A/L) ──────────────────────
+    # Calibrado (2026-11-26) con un registro real de 6.º de secundaria: 97,6 % de
+    # asistencia, 2,2 % de faltas, ~1 % de licencias. Resultado: F 2,6 %, A 1,1 %, L 1,2 %.
     clases_por_trimestre: int = 24            # días de clase de cada área por trimestre
-    falta_base: float = -2.2                  # logit de la prob. de falta para un estudiante promedio
+    falta_base: float = -3.9                  # logit de la prob. de falta para un estudiante promedio
     falta_peso_compromiso: float = 0.35
-    factor_externo_asistencia: float = 0.65   # causa persistente ajena al rendimiento (salud, transporte…)
-    atraso_base: float = -3.0                 # logit de la prob. de atraso
+    factor_externo_asistencia: float = 0.60   # causa persistente ajena al rendimiento (salud, transporte…)
+    atraso_base: float = -4.6                 # logit de la prob. de atraso
     atraso_peso_compromiso: float = 0.40
     prob_licencia: float = 0.012              # licencias (permisos justificados)
     peso_atraso_en_nota: float = 2 / 3        # en el registro oficial el atraso vale 2/3 de asistencia
 
     # ── Casillas por dimensión (escala de cada dimensión, como en el registro) ──
-    casillas_ser: tuple = (3, 6)              # rango configurado en el registro oficial
-    casillas_saber: tuple = (10, 15)
-    casillas_hacer: tuple = (10, 15)
+    # Calibrado (2026-11-26) con dos registros reales: los docentes usan de 2 a 9
+    # casillas por dimensión, menos que el máximo que permite la planilla.
+    casillas_ser: tuple = (2, 4)              # incluye la casilla de asistencia
+    casillas_saber: tuple = (2, 6)
+    casillas_hacer: tuple = (2, 10)
     ruido_periodo: float = 0.40               # variación del estudiante en esa área y trimestre
     ruido_casilla: float = 0.55               # variación entre casillas (cada examen o trabajo)
     # Ser (casillas distintas de la asistencia): compromiso
     ser_base: float = 1.35
     ser_peso_compromiso: float = 0.55
+    # Saber y Hacer: bases calibradas (2026-11-26) para que ~20 % de los estudiantes
+    # repruebe al menos un área al año (dato aportado por la institución).
     # Saber (exámenes): aptitud según lo teórica que sea el área + compromiso
-    saber_base: float = 1.25
+    saber_base: float = 1.75
     saber_peso_aptitud: float = 0.55
     saber_peso_compromiso: float = 0.35
     # Hacer (trabajos): compromiso + aptitud según lo práctica que sea el área
-    hacer_base: float = 1.40
+    hacer_base: float = 1.90
     hacer_peso_compromiso: float = 0.50
     hacer_peso_aptitud: float = 0.35
     # Trabajos no entregados / exámenes no rendidos (casilla en 0)

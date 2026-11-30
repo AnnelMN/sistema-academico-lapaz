@@ -1,6 +1,7 @@
-import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import Login from './pages/Login';
+import Privacidad from './pages/Privacidad';
+import Activar from './pages/Activar';
 import PrivateRoute from './routes/PrivateRoute';
 import DirectorLayout from './pages/director/DirectorLayout';
 import DirectorDashboard from './pages/director/Dashboard';
@@ -21,8 +22,11 @@ import DirectorNotas from './pages/director/DirectorNotas';
 import DirectorAsistencia from './pages/director/DirectorAsistencia';
 import DirectorPredicciones from './pages/director/DirectorPredicciones';
 import DirectorReportes from './pages/director/DirectorReportes';
+import DirectorAjustes from './pages/director/Ajustes';
 import Notificaciones from './pages/shared/Notificaciones';
 import TwoFactorSetup from './pages/shared/TwoFactorSetup';
+import MiPerfil from './pages/shared/MiPerfil';
+import AjustesProfesor from './pages/profesor/AjustesProfesor';
 
 
 import EstudianteDashboard from './pages/estudiante/Dashboard';
@@ -45,6 +49,11 @@ function App() {
         element={user ? <Navigate to="/" replace /> : <Login />} 
       />
 
+      {/* Política de privacidad: pública (con o sin sesión). Google la exige para la API de Gmail */}
+      <Route path="/privacidad" element={<Privacidad />} />
+      {/* Activación de cuentas nuevas con el enlace de la invitación (pública) */}
+      <Route path="/activar" element={<Activar />} />
+
       {/* Redirección raíz */}
       <Route 
         path="/" 
@@ -64,6 +73,9 @@ function App() {
         <Route path="predicciones" element={<DirectorPredicciones />} />
         <Route path="reportes" element={<DirectorReportes />} />
         <Route path="notificaciones" element={<Notificaciones />} />
+        <Route path="ajustes" element={<DirectorAjustes />} />
+        {/* La auditoría ahora está dentro de Ajustes (enlaces antiguos siguen funcionando) */}
+        <Route path="auditoria" element={<Navigate to="/director/ajustes?seccion=auditoria" replace />} />
         </Route>
       </Route>
 
@@ -74,6 +86,7 @@ function App() {
         <Route path="/profesor/predicciones" element={<PrediccionIA />} />
         <Route path="/profesor/horario" element={<MiHorario />} />
         <Route path="/profesor/reportes" element={<ReportesProfesor />} />
+        <Route path="/profesor/ajustes" element={<AjustesProfesor />} />
       </Route>
 
       <Route element={<PrivateRoute allowedRoles={['ADMINISTRATIVO']} />}>
@@ -82,6 +95,7 @@ function App() {
           <Route path="cursos" element={<Cursos />} />
           <Route path="materias" element={<Materias />} />
           <Route path="horarios" element={<Horarios />} />
+          <Route path="ajustes" element={<MiPerfil />} />
         </Route>
       </Route>
 
@@ -93,6 +107,7 @@ function App() {
           <Route path="asistencia" element={<Asistencia />} />
           <Route path="prediccion" element={<Prediccion />} />
           <Route path="qr" element={<MiQR />} />
+          <Route path="ajustes" element={<MiPerfil />} />
         </Route>
       </Route>
 

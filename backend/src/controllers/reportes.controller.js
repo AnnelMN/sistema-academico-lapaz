@@ -1,6 +1,7 @@
 const prisma = require('../lib/prisma');
 const { iaHabilitada, PREDICCION_NO_DISPONIBLE } = require('../services/iaService');
 const { idsUltimasPredicciones } = require('../services/prediccionesService');
+const { soloLectivas, periodosLectivos } = require('../lib/fechasLectivas');
 
 const getReporteConsolidado = async (req, res) => {
   try {
@@ -30,8 +31,9 @@ const getReporteConsolidado = async (req, res) => {
           include: { materia: true, curso: true },
         },
       },
+      // Sin límite: los indicadores y la exportación usan TODAS las notas del filtro
+      // (antes se leían como máximo 500 y el resumen podía quedar incompleto)
       orderBy: { creadoEn: 'desc' },
-      take: 500,
     });
 
     const estudianteIds = [...new Set(notas.map((n) => n.estudianteId))];
@@ -64,7 +66,7 @@ const getReporteConsolidado = async (req, res) => {
       ).map((p) => p.estudianteId)
     );
 
-    const asistencias = await prisma.asistencia.findMany({
+    const asistencias = soloLectivas(await prisma.asistencia.findMany({
       where: {
         materiaProgramada: {
           gestion: gestionReporte,
@@ -72,10 +74,10 @@ const getReporteConsolidado = async (req, res) => {
           ...(materiaId ? { materiaId } : {}),
         },
       },
-    });
+    }), await periodosLectivos(prisma, gestionReporte));   // solo fechas lectivas
 
     const asistenciasValidas = asistencias.filter(
-      (a) => a.estado === 'PRESENTE' || a.estado === 'JUSTIFICADO'
+      (a) => a.estado !== 'AUSENTE'   // presente, licencia y atraso cuentan como asistió
     ).length;
     const asistenciaPromedio =
       asistencias.length > 0 ? (asistenciasValidas / asistencias.length) * 100 : 0;
@@ -164,7 +166,7 @@ const getReporteConsolidado = async (req, res) => {
       (n) => n.materiaProgramada.materia.nombre
     );
 
-    const recientes = notas.slice(0, 30).map((n) => ({
+    const aFila = (n) => ({
       id: n.id,
       estudiante: n.estudiante.usuario.nombre,
       curso: `${n.estudiante.curso.nivel}° ${n.estudiante.curso.paralelo}`,
@@ -178,13 +180,18 @@ const getReporteConsolidado = async (req, res) => {
       aprobado: n.total === null ? null : n.total >= umbralAprobacion,
       pendiente: n.total === null,
       creadoEn: n.creadoEn,
-    }));
+    });
+    // Tabla de la pantalla: las 30 más recientes. Exportar (?exportar=1): todas las del filtro.
+    const recientes = notas.slice(0, 30).map(aFila);
+    const exportar = req.query.exportar === '1';
 
     res.json({
       resumen,
       porCurso,
       porMateria,
       recientes,
+      totalNotasFiltro: notas.length,
+      ...(exportar ? { todas: notas.map(aFila) } : {}),
     });
   } catch (error) {
     console.error('Error generating report:', error);

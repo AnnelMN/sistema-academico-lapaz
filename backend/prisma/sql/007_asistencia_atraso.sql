@@ -1,0 +1,21 @@
+-- ════════════════════════════════════════════════════════════════════
+-- 007 — Estado de asistencia ATRASO
+-- ════════════════════════════════════════════════════════════════════
+-- Qué hace:
+--   Añade el valor ATRASO al tipo "EstadoAsistencia" para usar los cuatro
+--   códigos del registro oficial: P (PRESENTE), F (AUSENTE), A (ATRASO) y
+--   L (JUSTIFICADO = licencia). No borra ni modifica ningún registro: los
+--   valores AUSENTE y JUSTIFICADO se mantienen y en pantalla se muestran como
+--   "Falta" y "Licencia".
+--
+-- Regla (registro oficial, confirmada por la usuaria el 2026-11-27):
+--   casilla de asistencia de SER = (P + L + A × 2/3) × 10 / días.
+--   En el % de asistencia (IA, reportes) el atraso cuenta como asistió y no
+--   cuenta para el límite de faltas.
+--
+-- Es reversible con 007_revertir.sql.
+--
+-- Aplicar (NUNCA con `prisma migrate dev`: la BD se creó con db push):
+--   npx prisma db execute --file prisma/sql/007_asistencia_atraso.sql --schema prisma/schema.prisma
+
+ALTER TYPE "EstadoAsistencia" ADD VALUE IF NOT EXISTS 'ATRASO';

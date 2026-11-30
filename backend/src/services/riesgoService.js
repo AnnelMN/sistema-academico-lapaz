@@ -1,6 +1,6 @@
 const prisma = require('../lib/prisma');
 const iaService = require('./iaService');
-const emailService = require('./emailService');
+const { avisarRiesgoAlto } = require('./correo/notificacionesAcademicas');
 const { calcularVariablesRiesgo } = require('./variablesRiesgoService');
 const { rangoDeTrimestre } = require('./periodoService');
 
@@ -79,40 +79,13 @@ async function evaluarRiesgo({ estudianteId, materiaProgramadaId, trimestre, ori
   if (prediccion.nivel_riesgo !== 'RIESGO_ALTO') return prediccion;
   if (await yaAvisadoEnTrimestre(estudianteId, variables.gestion, trimestre)) return prediccion;
 
-  const estudiante = await prisma.estudiante.findUnique({
-    where: { id: estudianteId },
-    select: { emailTutor: true, usuario: { select: { nombre: true } } },
-  });
-  if (!estudiante?.emailTutor) return prediccion;
-
-  const programacion = await prisma.materiaProgramada.findUnique({
-    where: { id: materiaProgramadaId },
-    select: { materia: { select: { nombre: true } } },
-  });
-  const materia = programacion?.materia?.nombre || 'General';
-
+  // El correo al tutor va a la cola persistente (límite diario, reintentos, sin
+  // duplicados: uno por estudiante y trimestre). Antes de enviarlo se comprueba
+  // que la predicción más reciente siga siendo Riesgo Alto.
   try {
-    await emailService.enviarAlertaRiesgo(estudiante.usuario.nombre, materia, prediccion, estudiante.emailTutor);
-    await prisma.notificacion.create({
-      data: {
-        estudianteId,
-        tipo: 'RIESGO_ALTO',
-        emailDestino: estudiante.emailTutor,
-        estadoEnvio: 'ENVIADO',
-        mensaje: `Alerta enviada por Riesgo Alto (${(prediccion.probabilidad * 100).toFixed(1)}%) tras registrar ${origen === 'asistencia' ? 'asistencia' : 'notas'} en ${materia} · promedio ${total} · áreas reprobadas ${variables.areas_reprobadas}`,
-      },
-    });
+    await avisarRiesgoAlto({ estudianteId, gestion: variables.gestion, trimestre });
   } catch (error) {
-    console.error('Error al enviar la alerta de Riesgo Alto:', error.message);
-    await prisma.notificacion.create({
-      data: {
-        estudianteId,
-        tipo: 'RIESGO_ALTO',
-        emailDestino: estudiante.emailTutor,
-        estadoEnvio: 'FALLIDO',
-        mensaje: 'No se pudo enviar el correo de alerta',
-      },
-    }).catch(() => {});
+    console.error('Error al encolar el aviso de Riesgo Alto:', error.message);
   }
   return prediccion;
 }

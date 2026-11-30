@@ -94,7 +94,7 @@ test('registrarPresente crea PRESENTE + auditoría y nunca modifica un registro 
   assert.equal(llamadas[1][1][0].usuarioId, 'docente-1');
 
   // Si ya tenía un registro (p. ej. JUSTIFICADO), se respeta tal cual
-  for (const estado of ['PRESENTE', 'AUSENTE', 'JUSTIFICADO']) {
+  for (const estado of ['PRESENTE', 'AUSENTE', 'ATRASO', 'JUSTIFICADO']) {
     llamadas.length = 0;
     tablaAsistencia.set(JSON.stringify({
       estudianteId_materiaProgramadaId_fecha: { estudianteId: A, materiaProgramadaId: 'mp-1', fecha: datos.fechaDate },

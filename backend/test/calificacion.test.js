@@ -27,6 +27,11 @@ test('casilla de asistencia: Presente + Justificado sobre los registros, sobre 1
   assert.equal(valorAsistencia({ presentes: 17, justificados: 0, total: 22 }), 8);  // 7,73 → 8
   assert.equal(valorAsistencia({ presentes: 16, justificados: 0, total: 22 }), 7);  // 7,27 → 7
   assert.equal(valorAsistencia({ total: 0 }), null);                                // sin clases: vacía
+  // Atraso = 2/3 de asistencia (registro oficial): (P + L + A × 2/3) × 10 / días
+  assert.equal(valorAsistencia({ atrasos: 3, total: 3 }), 7);                       // 6,67 → 7
+  assert.equal(valorAsistencia({ presentes: 11, atrasos: 11, total: 22 }), 8);      // 8,33 → 8
+  assert.equal(valorAsistencia({ presentes: 1, atrasos: 1, total: 4 }), 4);         // 4,17 → 4
+  assert.equal(valorAsistencia({ presentes: 18, justificados: 1, atrasos: 3, ausentes: 0, total: 22 }), 10); // 9,55 → 10
 });
 
 test('HACER con 12 casillas sobre 40 que suman 384 → promedio 32 de 40', () => {

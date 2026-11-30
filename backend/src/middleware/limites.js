@@ -38,4 +38,24 @@ const limiteCorreos = rateLimit({
   message: { error: 'Se alcanzó el límite de correos manuales por hora. Intente más tarde.' },
 });
 
-module.exports = { limiteGeneral, limiteAutenticacion, limiteCorreos };
+// Importar el registro oficial en Excel (auditoría de cambios C-01): cada archivo
+// puede descomprimir hasta 40 MB, así que se limita por docente. Una importación
+// normal usa 2 solicitudes (vista previa + confirmar): 30 = unas 15 importaciones.
+const limiteImportacion = rateLimit({
+  ...comunes,
+  windowMs: 5 * 60 * 1000,
+  limit: 30,
+  keyGenerator: (req) => (req.user?.id ? `usuario:${req.user.id}` : ipKeyGenerator(req.ip)),
+  message: { error: 'Demasiadas importaciones de Excel seguidas. Espere unos minutos e intente de nuevo.' },
+});
+
+// Perfil: cambio de contraseña y de correo (contraseña actual y códigos): por usuario
+const limitePerfil = rateLimit({
+  ...comunes,
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  keyGenerator: (req) => (req.user?.id ? `usuario:${req.user.id}` : ipKeyGenerator(req.ip)),
+  message: { error: 'Demasiados intentos. Espere 15 minutos e intente de nuevo.' },
+});
+
+module.exports = { limiteGeneral, limiteAutenticacion, limiteCorreos, limiteImportacion, limitePerfil };

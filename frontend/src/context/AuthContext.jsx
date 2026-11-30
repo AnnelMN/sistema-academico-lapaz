@@ -35,7 +35,7 @@ export const AuthProvider = ({ children }) => {
     try {
       setError(null);
       const data = await authService.login(email.trim().toLowerCase(), password);
-      if (data.requires2FA || data.requiresSetup2FA) return data;
+      if (data.requires2FA || data.requiresSetup2FA || data.requiresPasswordChange) return data;
       setUser(data.user);
       return data;
     } catch (err) {
@@ -43,6 +43,15 @@ export const AuthProvider = ({ children }) => {
       setError(message);
       throw new Error(message, { cause: err });
     }
+  };
+
+  // Tras cambiar la contraseña o el correo: el servidor entrega un token nuevo
+  // (las demás sesiones quedaron cerradas) y se actualizan los datos del usuario.
+  const actualizarSesion = async (token) => {
+    if (token) localStorage.setItem('token', token);
+    const userData = await authService.getMe();
+    setUser(userData);
+    return userData;
   };
 
   const authenticate2FA = async (tempToken, code) => {
@@ -92,6 +101,7 @@ export const AuthProvider = ({ children }) => {
         authenticate2FA,
         activate2FA,
         refreshUser,
+        actualizarSesion,
         logout,
       }}
     >
@@ -100,4 +110,6 @@ export const AuthProvider = ({ children }) => {
   );
 };
 
+// El hook vive junto a su proveedor (patrón habitual de contexto en React)
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => useContext(AuthContext);
