@@ -5,6 +5,8 @@ import BotonRegistroExcel from '../../components/notas/BotonRegistroExcel';
 import CabeceraPlanilla from '../../components/notas/CabeceraPlanilla';
 import ResumenPlanilla from '../../components/notas/ResumenPlanilla';
 import { getMisMaterias, getPeriodoActual, getPlanilla } from '../../services/notas.service';
+import OpcionesProgramacion from '../../components/OpcionesProgramacion';
+import { esHistorica, programacionInicial } from '../../utils/programaciones';
 
 // Notas para el Director: SOLO LECTURA (las registra el profesor de cada materia).
 
@@ -25,7 +27,7 @@ const DirectorNotas = () => {
         if (!vigente) return;
         setMaterias(lista || []);
         setPeriodo(actual);
-        if (lista?.length) setMateriaId(lista[0].id);
+        if (lista?.length) setMateriaId(programacionInicial(lista));
       })
       .catch(() => vigente && setError('No se pudieron cargar las materias'));
     return () => { vigente = false; };
@@ -59,12 +61,7 @@ const DirectorNotas = () => {
                 Materia y curso
               </label>
               <select value={materiaId} onChange={(e) => setMateriaId(e.target.value)} className="ios-input w-full text-[12px]">
-                {materias.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.curso?.nivel}° {m.curso?.paralelo} — {m.materia?.nombre}
-                    {m.docente?.usuario?.nombre ? ` (${m.docente.usuario.nombre})` : ''}
-                  </option>
-                ))}
+                <OpcionesProgramacion programaciones={materias} />
               </select>
             </div>
             <div className="w-48">
@@ -92,6 +89,15 @@ const DirectorNotas = () => {
         <Eye size={14} /> Las notas las registra el profesor de cada materia; aquí solo se consultan.
       </div>
 
+      {esHistorica(materiaActual) && (
+        <div className="p-3 rounded-xl flex items-start gap-2 text-[12px]" style={{ backgroundColor: 'var(--ios-orange-light)', color: 'var(--ios-label)' }}>
+          <AlertCircle size={15} className="shrink-0 mt-0.5" style={{ color: 'var(--ios-orange)' }} />
+          <span>
+            <b>Asignación histórica:</b> su docente está desactivado, así que muestra las notas de antes. Las notas actuales de los
+            estudiantes activos están en la asignación vigente de este curso, en «Asignaciones vigentes».
+          </span>
+        </div>
+      )}
       {error && (
         <div className="p-3 rounded-xl flex items-center gap-2 text-[12px] font-medium" style={{ backgroundColor: 'var(--ios-red-light)', color: 'var(--ios-red)' }}>
           <AlertCircle size={15} /> {error}

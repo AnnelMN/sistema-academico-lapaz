@@ -7,6 +7,8 @@ import ResumenAsistenciaDia from '../../components/asistencia/ResumenAsistenciaD
 import BarraPorcentaje from '../../components/asistencia/BarraPorcentaje';
 import { ESTADOS_ASISTENCIA, SIN_MARCAR, LIMITE_FALTAS } from '../../constants/estadosAsistencia';
 import { hoyLaPaz } from '../../utils/fechaLaPaz';
+import OpcionesProgramacion from '../../components/OpcionesProgramacion';
+import { esHistorica, programacionInicial } from '../../utils/programaciones';
 
 const formatDate = (value) => {
   if (!value) return '-';
@@ -48,7 +50,7 @@ export default function DirectorAsistencia() {
       try {
         const data = await getMisMaterias();
         setMaterias(data || []);
-        if (data.length > 0) setMateriaId(data[0].id);
+        if (data.length > 0) setMateriaId(programacionInicial(data));
       } catch (err) {
         console.error('Error cargando materias:', err);
         setError('No se pudieron cargar las materias');
@@ -127,11 +129,7 @@ export default function DirectorAsistencia() {
                 Materia y curso
               </label>
               <select value={materiaId} onChange={(e) => setMateriaId(e.target.value)} className="ios-input w-full text-[12px]">
-                {materias.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.curso?.nivel}° {m.curso?.paralelo} — {m.materia?.nombre}
-                  </option>
-                ))}
+                <OpcionesProgramacion programaciones={materias} />
               </select>
             </div>
             <div>
@@ -149,6 +147,17 @@ export default function DirectorAsistencia() {
           </>
         )}
       />
+
+      {esHistorica(programacionSel) && (
+        <div className="p-3 rounded-xl flex items-start gap-2 text-[12px]" style={{ backgroundColor: 'var(--ios-orange-light)', color: 'var(--ios-label)' }}>
+          <AlertCircle size={15} className="shrink-0 mt-0.5" style={{ color: 'var(--ios-orange)' }} />
+          <span>
+            <b>Asignación histórica:</b> su docente está desactivado, así que muestra los registros de antes (por lo general de estudiantes ya
+            desactivados). Los datos actuales de los estudiantes activos están en la asignación vigente de este curso
+            {programacionSel?.curso ? ` (${programacionSel.curso.nivel}° ${programacionSel.curso.paralelo})` : ''}, en «Asignaciones vigentes».
+          </span>
+        </div>
+      )}
 
       {error && (
         <div className="p-3 rounded-xl flex items-center gap-2 text-[12px] font-semibold" style={{ backgroundColor: 'var(--ios-red-light)', color: 'var(--ios-red)' }}>

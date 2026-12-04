@@ -157,10 +157,14 @@ exports.getMisMaterias = async (req, res) => {
       include: {
         materia: true,
         curso: true,
-        docente: { include: { usuario: { select: { nombre: true } } } },
+        // activo: el Director distingue las asignaciones vigentes de las históricas
+        // (docente desactivado), que conservan la asistencia y las notas de antes
+        docente: { include: { usuario: { select: { nombre: true, activo: true } } } },
         // Horas de clase por períodos (para «Mi horario» y el panel del profesor)
         bloques: { select: { id: true, dia: true, periodoInicio: true, cantidad: true } },
       },
+      // Orden estable: curso (nivel, paralelo) y materia
+      orderBy: [{ curso: { nivel: 'asc' } }, { curso: { paralelo: 'asc' } }, { materia: { nombre: 'asc' } }],
     });
 
     res.json(materiasProgramadas);
