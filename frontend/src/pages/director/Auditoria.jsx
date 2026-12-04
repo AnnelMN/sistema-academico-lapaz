@@ -26,6 +26,9 @@ const EVENTOS = {
   CONTRASENA_INICIAL: 'creó su contraseña en el primer ingreso',
   CONTRASENA_CAMBIADA: 'cambió su contraseña',
   CORREO_CAMBIADO: 'cambió el correo de inicio de sesión',
+  DISPOSITIVO_CONFIANZA: 'marcó un dispositivo de confianza (15 días sin código)',
+  DISPOSITIVO_CONFIANZA_QUITADO: 'quitó dispositivos de confianza',
+  INGRESO_DISPOSITIVO_CONFIANZA: 'ingresó desde un dispositivo de confianza (sin código)',
 };
 const ACCIONES = {
   CREAR: { texto: 'Creó', color: 'var(--ios-green)' },

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ShieldCheck, Copy, Check, ArrowLeft, Loader2, Eye, EyeOff, LogOut } from 'lucide-react';
 import authService from '../../services/auth.service';
 import { useAuth } from '../../context/AuthContext';
+import DispositivosConfianza from '../../components/perfil/DispositivosConfianza';
 
 const formatSecret = (secret = '') => secret.replace(/(.{4})/g, '$1 ').trim();
 
@@ -149,7 +150,7 @@ const TwoFactorSetup = () => {
                 className="rounded-2xl px-4 py-3 text-[12px] font-semibold"
                 style={{ backgroundColor: 'var(--ios-green-light)', color: 'var(--ios-green)' }}
               >
-                2FA está activado para tu cuenta. Cada inicio de sesión solicitará el código de la app.
+                2FA está activado para tu cuenta. Cada inicio de sesión solicitará el código de la app{user?.rol === 'ESTUDIANTE' ? '' : ', salvo en tus dispositivos de confianza'}.
               </div>
 
               <form onSubmit={disable} className="space-y-3 border-t pt-5" style={{ borderColor: 'var(--ios-separator-2)' }}>
@@ -263,6 +264,8 @@ const TwoFactorSetup = () => {
               {msg}
             </div>
           )}
+          {user?.twoFactorEnabled && user?.rol !== 'ESTUDIANTE' && <DispositivosConfianza email={user.email} />}
+
           {/* Cerrar todas las sesiones */}
           <div className="mt-6 pt-5" style={{ borderTop: '1px solid var(--ios-separator-2)' }}>
             <div className="flex items-start gap-3">
@@ -273,7 +276,7 @@ const TwoFactorSetup = () => {
               <div className="flex-1 min-w-0">
                 <div className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>Cerrar sesión en todos los dispositivos</div>
                 <p className="text-[12px] mt-0.5 leading-relaxed" style={{ color: 'var(--ios-secondary)' }}>
-                  Úsalo si ingresaste en una computadora ajena o crees que alguien más usa tu cuenta. Se cerrarán todas tus sesiones, incluida esta.
+                  Úsalo si ingresaste en una computadora ajena o crees que alguien más usa tu cuenta. Se cerrarán todas tus sesiones, incluida esta{user?.rol === 'ESTUDIANTE' ? '' : ', y tus dispositivos de confianza volverán a pedir el código'}.
                 </p>
                 {confirmarCierre ? (
                   <div className="flex flex-wrap gap-2 mt-3">

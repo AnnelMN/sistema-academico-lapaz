@@ -34,6 +34,9 @@ const Login = () => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [formMessage, setFormMessage] = useState('');
+  // «Confiar en este dispositivo 15 días»: solo si el servidor lo permite para el rol
+  const [puedeConfiar, setPuedeConfiar] = useState(false);
+  const [confiar, setConfiar] = useState(false);
 
   const { login, authenticate2FA, activate2FA, error, user } = useAuth();
   const navigate = useNavigate();
@@ -73,6 +76,8 @@ const Login = () => {
     }
     if (data.requires2FA) {
       setTempToken(data.tempToken);
+      setPuedeConfiar(data.puedeConfiar === true);
+      setConfiar(false);
       setRequiresSetup(false);
       setCode('');
       setStep(2);
@@ -80,6 +85,8 @@ const Login = () => {
     }
     if (data.requiresSetup2FA) {
       setTempToken(data.tempToken);
+      setPuedeConfiar(data.puedeConfiar === true);
+      setConfiar(false);
       setRequiresSetup(true);
       setSetupQr(data.qrDataUrl || '');
       setManualKey(data.manualKey || '');
@@ -128,9 +135,10 @@ const Login = () => {
 
     try {
       setLoading(true);
+      const opciones = { confiar: puedeConfiar && confiar, email };
       const data = requiresSetup
-        ? await activate2FA(tempToken, code)
-        : await authenticate2FA(tempToken, code);
+        ? await activate2FA(tempToken, code, opciones)
+        : await authenticate2FA(tempToken, code, opciones);
       if (dashboardRoutes[data.user.rol]) navigate(dashboardRoutes[data.user.rol]);
     } catch (err) {
       setLocalError(err.message);
@@ -215,6 +223,8 @@ const Login = () => {
     setSetupQr('');
     setManualKey('');
     setLocalError('');
+    setPuedeConfiar(false);
+    setConfiar(false);
   };
 
   const titulo = mode === 'login' && step === 3
@@ -458,6 +468,16 @@ const Login = () => {
                   : 'El código expira cada 30 segundos. Si falla, espera el siguiente intento.'}
               </p>
             </div>
+
+            {puedeConfiar && (
+              <label className="login-confiar">
+                <input type="checkbox" checked={confiar} onChange={(e) => setConfiar(e.target.checked)} />
+                <span>
+                  <b>Confiar en este dispositivo durante 15 días</b>
+                  <small>En este navegador no se pedirá el código. No lo marques en computadoras compartidas.</small>
+                </span>
+              </label>
+            )}
 
             {alertaError(localError || error)}
 

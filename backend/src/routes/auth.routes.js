@@ -15,6 +15,10 @@ router.post('/invitacion/verificar', authController.verificarInvitacion);
 router.post('/invitacion/aceptar', authController.aceptarInvitacion);
 router.get('/me', authMiddleware(), authController.getMe);
 router.post('/cerrar-sesiones', authMiddleware(), authController.cerrarSesiones);
+// Dispositivos de confianza (15 días sin el código; solo Director, Administrativo y Docente)
+router.get('/dispositivos', authMiddleware(), authController.listarDispositivos);
+router.delete('/dispositivos', authMiddleware(), authController.quitarDispositivos);
+router.delete('/dispositivos/:id', authMiddleware(), authController.quitarDispositivos);
 router.post('/2fa/setup', authMiddleware(), twoFactorController.setup);
 router.post('/2fa/verify-setup', authMiddleware(), twoFactorController.verifySetup);
 router.post('/2fa/disable', authMiddleware(), twoFactorController.disable);
