@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Save, AlertCircle, CheckCircle, Info, Loader2 } from 'lucide-react';
 import SidebarLayout from '../../components/layout/SidebarLayout';
 import PlanillaNotas from '../../components/notas/PlanillaNotas';
-import ConfiguradorCasillas from '../../components/notas/ConfiguradorCasillas';
+import GestionarCasillas from '../../components/notas/GestionarCasillas';
+import SelectorTrimestre from '../../components/notas/SelectorTrimestre';
 import ImportarExcel from '../../components/notas/ImportarExcel';
 import BotonRegistroExcel from '../../components/notas/BotonRegistroExcel';
 import CabeceraPlanilla from '../../components/notas/CabeceraPlanilla';
@@ -15,8 +16,6 @@ import { leerEntero, leerCasilla, MAX_AUTOEVALUACION, MAX_CASILLA } from '../../
 // El docente configura sus casillas, califica cada una en la escala de su dimensión
 // (SER 0–10, SABER 0–45, HACER 0–40) y registra la autoevaluación (0 a 5).
 // Los subtotales y el total se ven al instante; al guardar, el servidor recalcula.
-
-const ETIQUETA_TRIMESTRE = { 1: '1.er', 2: '2.º', 3: '3.er' };
 
 const horaActual = () => new Date().toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' });
 
@@ -170,22 +169,26 @@ export default function RegistroNotas() {
                   ))}
                 </select>
               </div>
-              <div className="w-44">
-                <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>Trimestre</label>
-                <select
-                  value={trimestre ?? planilla?.trimestre ?? ''}
-                  disabled={hayBorrador || !planilla}
-                  onChange={(e) => { setTrimestre(Number(e.target.value)); setCambios({}); setMensaje(null); setResultado(null); }}
-                  className="ios-input w-full text-[12px]"
-                >
-                  {[1, 2, 3].map((t) => (
-                    <option key={t} value={t}>{ETIQUETA_TRIMESTRE[t]} trimestre{periodo?.trimestre === t ? ' (activo)' : ''}</option>
-                  ))}
-                </select>
-              </div>
+              <SelectorTrimestre
+                valor={trimestre ?? planilla?.trimestre ?? null}
+                activo={periodo?.trimestre ?? null}
+                deshabilitado={hayBorrador || !planilla}
+                motivo={hayBorrador ? 'Guarda o descarta las notas sin guardar antes de cambiar de trimestre' : undefined}
+                onCambiar={(t) => { setTrimestre(t); setCambios({}); setMensaje(null); setResultado(null); }}
+              />
             </>
           )}
         >
+          {planilla?.editable && !cargando && (
+            <GestionarCasillas
+              key={`${planilla.materiaProgramadaId}-${planilla.trimestre}`}
+              planilla={planilla}
+              materia={materiaActual}
+              deshabilitado={guardando}
+              motivo="Guardando notas…"
+              onGuardado={(nueva) => { setPlanilla(nueva); setCambios((c) => podarCambios(c, nueva)); }}
+            />
+          )}
           {planilla?.editable && !cargando && (
             <ImportarExcel
               materia={materiaActual}
@@ -211,16 +214,6 @@ export default function RegistroNotas() {
         </CabeceraPlanilla>
 
         {!cargando && planilla.estudiantes?.length > 0 && <ResumenPlanilla planilla={planilla} />}
-
-        {hayBorrador && (
-          <div className="flex flex-wrap items-center gap-3 p-3 rounded-xl text-[12px]" style={{ backgroundColor: 'var(--ios-orange-light)', color: 'var(--ios-label)' }}>
-            <Info size={15} style={{ color: 'var(--ios-orange)' }} />
-            Tienes notas sin guardar (marcadas en naranja). Guarda o descarta antes de cambiar de materia o trimestre.
-            <button type="button" className="ios-btn-ghost text-[12px] ml-auto" onClick={() => { setCambios({}); setResultado(null); }} disabled={guardando}>
-              Descartar cambios
-            </button>
-          </div>
-        )}
 
         {mensaje && (
           <div
@@ -248,16 +241,6 @@ export default function RegistroNotas() {
           </div>
         )}
 
-        {!cargando && planilla.editable && (
-          <ConfiguradorCasillas
-            key={`${planilla.materiaProgramadaId}-${planilla.trimestre}`}
-            planilla={planilla}
-            bloqueado={guardando}
-            motivoBloqueo="Guardando notas…"
-            onGuardado={(nueva) => { setPlanilla(nueva); setCambios((c) => podarCambios(c, nueva)); }}
-          />
-        )}
-
         {!cargando && (
           <PlanillaNotas planilla={planilla} editable={planilla.editable} cambios={cambios} onCambio={alCambiar} />
         )}
@@ -282,7 +265,7 @@ export default function RegistroNotas() {
                 {resultado?.tipo === 'error'
                   ? resultado.texto
                   : hayBorrador
-                    ? `${cantidadCambios} cambio${cantidadCambios === 1 ? '' : 's'} sin guardar${pendientes.invalidos ? ` · ${pendientes.invalidos} valor(es) no válido(s)` : ''}`
+                    ? `${cantidadCambios} cambio${cantidadCambios === 1 ? '' : 's'} sin guardar${pendientes.invalidos ? ` · ${pendientes.invalidos} valor(es) no válido(s)` : ''} · guarda o descarta para cambiar de materia o trimestre`
                     : resultado?.texto}
               </span>
             )}
@@ -300,14 +283,17 @@ export default function RegistroNotas() {
         )}
 
         {!cargando && (
-          <div className="flex gap-3 p-4 rounded-2xl text-[11.5px] leading-relaxed" style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-label-2, var(--ios-label))' }}>
-            <Info size={16} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--ios-blue)' }} />
-            <p>
-              <strong>¿Cómo se calcula?</strong> Cada componente es el promedio de sus casillas, redondeado (0,5 sube); un 0 sí cuenta. Si a un estudiante le falta alguna
-              casilla, ese componente queda «Pend.» y la nota final muestra «Calificación pendiente» hasta completar SER, SABER, HACER y la
-              autoevaluación. La columna «Asist.» se calcula sola con las listas de asistencia (presente y justificado cuentan); sin listas no cuenta.
+          <details className="group rounded-2xl text-[11.5px] leading-relaxed" style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-label-2, var(--ios-label))' }}>
+            <summary className="flex items-center gap-2 px-4 py-2.5 cursor-pointer select-none font-semibold list-none" style={{ color: 'var(--ios-blue)' }}>
+              <Info size={15} className="flex-shrink-0" /> ¿Cómo se calcula la nota?
+              <span className="ml-auto text-[10.5px] font-medium group-open:hidden" style={{ color: 'var(--ios-secondary)' }}>ver</span>
+            </summary>
+            <p className="px-4 pb-3.5 pl-[39px]">
+              Cada componente es el promedio de sus casillas, redondeado (0,5 sube); un 0 sí cuenta. Si a un estudiante le falta alguna
+              casilla, ese componente queda «pend.» y la nota final muestra «Pendiente» hasta completar SER, SABER, HACER y la
+              autoevaluación. La columna «AS» (asistencia) se calcula sola con las listas: presente y licencia valen 1, atraso 2/3; sin listas no cuenta.
             </p>
-          </div>
+          </details>
         )}
       </div>
     </SidebarLayout>

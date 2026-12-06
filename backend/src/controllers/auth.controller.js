@@ -7,6 +7,43 @@ const prisma = require('../lib/prisma');
 const { cifrar, descifrar } = require('../lib/cifrado');
 const { esContrasenaRobusta, MENSAJE_CONTRASENA, COSTO_BCRYPT } = require('../lib/validaciones');
 const acceso = require('../services/accesoService');
+const dispositivos = require('../services/dispositivosConfianzaService');
+const { registrarEventoCuenta } = require('../services/auditoriaService');
+
+// Sesión final (tras la verificación en dos pasos o con un dispositivo de confianza)
+const sesionFinal = (user) => ({
+  token: jwt.sign(
+    { id: user.id, rol: user.rol, email: user.email, tv: user.tokenVersion },
+    process.env.JWT_SECRET,
+    { expiresIn: process.env.JWT_EXPIRES_IN || '8h' }
+  ),
+  user: {
+    id: user.id,
+    nombre: user.nombre,
+    email: user.email,
+    rol: user.rol,
+    estudianteId: user.estudiante?.id,
+    docenteId: user.docente?.id,
+  },
+});
+
+// Tras un código correcto: si el usuario lo pidió y su rol lo permite, este
+// navegador queda de confianza 15 días. Si falla (p. ej. script 016 sin aplicar),
+// el ingreso sigue normal y solo se informa que no se recordó el dispositivo.
+async function recordarDispositivo(req, user) {
+  if (req.body?.confiarDispositivo !== true || !dispositivos.puedeConfiar(user.rol)) return {};
+  try {
+    const d = await dispositivos.confiar(user, req.get('user-agent'));
+    await registrarEventoCuenta(prisma, {
+      usuarioAfectadoId: user.id, realizadoPorId: user.id, evento: 'DISPOSITIVO_CONFIANZA',
+      detalle: { dispositivo: req.get('user-agent') ? dispositivos._internos.nombreDispositivo(req.get('user-agent')) : null, vence: d.expiraEn.toISOString() },
+    });
+    return { dispositivo: d };
+  } catch (error) {
+    console.error('No se pudo recordar el dispositivo:', error.message);
+    return { dispositivoNoRecordado: true };
+  }
+}
 
 // Huella del hash de la contraseña para el token de recuperación: un HMAC que
 // no revela nada del hash (antes se enviaban sus primeros 16 caracteres) y que
@@ -64,15 +101,27 @@ setInterval(limpiarIntentos, 10 * 60 * 1000).unref();
 
 // Segundo paso del inicio de sesión (verificación en dos pasos obligatoria):
 // pide el código TOTP o, si aún no la activó, entrega el QR para activarla.
-async function pasoDosFactores(user) {
-  // PASO 1 de 2FA: si tiene 2FA activo, emitir pre-token corto y pedir código TOTP.
+async function pasoDosFactores(user, { dispositivo } = {}) {
+  const puedeConfiar = dispositivos.puedeConfiar(user.rol);
+  // PASO 1 de 2FA: si tiene 2FA activo, emitir pre-token corto y pedir código TOTP,
+  // salvo en un dispositivo de confianza vigente (solo Director, Administrativo y Docente).
   if (user.twoFactorEnabled) {
+    if (dispositivo && await dispositivos.esDeConfianza(user, dispositivo)) {
+      try {
+        await registrarEventoCuenta(prisma, {
+          usuarioAfectadoId: user.id, realizadoPorId: user.id, evento: 'INGRESO_DISPOSITIVO_CONFIANZA',
+        });
+      } catch (error) {
+        console.error('Auditoría del ingreso con dispositivo de confianza:', error.message);
+      }
+      return { ...sesionFinal(user), dispositivoDeConfianza: true };
+    }
     const tempToken = jwt.sign(
       { id: user.id, purpose: '2fa-pending' },
       process.env.JWT_SECRET,
       { expiresIn: '5m' }
     );
-    return { requires2FA: true, tempToken };
+    return { requires2FA: true, tempToken, puedeConfiar };
   }
 
   const secret = speakeasy.generateSecret({
@@ -95,6 +144,7 @@ async function pasoDosFactores(user) {
 
   return {
     requiresSetup2FA: true,
+    puedeConfiar,
     tempToken,
     qrDataUrl,
     manualKey: secret.base32,
@@ -165,7 +215,7 @@ const login = async (req, res) => {
       return res.json({ requiresPasswordChange: true, tempToken });
     }
 
-    return res.json(await pasoDosFactores(user));
+    return res.json(await pasoDosFactores(user, { dispositivo: req.body.dispositivo }));
   } catch (error) {
     console.error('Login error:', error);
     res.status(500).json({ error: 'Server error during login' });
@@ -266,23 +316,7 @@ const authenticate = async (req, res) => {
 
     clearFailures(twoFactorAttempts, attemptKey);
 
-    const token = jwt.sign(
-      { id: user.id, rol: user.rol, email: user.email, tv: user.tokenVersion },
-      process.env.JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRES_IN || '8h' }
-    );
-
-    res.json({
-      token,
-      user: {
-        id: user.id,
-        nombre: user.nombre,
-        email: user.email,
-        rol: user.rol,
-        estudianteId: user.estudiante?.id,
-        docenteId: user.docente?.id,
-      }
-    });
+    res.json({ ...sesionFinal(user), ...(await recordarDispositivo(req, user)) });
   } catch (error) {
     console.error('2FA authenticate error:', error);
     res.status(500).json({ error: 'Error al verificar 2FA' });
@@ -339,23 +373,7 @@ const setupAuthenticate = async (req, res) => {
     });
     clearFailures(twoFactorAttempts, attemptKey);
 
-    const token = jwt.sign(
-      { id: user.id, rol: user.rol, email: user.email, tv: user.tokenVersion },
-      process.env.JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRES_IN || '8h' }
-    );
-
-    res.json({
-      token,
-      user: {
-        id: user.id,
-        nombre: user.nombre,
-        email: user.email,
-        rol: user.rol,
-        estudianteId: user.estudiante?.id,
-        docenteId: user.docente?.id,
-      },
-    });
+    res.json({ ...sesionFinal(user), ...(await recordarDispositivo(req, user)) });
   } catch (error) {
     console.error('2FA setup authenticate error:', error);
     res.status(500).json({ error: 'No se pudo activar 2FA' });
@@ -494,7 +512,40 @@ const cerrarSesiones = async (req, res) => {
   }
 };
 
+// GET /api/auth/dispositivos — dispositivos de confianza vigentes del usuario
+const listarDispositivos = async (req, res) => {
+  try {
+    if (!dispositivos.puedeConfiar(req.user.rol)) return res.json({ disponible: false, dias: dispositivos.DIAS_CONFIANZA, dispositivos: [] });
+    const user = await prisma.usuario.findUnique({ where: { id: req.user.id }, select: { id: true, tokenVersion: true } });
+    res.json({ disponible: true, dias: dispositivos.DIAS_CONFIANZA, dispositivos: await dispositivos.listar(user) });
+  } catch (error) {
+    console.error('Listar dispositivos de confianza:', error.message);
+    res.status(500).json({ error: 'No se pudieron cargar los dispositivos de confianza' });
+  }
+};
+
+// DELETE /api/auth/dispositivos/:id  ·  DELETE /api/auth/dispositivos (todos)
+const quitarDispositivos = async (req, res) => {
+  try {
+    const id = req.params.id ?? null;
+    if (id !== null && !/^[0-9a-f-]{36}$/i.test(id)) return res.status(400).json({ error: 'Dispositivo no válido' });
+    const n = await dispositivos.quitar(req.user.id, id);
+    if (id && !n) return res.status(404).json({ error: 'Dispositivo no encontrado' });
+    if (n) {
+      await registrarEventoCuenta(prisma, {
+        usuarioAfectadoId: req.user.id, realizadoPorId: req.user.id, evento: 'DISPOSITIVO_CONFIANZA_QUITADO', detalle: { cantidad: n },
+      });
+    }
+    res.json({ ok: true, quitados: n });
+  } catch (error) {
+    console.error('Quitar dispositivos de confianza:', error.message);
+    res.status(500).json({ error: 'No se pudo quitar el dispositivo' });
+  }
+};
+
 module.exports = {
+  listarDispositivos,
+  quitarDispositivos,
   primerIngreso,
   verificarInvitacion,
   aceptarInvitacion,

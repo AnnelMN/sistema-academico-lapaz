@@ -89,6 +89,7 @@ model Usuario {
   docente    Docente?
 
   codigosVerificacion CodigoVerificacion[]
+  dispositivosConfianza DispositivoConfianza[]
 
   @@map("usuarios")
 }
@@ -435,6 +436,24 @@ model Configuracion {
 // Un solo uso, expira en 5 minutos. El código se guarda
 // como hash SHA-256, nunca en texto plano.
 // ─────────────────────────────────────────────
+// Navegadores en los que un DIRECTOR, ADMINISTRATIVO o PROFESOR eligió no volver a
+// escribir el código de 6 dígitos durante 15 días (prisma/sql/016). Solo la huella
+// del token; deja de valer si cambia el tokenVersion del usuario.
+model DispositivoConfianza {
+  id           String    @id @default(uuid())
+  usuarioId    String
+  usuario      Usuario   @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  tokenHash    String    @unique
+  nombre       String?
+  tokenVersion Int
+  creadoEn     DateTime  @default(now())
+  ultimoUsoEn  DateTime?
+  expiraEn     DateTime
+
+  @@index([usuarioId])
+  @@map("dispositivos_confianza")
+}
+
 model CodigoVerificacion {
   id         String   @id @default(uuid())
   usuarioId  String

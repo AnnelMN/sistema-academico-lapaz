@@ -54,10 +54,10 @@ export const AuthProvider = ({ children }) => {
     return userData;
   };
 
-  const authenticate2FA = async (tempToken, code) => {
+  const authenticate2FA = async (tempToken, code, opciones) => {
     try {
       setError(null);
-      const data = await authService.authenticate2FA(tempToken, code.trim());
+      const data = await authService.authenticate2FA(tempToken, code.trim(), opciones);
       setUser(data.user);
       return data;
     } catch (err) {
@@ -67,10 +67,10 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const activate2FA = async (tempToken, code) => {
+  const activate2FA = async (tempToken, code, opciones) => {
     try {
       setError(null);
-      const data = await authService.activate2FA(tempToken, code.trim());
+      const data = await authService.activate2FA(tempToken, code.trim(), opciones);
       setUser(data.user);
       return data;
     } catch (err) {
