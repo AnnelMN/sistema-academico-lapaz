@@ -14,6 +14,7 @@
 // Los límites (72 reglamentarias, 160 máximas) son CONFIGURABLES por gestión
 // (parametros_carga) y un exceso NUNCA bloquea: solo genera alertas.
 
+const { randomUUID } = require('crypto');
 const { registrarCambios } = require('./auditoriaService');
 const { nivelesDe } = require('./materiaService');
 
@@ -417,25 +418,39 @@ async function guardarCurricular(db, gestionEntrada, valores, normaEntrada, usua
     return { materia: m, nivel, periodosSemana };
   });
 
+  // Pocas consultas agrupadas (no 2 por fila): con ~70 filas y la latencia del pooler,
+  // una consulta por fila superaba el límite de 5 s de la transacción.
   const actuales = await db.cargaCurricular.findMany({ where: { gestion } });
-  let cambiados = 0;
+  const porClave = new Map(actuales.map((x) => [`${x.materiaId}:${x.nivel}`, x]));
+  const nuevas = [];
+  const porValor = new Map(); // periodosSemana → ids de filas existentes que cambian
+  const soloNorma = [];
+  const cambios = [];
   for (const v of limpios) {
-    const f = actuales.find((x) => x.materiaId === v.materia.id && x.nivel === v.nivel);
-    const anterior = f ? f.periodosSemana : null;
-    if (f && f.periodosSemana === v.periodosSemana && (normaReferencia === null || f.normaReferencia === normaReferencia)) continue;
-    const guardada = await db.cargaCurricular.upsert({
-      where: { materiaId_nivel_gestion: { materiaId: v.materia.id, nivel: v.nivel, gestion } },
-      create: { materiaId: v.materia.id, nivel: v.nivel, gestion, periodosSemana: v.periodosSemana, normaReferencia },
-      update: { periodosSemana: v.periodosSemana, ...(normaReferencia !== null ? { normaReferencia } : {}) },
-    });
-    if (anterior !== v.periodosSemana) {
-      await auditar(db, usuarioId, f ? 'MODIFICAR' : 'CREAR', guardada.id,
-        f ? { periodosSemana: anterior } : null,
-        { tipo: 'CURRICULAR', materia: v.materia.nombre, nivel: v.nivel, gestion, periodosSemana: v.periodosSemana });
-      cambiados += 1;
+    const f = porClave.get(`${v.materia.id}:${v.nivel}`);
+    const detalle = { tipo: 'CURRICULAR', materia: v.materia.nombre, nivel: v.nivel, gestion, periodosSemana: v.periodosSemana };
+    if (!f) {
+      const id = randomUUID();
+      nuevas.push({ id, materiaId: v.materia.id, nivel: v.nivel, gestion, periodosSemana: v.periodosSemana, normaReferencia });
+      cambios.push({ entidad: 'CARGA_HORARIA', accion: 'CREAR', entidadId: id, usuarioId, valorAnterior: null, valorNuevo: detalle });
+      porClave.set(`${v.materia.id}:${v.nivel}`, { ...nuevas.at(-1) }); // por si viene repetida
+    } else if (f.periodosSemana !== v.periodosSemana) {
+      if (!porValor.has(v.periodosSemana)) porValor.set(v.periodosSemana, []);
+      porValor.get(v.periodosSemana).push(f.id);
+      cambios.push({ entidad: 'CARGA_HORARIA', accion: 'MODIFICAR', entidadId: f.id, usuarioId, valorAnterior: { periodosSemana: f.periodosSemana }, valorNuevo: detalle });
+      f.periodosSemana = v.periodosSemana;
+    } else if (normaReferencia !== null && f.normaReferencia !== normaReferencia) {
+      soloNorma.push(f.id);
     }
   }
-  return { cambiados };
+  const conNorma = normaReferencia !== null ? { normaReferencia } : {};
+  if (nuevas.length) await db.cargaCurricular.createMany({ data: nuevas, skipDuplicates: true });
+  for (const [periodosSemana, ids] of porValor) {
+    await db.cargaCurricular.updateMany({ where: { id: { in: ids } }, data: { periodosSemana, ...conNorma } });
+  }
+  if (soloNorma.length) await db.cargaCurricular.updateMany({ where: { id: { in: soloNorma } }, data: conNorma });
+  await registrarCambios(db, cambios);
+  return { cambiados: cambios.length };
 }
 
 // Copia la carga curricular de una gestión a otra (solo lo que aún no existe)

@@ -126,6 +126,11 @@ function bd() {
         return nueva;
       },
       createMany: async ({ data }) => { d.curricular.push(...data.map((x) => ({ id: `cc${++n}`, ...x }))); return { count: data.length }; },
+      updateMany: async ({ where, data }) => {
+        const filas = d.curricular.filter((x) => where.id.in.includes(x.id));
+        filas.forEach((x) => Object.assign(x, data));
+        return { count: filas.length };
+      },
     },
     materia: { findMany: async () => d.materias },
     docente: {
@@ -235,6 +240,13 @@ test('carga curricular: por grado habilitado y 0–40; el resumen solo lista doc
   await assert.rejects(c.guardarCurricular(db, G, [{ materiaId: 'mat', nivel: 2, periodosSemana: 41 }], null, 'dir'), /0 a 40/);
   const r = await c.guardarCurricular(db, G, [{ materiaId: 'mat', nivel: 3, periodosSemana: 6 }, { materiaId: 'fis', nivel: 5, periodosSemana: 3 }], 'RM 0001/2026', 'dir');
   assert.equal(r.cambiados, 1); // Matemáticas 3° no cambió
+  // cambiar valores existentes agrupa por valor y conserva lo demás
+  const r2 = await c.guardarCurricular(db, G, [{ materiaId: 'mat', nivel: 3, periodosSemana: 5 }, { materiaId: 'fis', nivel: 5, periodosSemana: 5 }], null, 'dir');
+  assert.equal(r2.cambiados, 2);
+  const filas = (await db.cargaCurricular.findMany({ where: { gestion: G } }));
+  assert.equal(filas.find((x) => x.materiaId === 'mat' && x.nivel === 3).periodosSemana, 5);
+  assert.equal(filas.find((x) => x.materiaId === 'fis' && x.nivel === 5).periodosSemana, 5);
+  assert.equal(filas.find((x) => x.materiaId === 'fis' && x.nivel === 5).normaReferencia, 'RM 0001/2026');
   const lista = await c.resumenDocentes(db, G);
   assert.deepEqual(lista.docentes.map((x) => x.nombre), ['Ana']);
 });
