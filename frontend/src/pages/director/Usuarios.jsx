@@ -812,8 +812,8 @@ const Usuarios = () => {
                       );
                     })}
                   </div>
-                  {opcionesAcceso.envioCorreos === 'prueba' && formData.acceso === 'INVITACION' && (
-                    <p className="text-[11px] mt-1.5" style={{ color: 'var(--ios-orange)' }}>Modo prueba: la invitación llegará al correo de prueba configurado, no a la persona.</p>
+                  {['prueba', 'redirigido'].includes(opcionesAcceso.envioCorreos) && formData.acceso === 'INVITACION' && (
+                    <p className="text-[11px] mt-1.5" style={{ color: 'var(--ios-orange)' }}>Modo {opcionesAcceso.envioCorreos}: la invitación llegará al correo de prueba configurado, no a la persona.</p>
                   )}
                 </div>
               )}
