@@ -24,3 +24,9 @@ export const toggleEstadoUsuario = async (id) => {
 export const getOpcionesAcceso = async () => (await api.get('/api/usuarios/opciones-acceso')).data;
 export const reenviarInvitacion = async (id) => (await api.post(`/api/usuarios/${id}/invitacion`)).data;
 export const generarContrasenaTemporal = async (id) => (await api.post(`/api/usuarios/${id}/contrasena-temporal`)).data;
+
+// Carga horaria autorizada de un docente (designaciones: ítem, interino, contrato…)
+export const getCargaDocente = async (id, gestion) =>
+  (await api.get(`/api/usuarios/${encodeURIComponent(id)}/carga-horaria`, { params: gestion ? { gestion } : {} })).data;
+export const guardarCargaDocente = async (id, designaciones, gestion) =>
+  (await api.put(`/api/usuarios/${encodeURIComponent(id)}/carga-horaria`, { designaciones, ...(gestion ? { gestion } : {}) })).data;

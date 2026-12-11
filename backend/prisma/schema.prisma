@@ -128,8 +128,86 @@ model Docente {
   materias       MateriaProgramada[]
   // Materias que dicta el docente, elegidas por el Director (010)
   especialidades DocenteMateria[]
+  // Carga horaria autorizada (designaciones) y excepciones (017)
+  cargas         CargaDocente[]
+  excepciones    ExcepcionCarga[]
 
   @@map("docentes")
+}
+
+// ─────────────────────────────────────────────
+// Carga horaria docente (prisma/sql/017). Ver services/cargaHorariaService.js.
+// 1 período (40 o 35 min) = 1 hora pedagógica; horas/mes = períodos/semana × semanasPorMes.
+// ─────────────────────────────────────────────
+
+// Parámetros por gestión (configurables por el Director: no son valores fijos)
+model ParametroCarga {
+  gestion             Int      @id
+  horasReglamentarias Int      @default(72)
+  horasMaximas        Int      @default(160)
+  semanasPorMes       Int      @default(4)
+  normaReferencia     String?
+  vigenciaVerificada  Boolean  @default(false)
+  observacion         String?
+  actualizadoPorId    String?
+  actualizadoEn       DateTime @default(now()) @updatedAt
+
+  @@map("parametros_carga")
+}
+
+// Períodos por semana que recibe CADA PARALELO de un grado en una materia
+model CargaCurricular {
+  id              String   @id @default(uuid())
+  materiaId       String
+  materia         Materia  @relation(fields: [materiaId], references: [id], onDelete: Restrict)
+  nivel           Int
+  gestion         Int
+  periodosSemana  Int
+  normaReferencia String?
+  actualizadoEn   DateTime @default(now()) @updatedAt
+
+  @@unique([materiaId, nivel, gestion])
+  @@index([gestion])
+  @@map("cargas_curriculares")
+}
+
+// Designación del docente (ítem, interino, contrato u otro) con sus horas al mes.
+// Vigente mientras vigenteHasta sea null; un cambio cierra la fila (historial).
+model CargaDocente {
+  id           String    @id @default(uuid())
+  docenteId    String
+  docente      Docente   @relation(fields: [docenteId], references: [id], onDelete: Cascade)
+  gestion      Int
+  tipo         String
+  horasMes     Int
+  numeroItem   String?
+  observacion  String?
+  vigenteDesde DateTime  @default(now())
+  vigenteHasta DateTime?
+  creadoPorId  String?
+
+  @@index([docenteId, gestion])
+  @@map("cargas_docentes")
+}
+
+// Máximo de horas al mes autorizado por el Director para un docente (con respaldo)
+model ExcepcionCarga {
+  id              String    @id @default(uuid())
+  docenteId       String
+  docente         Docente   @relation(fields: [docenteId], references: [id], onDelete: Cascade)
+  gestion         Int
+  horasMaximas    Int
+  motivo          String
+  documento       String?
+  desde           DateTime  @db.Date
+  hasta           DateTime  @db.Date
+  autorizadoPorId String
+  creadoEn        DateTime  @default(now())
+  anuladaEn       DateTime?
+  anuladaPorId    String?
+
+  @@index([docenteId, gestion])
+  @@map("excepciones_carga")
 }
 
 // Materia que dicta un docente (su especialidad). No es una asignación a un curso:
@@ -174,8 +252,10 @@ model Materia {
   // Niveles (1–6) para los que está habilitada la materia (009)
   niveles      Int[]  @default([])
 
-  programaciones MateriaProgramada[]
-  docentes       DocenteMateria[]
+  programaciones     MateriaProgramada[]
+  docentes           DocenteMateria[]
+  // Carga curricular por grado y gestión (017); `cargaHoraria` queda como valor base
+  cargasCurriculares CargaCurricular[]
 
   @@map("materias")
 }

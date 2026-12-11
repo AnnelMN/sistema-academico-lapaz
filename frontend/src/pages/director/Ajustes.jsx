@@ -1,6 +1,7 @@
 import { useSearchParams } from 'react-router-dom';
-import { CalendarRange, History, Settings, UserCircle } from 'lucide-react';
+import { CalendarRange, Clock3, History, Settings, UserCircle } from 'lucide-react';
 import GestionTrimestres from '../../components/ajustes/GestionTrimestres';
+import CargaHorariaAjustes from '../../components/ajustes/CargaHorariaAjustes';
 import Auditoria from './Auditoria';
 import MiPerfil from '../shared/MiPerfil';
 
@@ -9,6 +10,7 @@ import MiPerfil from '../shared/MiPerfil';
 const SECCIONES = [
   { id: 'perfil', label: 'Mi perfil', icon: UserCircle, componente: MiPerfil },
   { id: 'trimestres', label: 'Trimestres', icon: CalendarRange, componente: GestionTrimestres },
+  { id: 'carga', label: 'Carga horaria', icon: Clock3, componente: CargaHorariaAjustes },
   { id: 'auditoria', label: 'Auditoría', icon: History, componente: Auditoria },
 ];
 

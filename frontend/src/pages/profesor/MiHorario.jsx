@@ -7,6 +7,7 @@ import { DIAS_SEMANA } from '../../utils/horario';
 import { itemsDeAsignaciones, seSolapan, ordinal } from '../../utils/periodos';
 import CuadriculaSemanal from '../../components/horario/CuadriculaSemanal';
 import ProximaClase from '../../components/horario/ProximaClase';
+import ResumenCargaDocente from '../../components/carga/ResumenCargaDocente';
 
 const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 
@@ -111,6 +112,8 @@ export default function MiHorario() {
                 <CuadriculaSemanal items={items} />
               </div>
             )}
+
+            <ResumenCargaDocente />
 
             {sinHorario.length > 0 && (
               <div className="ios-card p-4 text-[12px]" style={{ color: 'var(--ios-secondary)' }}>
