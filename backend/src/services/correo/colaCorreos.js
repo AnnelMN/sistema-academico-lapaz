@@ -185,7 +185,8 @@ const tiposPermitidos = () => (config.modo() === 'desactivado' ? ['PRUEBA'] : nu
 async function procesarCola({
   repo, preparar, enviar = enviarMensaje, reloj = () => new Date(),
   limite = config.limiteDiario(), maxPorTanda = 100, soloTipos = tiposPermitidos(),
-  modoPrueba = config.modo() === 'prueba', destinatarioPrueba = config.destinatarioPrueba(),
+  modoPrueba = config.redirigeTodo(), marcarPrueba = config.marcaPrueba(),
+  destinatarioPrueba = config.destinatarioPrueba(),
   remitente = config.remitente(),
 } = {}) {
   const resumen = { enviados: 0, reprogramados: 0, fallidos: 0, cancelados: 0, sinCuota: false, suspendido: null };
@@ -226,7 +227,7 @@ async function procesarCola({
       continue;
     }
 
-    // En modo prueba NADA llega a los tutores: todo va al destinatario de prueba
+    // En modo prueba o redirigido NADA llega a los tutores: todo va al destinatario de prueba
     const usarPrueba = modoPrueba || n.tipo === 'PRUEBA';
     const destino = usarPrueba ? destinatarioPrueba : preparado.destino;
     if (!config.esEmailValido(destino)) {
@@ -236,7 +237,7 @@ async function procesarCola({
     }
     const correo = armarCorreo({
       tipo: n.tipo, estudiante: preparado.estudiante, datos: preparado.datos || {},
-      prueba: modoPrueba && n.tipo !== 'PRUEBA', destinoOriginal: preparado.destino,
+      prueba: modoPrueba && marcarPrueba && n.tipo !== 'PRUEBA', destinoOriginal: preparado.destino,
     });
 
     try {

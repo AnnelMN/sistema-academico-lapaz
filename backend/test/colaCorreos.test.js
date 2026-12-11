@@ -94,7 +94,7 @@ const preparar = async () => ({ destino: 'tutor.ficticio@example.com', estudiant
 const remitente = { name: 'Prueba', address: 'remitente@example.com' };
 const opciones = (repo, r, enviar, extra = {}) => ({
   repo, preparar, enviar, reloj: r.ahora, limite: LIMITE, maxPorTanda: 100000, soloTipos: null,
-  modoPrueba: false, destinatarioPrueba: null, remitente, ...extra,
+  modoPrueba: false, marcarPrueba: true, destinatarioPrueba: null, remitente, ...extra,
 });
 
 // Envío simulado que comprueba EN CADA ENVÍO que no se supera el límite en 24 h
@@ -304,6 +304,19 @@ test('modo prueba: ningún correo llega al tutor, todos van al destinatario de p
   assert.ok(registro.every((m) => m.subject.startsWith('[PRUEBA]')));
   assert.ok(registro.every((m) => m.html.includes('tutor.ficticio@example.com')), 'el correo indica a quién iba dirigido');
   assert.ok(repo.notifs.every((n) => n.destinoReal === 'prueba.autorizada@example.com'));
+});
+
+test('modo redirigido: todo va a la cuenta fija, sin [PRUEBA] ni aviso de modo prueba', async () => {
+  const repo = repoMemoria();
+  const r = reloj(T0);
+  repo.agregar(5, T0);
+  const registro = [];
+  await procesarCola(opciones(repo, r, async (m) => { registro.push(m); return {}; }, { modoPrueba: true, marcarPrueba: false, destinatarioPrueba: 'cuenta.fija@example.com' }));
+  assert.equal(registro.length, 5);
+  assert.ok(registro.every((m) => m.to === 'cuenta.fija@example.com'), 'ningún correo llega al tutor');
+  assert.ok(registro.every((m) => !m.subject.includes('[PRUEBA]')));
+  assert.ok(registro.every((m) => !m.html.includes('MODO PRUEBA') && !m.text.includes('MODO PRUEBA')));
+  assert.ok(repo.notifs.every((n) => n.destinoReal === 'cuenta.fija@example.com'), 'el historial guarda a dónde fue realmente');
 });
 
 test('modo prueba sin destinatario de prueba válido: se cancela (nunca se envía al tutor)', async () => {

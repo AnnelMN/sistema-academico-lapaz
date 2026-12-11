@@ -320,8 +320,8 @@ async function darAcceso(usuario, metodo, realizadoPorId) {
     expiraEn: inv.expiraEn,
     enviada: Boolean(envio.creada),
     mensaje: envio.creada
-      ? (config.modo() === 'prueba'
-        ? `Invitación generada. Modo prueba: el correo llega al destinatario de prueba, no a ${usuario.email}.`
+      ? (config.redirigeTodo()
+        ? `Invitación generada. Modo ${config.modo()}: el correo llega al destinatario de prueba, no a ${usuario.email}.`
         : `Se envió la invitación a ${usuario.email}. Vence en 72 horas.`)
       : 'La cuenta quedó creada, pero no se pudo enviar la invitación. Use «Reenviar invitación» o genere una contraseña temporal.',
   };

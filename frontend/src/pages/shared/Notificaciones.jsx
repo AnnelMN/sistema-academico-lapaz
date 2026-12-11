@@ -38,6 +38,7 @@ const ESTADO_CONFIG = {
 const MODOS = {
   desactivado: { label: 'Desactivado', color: 'var(--ios-secondary)', texto: 'No se envía ningún aviso automático ni manual (solo el correo de prueba).' },
   prueba: { label: 'Modo prueba', color: 'var(--ios-orange)', texto: 'Los avisos se generan, pero TODOS van solo al destinatario de prueba; ningún tutor recibe correos.' },
+  redirigido: { label: 'Destinatario fijo', color: 'var(--ios-blue)', texto: 'Los avisos se envían completos (sin la marca [PRUEBA]), pero TODOS van solo a la cuenta configurada; ningún tutor recibe correos.' },
   real: { label: 'Envío real', color: 'var(--ios-green)', texto: 'Los avisos se envían a los tutores registrados.' },
 };
 
@@ -431,8 +432,9 @@ export default function Notificaciones() {
               </select>
               {estudianteSeleccionado && (
                 <div className="text-[11px] flex items-center gap-1.5 mt-1.5" style={{ color: 'var(--ios-secondary)' }}>
-                  <Mail size={11} /> {modo === 'prueba' ? 'Tutor' : 'Se enviará a'} <strong style={{ color: 'var(--ios-label)' }}>{estudianteSeleccionado.emailTutor}</strong>
+                  <Mail size={11} /> {['prueba', 'redirigido'].includes(modo) ? 'Tutor' : 'Se enviará a'} <strong style={{ color: 'var(--ios-label)' }}>{estudianteSeleccionado.emailTutor}</strong>
                   {modo === 'prueba' && <span>(en modo prueba va al destinatario de prueba)</span>}
+                  {modo === 'redirigido' && <span>(va a la cuenta fija configurada, no al tutor)</span>}
                 </div>
               )}
             </div>

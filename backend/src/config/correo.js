@@ -6,6 +6,9 @@
 //   desactivado: no se generan ni se envían notificaciones.
 //   prueba:      se generan y se procesan, pero TODOS los correos van solo a
 //                EMAIL_DESTINATARIO_PRUEBA (asunto con «[PRUEBA]»). Nunca a los padres.
+//   redirigido:  igual que prueba (TODO va solo a EMAIL_DESTINATARIO_PRUEBA, nunca a
+//                los padres), pero los correos salen tal como los recibiría el tutor:
+//                sin «[PRUEBA]» en el asunto ni el aviso de modo prueba en el cuerpo.
 //   real:        se envían a los tutores. Activarlo solo con autorización.
 // EMAIL_TRANSPORTE  smtp (por defecto) | gmail_api
 //   smtp:      Gmail por SMTP (EMAIL_USER + EMAIL_PASS = contraseña de aplicación).
@@ -14,7 +17,7 @@
 // EMAIL_LIMITE_DIARIO  máximo de correos en 24 h (por defecto 450; nunca más de 500)
 // ════════════════════════════════════════════════════════════════════
 
-const MODOS = ['desactivado', 'prueba', 'real'];
+const MODOS = ['desactivado', 'prueba', 'redirigido', 'real'];
 const TRANSPORTES = ['smtp', 'gmail_api'];
 const LIMITE_POR_DEFECTO = 450;
 const LIMITE_MAXIMO = 500; // límite de referencia de Gmail para cuentas personales
@@ -27,6 +30,11 @@ function modo() {
   const m = texto('EMAIL_MODO').toLowerCase();
   return MODOS.includes(m) ? m : 'desactivado';
 }
+
+// prueba y redirigido: todos los correos van solo a EMAIL_DESTINATARIO_PRUEBA
+const redirigeTodo = () => ['prueba', 'redirigido'].includes(modo());
+// Solo el modo prueba marca los correos con «[PRUEBA]»
+const marcaPrueba = () => modo() === 'prueba';
 
 function transporte() {
   const t = texto('EMAIL_TRANSPORTE').toLowerCase();
@@ -81,7 +89,7 @@ function problemasConfiguracion() {
       ? 'Faltan EMAIL_USER, GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET o GMAIL_REFRESH_TOKEN'
       : 'Faltan EMAIL_USER o EMAIL_PASS (contraseña de aplicación de Gmail)');
   }
-  if (m === 'prueba' && !destinatarioPrueba()) problemas.push('En modo prueba falta EMAIL_DESTINATARIO_PRUEBA (un correo válido)');
+  if (redirigeTodo() && !destinatarioPrueba()) problemas.push(`En modo ${m} falta EMAIL_DESTINATARIO_PRUEBA (un correo válido)`);
   return problemas;
 }
 
@@ -102,6 +110,6 @@ function resumen() {
 
 module.exports = {
   MODOS, TRANSPORTES, LIMITE_POR_DEFECTO, LIMITE_MAXIMO, NOMBRE_REMITENTE,
-  modo, transporte, limiteDiario, esEmailValido, destinatarioPrueba, cuentaRemitente, remitente,
+  modo, redirigeTodo, marcaPrueba, transporte, limiteDiario, esEmailValido, destinatarioPrueba, cuentaRemitente, remitente,
   horaResumen, intervaloSegundos, credencialesCompletas, problemasConfiguracion, resumen,
 };

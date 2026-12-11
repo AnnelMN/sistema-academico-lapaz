@@ -299,7 +299,7 @@ export default function MiPerfil() {
               <form onSubmit={confirmarCorreo} className="space-y-3">
                 <p className="text-[12px]" style={{ color: 'var(--ios-secondary)' }}>
                   Enviamos un código de 6 dígitos a <strong style={{ color: 'var(--ios-label)' }}>{pendiente.email}</strong>. Revise también la carpeta de spam.
-                  {perfil.envioCorreos === 'prueba' && ' (El sistema está en modo prueba: el código llega al correo de prueba configurado.)'}
+                  {['prueba', 'redirigido'].includes(perfil.envioCorreos) && ' (El sistema envía todo a una cuenta fija: el código llega al correo de prueba configurado.)'}
                 </p>
                 <div>
                   <label className={etiqueta} style={{ color: 'var(--ios-secondary)' }} htmlFor="perfil-codigo">Código</label>
