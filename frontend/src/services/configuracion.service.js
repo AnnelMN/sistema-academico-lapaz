@@ -6,4 +6,16 @@ const revisarPeriodos = async (gestion, trimestres) => (await api.post('/api/con
 const guardarPeriodos = async (gestion, trimestres, confirmar = false) =>
   (await api.put('/api/configuracion/periodos', { gestion, trimestres, confirmar })).data;
 
-export default { getPeriodos, revisarPeriodos, guardarPeriodos };
+// Carga horaria docente: parámetros por gestión, carga curricular y excepciones
+const getCargaHoraria = async (gestion) => (await api.get('/api/configuracion/carga-horaria', { params: gestion ? { gestion } : {} })).data;
+const guardarParametrosCarga = async (gestion, datos) => (await api.put('/api/configuracion/carga-horaria/parametros', { ...datos, gestion })).data;
+const guardarCargaCurricular = async (gestion, valores, normaReferencia) =>
+  (await api.put('/api/configuracion/carga-horaria/curricular', { gestion, valores, normaReferencia })).data;
+const copiarCargaCurricular = async (desde, hacia) => (await api.post('/api/configuracion/carga-horaria/curricular/copiar', { desde, hacia })).data;
+const crearExcepcionCarga = async (datos) => (await api.post('/api/configuracion/carga-horaria/excepciones', datos)).data;
+const anularExcepcionCarga = async (id) => (await api.patch(`/api/configuracion/carga-horaria/excepciones/${encodeURIComponent(id)}/anular`)).data;
+
+export default {
+  getPeriodos, revisarPeriodos, guardarPeriodos,
+  getCargaHoraria, guardarParametrosCarga, guardarCargaCurricular, copiarCargaCurricular, crearExcepcionCarga, anularExcepcionCarga,
+};

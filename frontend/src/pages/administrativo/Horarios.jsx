@@ -4,17 +4,23 @@ import {
 } from 'lucide-react';
 import {
   getMaterias, getCursos, getDocentes, getHorarioCurso, crearBloqueHorario, actualizarBloqueHorario,
-  eliminarBloqueHorario, guardarJornadaCurso,
+  eliminarBloqueHorario, guardarJornadaCurso, getCargaDocentes,
 } from '../../services/academico.service';
 import { DIAS_SEMANA } from '../../utils/horario';
 import {
   PERIODOS, RECREO, MAX_PERIODOS_BLOQUE, finDe, cruzaRecreo, seSolapan, ordinal, horasDe,
 } from '../../utils/periodos';
 import CuadriculaSemanal from '../../components/horario/CuadriculaSemanal';
+import BarraCarga from '../../components/carga/BarraCarga';
+import AlertasCarga from '../../components/carga/AlertasCarga';
+import PendientesCurso from '../../components/carga/PendientesCurso';
+import TablaCargaDocentes from '../../components/carga/TablaCargaDocentes';
 
 // Horario por períodos del Administrativo. Cada clase es un BLOQUE (día + período inicial +
 // cantidad) de la asignación académica materia + docente + curso. El servidor valida todo
 // de nuevo (recreo, jornada, conflictos de curso y de docente, materia del nivel del curso).
+// Carga horaria: el servidor devuelve ALERTAS (exceso de carga autorizada o del máximo,
+// carga curricular superada) que se muestran sin impedir el guardado.
 
 const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 const etiqueta = 'block text-[11px] font-semibold uppercase tracking-wider mb-1.5';
@@ -38,6 +44,14 @@ export default function Horarios() {
   const [guardando, setGuardando] = useState(false);
   const [confirmarQuitar, setConfirmarQuitar] = useState(false);
   const [guardandoJornada, setGuardandoJornada] = useState('');
+  const [carga, setCarga] = useState(null); // { parametros, docentes: [resumen] }
+  const [alertasCarga, setAlertasCarga] = useState([]);
+
+  // Carga horaria de los docentes (se actualiza tras cada cambio del horario)
+  const cargarCarga = useCallback(() => getCargaDocentes()
+    .then(setCarga)
+    .catch(() => setCarga(null)), []);
+  useEffect(() => { cargarCarga(); }, [cargarCarga]);
 
   // Catálogos
   useEffect(() => {
@@ -139,6 +153,24 @@ export default function Horarios() {
   };
   const motivoActual = motivoCantidad(Number(form.cantidad));
 
+  // Carga del docente elegido y cómo quedaría con este bloque (el servidor la recalcula)
+  const cargaDe = (id) => carga?.docentes?.find((d) => d.docenteId === id) || null;
+  const docenteForm = antigua ? antigua.docente.id : form.docenteId;
+  const cargaElegido = cargaDe(docenteForm);
+  const semanasMes = carga?.parametros?.semanasPorMes ?? 4;
+  const deltaPeriodos = editando && editando.docente.id === docenteForm
+    ? Number(form.cantidad) - editando.cantidad
+    : Number(form.cantidad);
+  const proyectadaMes = cargaElegido ? cargaElegido.programadaMes + deltaPeriodos * semanasMes : null;
+  const limiteProyeccion = cargaElegido
+    ? (cargaElegido.excepcion ? cargaElegido.maximoMes : (cargaElegido.autorizadaMes ?? cargaElegido.maximoMes))
+    : null;
+  const proyeccionExcede = proyectadaMes !== null && (proyectadaMes > limiteProyeccion || proyectadaMes > cargaElegido.maximoMes);
+  const etiquetaDocente = (d) => {
+    const r = cargaDe(d.id);
+    return r ? `${d.usuario?.nombre} · ${r.programadaMes}/${r.autorizadaMes ?? '—'} h/mes` : d.usuario?.nombre;
+  };
+
   const guardar = async (e) => {
     e.preventDefault();
     setErrorForm('');
@@ -150,16 +182,18 @@ export default function Horarios() {
     try {
       if (editando) {
         const r = await actualizarBloqueHorario(editando.id, { ...posicion, docenteId: form.docenteId });
+        setAlertasCarga(r.alertas || []);
         setAviso({ tipo: 'exito', texto: `${r.materia.nombre}: ${r.dia.toLowerCase()}, ${ordinal(r.periodoInicio)}${r.cantidad > 1 ? `–${ordinal(finDe(r.periodoInicio, r.cantidad))}` : ''} período (${horasDe(r.periodoInicio, r.cantidad)}). Cambios guardados.` });
       } else {
         const r = await crearBloqueHorario({
           cursoId, materiaId: form.materiaId, docenteId: form.docenteId, ...posicion,
           ...(antigua ? { asignacionId: antigua.asignacionId } : {}),
         });
+        setAlertasCarga(r.alertas || []);
         setAviso({ tipo: 'exito', texto: `${r.materia.nombre} asignada en ${nombreCurso(curso)}: ${r.dia.toLowerCase()}, ${ordinal(r.periodoInicio)}${r.cantidad > 1 ? `–${ordinal(finDe(r.periodoInicio, r.cantidad))}` : ''} período (${horasDe(r.periodoInicio, r.cantidad)}).` });
       }
       setModal(null);
-      await cargarHorario(cursoId);
+      await Promise.all([cargarHorario(cursoId), cargarCarga()]);
     } catch (err) {
       setErrorForm(err.response?.data?.error || 'No se pudo guardar el horario. Revisa tu conexión e inténtalo de nuevo.');
     } finally {
@@ -173,7 +207,8 @@ export default function Horarios() {
       await eliminarBloqueHorario(editando.id);
       setAviso({ tipo: 'exito', texto: `Se quitó ${editando.materia.nombre} del ${editando.dia.toLowerCase()} (${horasDe(editando.periodoInicio, editando.cantidad)}). Sus notas y asistencia se conservan.` });
       setModal(null);
-      await cargarHorario(cursoId);
+      setAlertasCarga([]);
+      await Promise.all([cargarHorario(cursoId), cargarCarga()]);
     } catch (err) {
       setErrorForm(err.response?.data?.error || 'No se pudo quitar el bloque.');
     } finally {
@@ -256,6 +291,16 @@ export default function Horarios() {
         </div>
       )}
 
+      {alertasCarga.length > 0 && (
+        <div className="ios-card p-4 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12.5px] font-bold" style={{ color: 'var(--ios-label)' }}>Alertas de carga horaria</span>
+            <button type="button" onClick={() => setAlertasCarga([])} aria-label="Cerrar alertas" style={{ color: 'var(--ios-secondary)' }}><X size={14} /></button>
+          </div>
+          <AlertasCarga alertas={alertasCarga} conDocente />
+        </div>
+      )}
+
       {cursos.length === 0 && !error && (
         <div className="ios-card p-8 text-center text-[13px]" style={{ color: 'var(--ios-secondary)' }}>No hay cursos registrados. Regístralos primero en Cursos.</div>
       )}
@@ -309,6 +354,10 @@ export default function Horarios() {
             <CuadriculaSemanal items={items} jornada={jornada} onElegirEspacio={(d, p) => abrirNuevo(d, p)} onElegirBloque={abrirEditar}
               seleccion={modal && modal.modo !== 'editar' ? { dia: form.dia, periodoInicio: Number(form.periodoInicio), cantidad: Number(form.cantidad) } : null} />
           </div>
+
+          {/* Carga curricular del curso y carga de los docentes */}
+          <PendientesCurso filas={horarioActual.cargaCurricular} nombreCurso={nombreCurso(curso)} />
+          {carga && <TablaCargaDocentes docentes={carga.docentes} parametros={carga.parametros} />}
 
           {/* Asignaciones con el horario antiguo */}
           {horarioActual.sinPeriodos.length > 0 && (
@@ -411,12 +460,30 @@ export default function Horarios() {
                   ) : (
                     <select id="docente-horario" value={form.docenteId} onChange={(e) => { setForm((f) => ({ ...f, docenteId: e.target.value })); setErrorForm(''); }} className="ios-input w-full text-[12px]">
                       <option value="">Elegir docente…</option>
-                      {docentes.map((d) => <option key={d.id} value={d.id}>{d.usuario?.nombre}</option>)}
+                      {docentes.map((d) => <option key={d.id} value={d.id}>{etiquetaDocente(d)}</option>)}
                     </select>
                   )}
                   {editando && <div className="text-[10.5px] mt-1" style={{ color: 'var(--ios-tertiary)' }}>Cambiarlo aplica a todos los períodos de la materia en el curso</div>}
                 </div>
               </div>
+
+              {/* Carga horaria del docente elegido (solo aviso: no impide guardar) */}
+              {cargaElegido && (
+                <div className="p-3 rounded-2xl space-y-2" style={{ backgroundColor: 'var(--ios-bg)' }}>
+                  <div className="text-[11px] font-bold uppercase tracking-wider" style={{ color: 'var(--ios-secondary)' }}>Carga de Prof. {cargaElegido.nombre}</div>
+                  <BarraCarga r={cargaElegido} compacta />
+                  {deltaPeriodos !== 0 && (
+                    <div className="text-[11.5px] font-semibold flex items-start gap-1.5" style={{ color: proyeccionExcede ? 'var(--ios-red)' : 'var(--ios-label)' }}>
+                      {proyeccionExcede ? <AlertCircle size={13} className="flex-shrink-0 mt-0.5" /> : <Info size={13} className="flex-shrink-0 mt-0.5" />}
+                      <span>
+                        Con este cambio: {proyectadaMes} h/mes ({deltaPeriodos > 0 ? '+' : ''}{deltaPeriodos * semanasMes} h)
+                        {cargaElegido.autorizadaMes !== null ? ` de ${cargaElegido.autorizadaMes} autorizadas` : ' · sin carga autorizada registrada'}
+                        {proyeccionExcede ? '. Se puede guardar, pero quedará una alerta de exceso.' : '.'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Día */}
               <div>

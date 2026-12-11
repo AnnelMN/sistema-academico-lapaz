@@ -3,6 +3,7 @@ const router = express.Router();
 const authMiddleware = require('../middleware/authMiddleware');
 const { limitePerfil } = require('../middleware/limites');
 const c = require('../controllers/perfil.controller');
+const cargaHoraria = require('../controllers/cargaHoraria.controller');
 
 // Perfil propio: los 4 roles (el usuario sale del token, nunca de la solicitud).
 // Estudiante, docente y administrativo solo cambian su contraseña; el Director,
@@ -11,6 +12,8 @@ router.use(authMiddleware());
 
 router.get('/', c.obtener);
 router.put('/', c.actualizar);
+// Carga horaria propia (solo docentes; el controlador lo verifica)
+router.get('/carga-horaria', cargaHoraria.getMiCarga);
 
 // Acciones sensibles: con límite por usuario
 router.post('/contrasena', limitePerfil, c.cambiarContrasena);

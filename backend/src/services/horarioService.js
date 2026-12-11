@@ -12,12 +12,15 @@
 // la materia es del nivel del curso; el docente es un docente activo; el curso no tiene
 // otra materia en esos períodos; el docente no tiene otra clase en esos períodos.
 // Las clases de un docente desactivado no ocupan el espacio del curso (historial).
+// Carga horaria (017): tras guardar se devuelven ALERTAS (exceso de carga autorizada
+// o del máximo, carga curricular superada); nunca bloquean el guardado.
 
 const {
   DIAS, PERIODOS, ULTIMOS_PERIODOS, JORNADA_POR_DEFECTO, MAX_PERIODOS_BLOQUE,
   finDe, cruzaRecreo, seSolapan, textoPeriodos,
 } = require('../lib/periodos');
 const { nivelesDe } = require('./materiaService');
+const cargaHoraria = require('./cargaHorariaService');
 
 const esId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 64;
 const nombreCurso = (c) => `${c.nivel}° ${c.paralelo}`;
@@ -136,6 +139,21 @@ async function enTransaccion(db, fn) {
   }
 }
 
+// Agrega las alertas de carga a una respuesta correcta. Se calculan FUERA de la
+// transacción y, si fallan, se omiten: son informativas y nunca impiden guardar.
+async function conAlertas(db, respuesta, gestion) {
+  if (respuesta.status >= 300) return respuesta;
+  let alertas = [];
+  try {
+    alertas = await cargaHoraria.alertasTrasBloque(db, {
+      docenteId: respuesta.body.docente.id, asignacionId: respuesta.body.asignacionId, gestion,
+    });
+  } catch (err) {
+    console.error('Alertas de carga horaria:', err.message);
+  }
+  return { ...respuesta, body: { ...respuesta.body, alertas } };
+}
+
 async function crearBloque(dbRaiz, body = {}) {
   const { cursoId, materiaId, docenteId, asignacionId } = body;
   if (!esId(cursoId)) return error(400, 'Elige el curso.');
@@ -144,7 +162,7 @@ async function crearBloque(dbRaiz, body = {}) {
   if (errPos) return error(400, errPos);
   const gestion = gestionActual();
 
-  return enTransaccion(dbRaiz, async (db) => {
+  const r = await enTransaccion(dbRaiz, async (db) => {
     const curso = await db.curso.findUnique({ where: { id: cursoId } });
     if (!curso) return error(404, 'El curso no existe.');
     const materia = await db.materia.findUnique({ where: { id: materiaId } });
@@ -201,6 +219,7 @@ async function crearBloque(dbRaiz, body = {}) {
     });
     return { status: 201, body: formatearBloque(bloque) };
   });
+  return conAlertas(dbRaiz, r, gestion);
 }
 
 async function actualizarBloque(dbRaiz, id, body = {}) {
@@ -208,11 +227,13 @@ async function actualizarBloque(dbRaiz, id, body = {}) {
   const { datos, error: errPos } = validarPosicion(body);
   if (errPos) return error(400, errPos);
 
-  return enTransaccion(dbRaiz, async (db) => {
+  let gestion = gestionActual();
+  const r = await enTransaccion(dbRaiz, async (db) => {
     const actual = await db.bloqueHorario.findUnique({ where: { id }, include: INCLUIR_BLOQUE });
     if (!actual) return error(404, 'El bloque no existe.');
     const mp = actual.materiaProgramada;
     const curso = mp.curso;
+    gestion = mp.gestion;
 
     // Cambio de docente: afecta a TODA la asignación (todos sus períodos y su planilla)
     let docenteId = mp.docenteId;
@@ -254,6 +275,7 @@ async function actualizarBloque(dbRaiz, id, body = {}) {
     const bloque = await db.bloqueHorario.update({ where: { id }, data: datos, include: INCLUIR_BLOQUE });
     return { status: 200, body: formatearBloque(bloque) };
   });
+  return conAlertas(dbRaiz, r, gestion);
 }
 
 // Quita un bloque de horario. La asignación (y sus notas y asistencia) se conserva.
@@ -322,10 +344,19 @@ async function horarioDeCurso(db, cursoId) {
     },
   });
 
+  // Carga curricular del curso: períodos requeridos, programados y pendientes por materia
+  let cargaCurricular = null;
+  try {
+    cargaCurricular = await cargaHoraria.pendientesCurso(db, curso, gestion);
+  } catch (err) {
+    console.error('Carga curricular del curso:', err.message);
+  }
+
   return {
     status: 200,
     body: {
       curso: { id: curso.id, nivel: curso.nivel, paralelo: curso.paralelo },
+      cargaCurricular,
       gestion,
       periodos: PERIODOS,
       jornada,

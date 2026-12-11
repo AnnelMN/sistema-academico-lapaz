@@ -77,3 +77,6 @@ export const guardarJornadaCurso = async (datos) => {
   const response = await api.put('/api/academico/horarios/jornada', datos);
   return response.data;
 };
+
+// Carga horaria de los docentes activos (programada, autorizada y disponible)
+export const getCargaDocentes = async () => (await api.get('/api/academico/carga-docentes')).data;

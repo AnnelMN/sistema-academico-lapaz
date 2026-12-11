@@ -3,6 +3,7 @@ const router = express.Router();
 const academicoController = require('../controllers/academico.controller');
 const programacionesController = require('../controllers/programaciones.controller');
 const authMiddleware = require('../middleware/authMiddleware');
+const cargaHoraria = require('../controllers/cargaHoraria.controller');
 
 // Solo el rol ADMINISTRATIVO puede modificar la malla curricular, pero DIRECTOR también podría ver. 
 // Dejamos ADMINISTRATIVO por el requerimiento.
@@ -35,5 +36,8 @@ router.post('/horarios/bloques', programacionesController.createBloque);
 router.put('/horarios/bloques/:id', programacionesController.updateBloque);
 router.delete('/horarios/bloques/:id', programacionesController.deleteBloque);
 router.put('/horarios/jornada', programacionesController.updateJornada);
+
+// Carga horaria de los docentes activos (programada, autorizada, disponible; sin n.º de ítem)
+router.get('/carga-docentes', cargaHoraria.getCargaDocentes);
 
 module.exports = router;

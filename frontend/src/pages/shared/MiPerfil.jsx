@@ -7,6 +7,7 @@ import {
 import perfilService from '../../services/perfil.service';
 import { useAuth } from '../../context/AuthContext';
 import AvatarUsuario from '../../components/perfil/AvatarUsuario';
+import ResumenCargaDocente from '../../components/carga/ResumenCargaDocente';
 
 // Perfil propio (los 4 roles). Estudiante, docente y administrativo: ven su correo
 // y sus datos en solo lectura y solo pueden cambiar su contraseña. El Director,
@@ -76,6 +77,7 @@ function InfoRol({ perfil }) {
 
   if (rol === 'PROFESOR') {
     return (
+      <>
       <Tarjeta icon={BookOpen} titulo="Mis cursos y materias" descripcion="Asignados por la institución (solo lectura).">
         <Fila etiqueta="Trimestre activo">{trimestre}</Fila>
         <Fila etiqueta="Especialidad">{info.especialidades?.length ? info.especialidades.join(', ') : '—'}</Fila>
@@ -99,6 +101,9 @@ function InfoRol({ perfil }) {
           </div>
         ) : <p className="text-[12px]" style={{ color: 'var(--ios-secondary)' }}>No tiene materias asignadas en esta gestión.</p>}
       </Tarjeta>
+      {/* Resumen de carga horaria (el detalle por curso está en Mi horario) */}
+      <ResumenCargaDocente detalle={false} />
+      </>
     );
   }
   if (rol === 'ESTUDIANTE') {

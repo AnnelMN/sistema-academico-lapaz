@@ -17,6 +17,7 @@ const ENTIDADES = {
   ASISTENCIA: 'Asistencia',
   PERIODO_TRIMESTRAL: 'Trimestre',
   CUENTA_USUARIO: 'Cuenta de usuario',
+  CARGA_HORARIA: 'Carga horaria',
 };
 // Cambios de acceso a una cuenta (nunca se registran contraseñas, códigos ni enlaces)
 const EVENTOS = {
@@ -36,12 +37,21 @@ const ACCIONES = {
   ELIMINAR: { texto: 'Eliminó', color: 'var(--ios-red)' },
 };
 const ROLES = { DIRECTOR: 'Director', PROFESOR: 'Docente', ADMINISTRATIVO: 'Administrativo', ESTUDIANTE: 'Estudiante' };
-const ESTADOS = { PRESENTE: 'Presente', AUSENTE: 'Falta', ATRASO: 'Atraso', JUSTIFICADO: 'Licencia' };
+const ESTADOS = {
+  PRESENTE: 'Presente', AUSENTE: 'Falta', ATRASO: 'Atraso', JUSTIFICADO: 'Licencia',
+  // Carga horaria (017)
+  PARAMETROS: 'parámetros de la gestión', CURRICULAR: 'carga curricular', COPIA_CURRICULAR: 'copia de carga curricular',
+  EXCEPCION: 'excepción de carga', CARGA_AUTORIZADA: 'carga autorizada del docente',
+};
 const CAMPOS = {
   valor: 'valor', estado: 'estado', dimension: 'dimensión', trimestre: 'trimestre', nombre: 'nombre',
   fecha: 'fecha', motivo: 'motivo', esAsistencia: 'asistencia', calificaciones: 'calificaciones', origen: 'origen',
   gestion: 'gestión', fechaInicio: 'inicio', fechaFin: 'fin',
   evento: 'cambio', vence: 'vence', correoAnterior: 'antes', correoNuevo: 'ahora',
+  tipo: 'tipo', materia: 'materia', nivel: 'grado', periodosSemana: 'períodos/semana', docente: 'docente',
+  designaciones: 'designaciones', totalMes: 'total h/mes', horasMaximas: 'máximo h/mes', horasReglamentarias: 'reglamentarias h/mes',
+  semanasPorMes: 'semanas/mes', normaReferencia: 'norma', vigenciaVerificada: 'vigencia verificada', documento: 'documento',
+  desde: 'desde', hasta: 'hasta', anulada: 'anulada', filas: 'filas',
 };
 
 const fechaHora = (v) => new Intl.DateTimeFormat('es-BO', {

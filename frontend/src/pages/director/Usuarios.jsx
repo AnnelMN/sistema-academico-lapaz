@@ -5,8 +5,11 @@ import {
 } from 'lucide-react';
 import {
   getUsuarios, createUsuario, updateUsuario, toggleEstadoUsuario, getOpcionesAcceso, reenviarInvitacion, generarContrasenaTemporal,
+  getCargaDocente, guardarCargaDocente,
 } from '../../services/usuarios.service';
 import { getCursos, getMaterias } from '../../services/academico.service';
+import CargaAutorizadaForm from '../../components/carga/CargaAutorizadaForm';
+import { errorDesignaciones, normalizarDesignaciones } from '../../utils/cargaHoraria';
 
 // Etiquetas visibles de cada rol (en la base de datos el docente es PROFESOR)
 const ETIQUETA_ROL = {
@@ -142,6 +145,8 @@ const Usuarios = () => {
   const [resultadoAcceso, setResultadoAcceso] = useState(null); // { usuario, acceso } tras crear o restablecer
   const [confirmarAcceso, setConfirmarAcceso] = useState(null); // { usuario, metodo }
   const [copiada, setCopiada] = useState(false);
+  // Carga autorizada del docente (designaciones). `inicial` sirve para enviar solo si cambió.
+  const [carga, setCarga] = useState({ designaciones: [], inicial: '[]', resumen: null, historial: [], gestion: null, cargando: false });
 
   const fetchUsuarios = async () => {
     try {
@@ -200,6 +205,23 @@ const Usuarios = () => {
     setLocalError('');
     setBuscarMateria('');
     setIsModalOpen(true);
+    setCarga({ designaciones: [], inicial: '[]', resumen: null, historial: [], gestion: null, cargando: user?.rol === 'PROFESOR' });
+    if (user?.rol === 'PROFESOR') {
+      getCargaDocente(user.id)
+        .then((r) => {
+          const designaciones = r.vigentes.map((d) => ({ tipo: d.tipo, horasMes: String(d.horasMes), numeroItem: d.numeroItem || '', observacion: d.observacion || '' }));
+          setCarga({
+            designaciones,
+            inicial: JSON.stringify(normalizarDesignaciones(designaciones)),
+            resumen: r.resumen,
+            historial: r.historial,
+            gestion: r.gestion,
+            semanasPorMes: r.resumen?.parametros?.semanasPorMes,
+            cargando: false,
+          });
+        })
+        .catch(() => setCarga((c) => ({ ...c, cargando: false, error: 'No se pudo cargar la carga autorizada' })));
+    }
   };
 
   const alternarMateria = (id) => {
@@ -238,6 +260,13 @@ const Usuarios = () => {
       setLocalError('Elige al menos una materia que dicte el docente');
       return;
     }
+    const errorCarga = rol === 'PROFESOR' ? errorDesignaciones(carga.designaciones) : '';
+    if (errorCarga) {
+      setLocalError(errorCarga);
+      return;
+    }
+    const designaciones = normalizarDesignaciones(carga.designaciones);
+    const cargaCambio = rol === 'PROFESOR' && !carga.cargando && JSON.stringify(designaciones) !== carga.inicial;
 
     // Solo se envían los campos que corresponden al rol
     const datos = { nombre: formData.nombre, email: formData.email, rol, genero: formData.genero || null };
@@ -251,12 +280,22 @@ const Usuarios = () => {
 
     try {
       setGuardando(true);
+      let usuarioId = editingUser?.id;
       if (editingUser) {
         await updateUsuario(editingUser.id, datos);
       } else {
         const nuevo = await createUsuario(datos);
+        usuarioId = nuevo.id;
         setCopiada(false);
         setResultadoAcceso({ usuario: nuevo, acceso: nuevo.acceso, creado: true });
+      }
+      // Carga autorizada (después de guardar el usuario: el docente ya existe)
+      if (cargaCambio && usuarioId) {
+        try {
+          await guardarCargaDocente(usuarioId, designaciones, carga.gestion || undefined);
+        } catch (err) {
+          setErrorPagina(`El usuario se guardó, pero no su carga autorizada: ${err.response?.data?.error || 'inténtalo de nuevo desde Editar'}`);
+        }
       }
       setIsModalOpen(false);
       fetchUsuarios();
@@ -861,6 +900,19 @@ const Usuarios = () => {
                   )}
                 </div>
               )}
+
+              {formData.rol === 'PROFESOR' && (
+                <CargaAutorizadaForm
+                  designaciones={carga.designaciones}
+                  onChange={(designaciones) => { setCarga((c) => ({ ...c, designaciones })); setLocalError(''); }}
+                  resumen={carga.resumen}
+                  historial={carga.historial}
+                  gestion={carga.gestion}
+                  semanasPorMes={carga.semanasPorMes ?? 4}
+                  cargando={carga.cargando}
+                />
+              )}
+              {carga.error && <p className="text-[11.5px] font-semibold" style={{ color: 'var(--ios-red)' }}>{carga.error}</p>}
 
               {localError && (
                 <div className="p-3 rounded-xl flex items-start gap-2 text-[12px] font-semibold" style={{ color: 'var(--ios-red)', backgroundColor: 'var(--ios-red-light)' }}>
