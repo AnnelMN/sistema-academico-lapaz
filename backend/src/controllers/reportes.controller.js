@@ -1,5 +1,5 @@
 const prisma = require('../lib/prisma');
-const { esIdValido } = require('../lib/acceso');
+const { esIdConFormato } = require('../lib/acceso');
 const { iaHabilitada, PREDICCION_NO_DISPONIBLE } = require('../services/iaService');
 const { idsUltimasPredicciones } = require('../services/prediccionesService');
 const { asistenciaMedia } = require('../services/indicadoresService');
@@ -29,9 +29,9 @@ function leerFiltros(query, gestionPorDefecto) {
   const trimestre = query.trimestre ? Number(query.trimestre) : null;
   if (trimestre !== null && ![1, 2, 3].includes(trimestre)) throw new ErrorReporte('El trimestre debe ser 1, 2 o 3');
   const cursoId = query.cursoId || null;
-  if (cursoId && !esIdValido(cursoId)) throw new ErrorReporte('Curso no válido');
+  if (cursoId && !esIdConFormato(cursoId)) throw new ErrorReporte('Curso no válido');
   const materiaId = query.materiaId || null;
-  if (materiaId && !esIdValido(materiaId)) throw new ErrorReporte('Materia no válida');
+  if (materiaId && !esIdConFormato(materiaId)) throw new ErrorReporte('Materia no válida');
   return { gestion, trimestre, cursoId, materiaId };
 }
 

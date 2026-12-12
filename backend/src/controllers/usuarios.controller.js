@@ -1,5 +1,5 @@
 const prisma = require('../lib/prisma');
-const { esIdValido } = require('../lib/acceso');
+const { esIdValido, esIdConFormato } = require('../lib/acceso');
 const { idsUsuariosQueCoinciden, MAX_CONSULTA } = require('../lib/busqueda');
 const {
   normalizarEmail, normalizarNombre, esRolGestionable,
@@ -114,7 +114,7 @@ function filtrosListado(query) {
   const estado = query.estado || undefined;
   if (estado && !['ACTIVO', 'INACTIVO'].includes(estado)) throw new ErrorUsuario(400, 'Estado no válido');
   const cursoId = query.cursoId || undefined;
-  if (cursoId && !esIdValido(cursoId)) throw new ErrorUsuario(400, 'Curso no válido');
+  if (cursoId && !esIdConFormato(cursoId)) throw new ErrorUsuario(400, 'Curso no válido');
   const q = typeof query.q === 'string' ? query.q.slice(0, MAX_CONSULTA) : '';
   return { pagina, porPagina, rol, estado, cursoId, q };
 }

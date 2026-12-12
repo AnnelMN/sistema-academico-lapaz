@@ -6,6 +6,9 @@ const prisma = require('./prisma');
 // Devuelven { error, status } si se debe rechazar la solicitud.
 
 const esIdValido = (valor) => typeof valor === 'string' && valor.trim().length > 0;
+// Identificador con formato de la base (UUID o texto simple como «biologia»): letras,
+// números, guion y guion bajo, hasta 64 caracteres. Para filtros de listados.
+const esIdConFormato = (valor) => typeof valor === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(valor);
 
 // Verifica que la programación exista y, si el usuario no es Director,
 // que pertenezca al docente autenticado.
@@ -72,6 +75,7 @@ async function verificarEstudiantesEnCurso(estudianteIds, cursoId, { soloActivos
 
 module.exports = {
   esIdValido,
+  esIdConFormato,
   verificarAccesoProgramacion,
   verificarEstudiantesEnCurso,
 };
