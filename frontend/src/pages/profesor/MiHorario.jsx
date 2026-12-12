@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CalendarClock, School, CalendarDays, AlertTriangle, Loader2 } from 'lucide-react';
 import SidebarLayout from '../../components/layout/SidebarLayout';
 import { MENU_PROFESOR } from '../../constants/menuProfesor';
-import { getMisMaterias, getPeriodoActual } from '../../services/notas.service';
+import { getAsignacionesVigentes } from '../../services/notas.service';
 import { DIAS_SEMANA } from '../../utils/horario';
 import { itemsDeAsignaciones, seSolapan, ordinal } from '../../utils/periodos';
 import CuadriculaSemanal from '../../components/horario/CuadriculaSemanal';
@@ -21,13 +21,12 @@ export default function MiHorario() {
 
   useEffect(() => {
     let vigente = true;
-    Promise.all([getMisMaterias(), getPeriodoActual()])
-      .then(([lista, actual]) => {
+    // Solo la gestión en curso (en vacaciones, la más reciente con clases)
+    getAsignacionesVigentes()
+      .then(({ gestion: anio, asignaciones }) => {
         if (!vigente) return;
-        const anio = actual?.gestion ?? null;
         setGestion(anio);
-        // Solo la gestión en curso (si hoy no hay trimestre activo, todas)
-        setClases((lista || []).filter((m) => !anio || m.gestion === anio));
+        setClases(asignaciones || []);
       })
       .catch((err) => vigente && setError(err.response?.data?.error || 'No se pudo cargar tu horario'));
     return () => { vigente = false; };

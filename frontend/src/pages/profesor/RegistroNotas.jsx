@@ -9,7 +9,10 @@ import BotonRegistroExcel from '../../components/notas/BotonRegistroExcel';
 import CabeceraPlanilla from '../../components/notas/CabeceraPlanilla';
 import ResumenPlanilla from '../../components/notas/ResumenPlanilla';
 import { MENU_PROFESOR } from '../../constants/menuProfesor';
-import { getMisMaterias, getPeriodoActual, getPlanilla, guardarCalificaciones } from '../../services/notas.service';
+import { getPlanilla, guardarCalificaciones } from '../../services/notas.service';
+import SelectorProgramacion from '../../components/ui/SelectorProgramacion';
+import Buscador from '../../components/ui/Buscador';
+import useAsignaciones from '../../hooks/useAsignaciones';
 import { leerEntero, leerCasilla, MAX_AUTOEVALUACION, MAX_CASILLA } from '../../utils/calculoNotas';
 
 // Registro de notas por casillas (escala SER 10 · SABER 45 · HACER 40 · AUTOEVALUACIÓN 5).
@@ -52,29 +55,16 @@ function calcularPendientes(planilla, cambios) {
 }
 
 export default function RegistroNotas() {
-  const [materias, setMaterias] = useState([]);
-  const [periodo, setPeriodo] = useState(null);
-  const [materiaId, setMateriaId] = useState('');
+  // Solo SUS asignaciones (el servidor filtra por docente), una gestión a la vez
+  const asignaciones = useAsignaciones();
+  const { programaciones: materias, valor: materiaId, setValor: setMateriaId, periodo } = asignaciones;
+  const [busqueda, setBusqueda] = useState('');
   const [trimestre, setTrimestre] = useState(null); // null = trimestre activo
   const [planilla, setPlanilla] = useState(null);
   const [cambios, setCambios] = useState({});
   const [guardando, setGuardando] = useState(false);
   const [mensaje, setMensaje] = useState(null);
   const [resultado, setResultado] = useState(null); // resultado del último guardado de notas
-
-  // Materias del docente y trimestre activo
-  useEffect(() => {
-    let vigente = true;
-    Promise.all([getMisMaterias(), getPeriodoActual()])
-      .then(([lista, actual]) => {
-        if (!vigente) return;
-        setMaterias(lista || []);
-        setPeriodo(actual);
-        if (lista?.length) setMateriaId(lista[0].id);
-      })
-      .catch(() => vigente && setMensaje({ tipo: 'error', texto: 'No se pudieron cargar tus materias' }));
-    return () => { vigente = false; };
-  }, []);
 
   // Planilla de la materia y trimestre elegidos
   useEffect(() => {
@@ -156,22 +146,19 @@ export default function RegistroNotas() {
           modo="edicion"
           filtros={(
             <>
-              <div className="flex-1 min-w-[220px]">
-                <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>Materia y curso</label>
-                <select
-                  value={materiaId}
-                  disabled={hayBorrador}
-                  onChange={(e) => { setMateriaId(e.target.value); setCambios({}); setMensaje(null); setResultado(null); }}
-                  className="ios-input w-full text-[12px]"
-                >
-                  {materias.map((m) => (
-                    <option key={m.id} value={m.id}>{m.curso.nivel}° {m.curso.paralelo} — {m.materia.nombre}</option>
-                  ))}
-                </select>
-              </div>
+              <SelectorProgramacion
+                className="flex-1 min-w-[260px]"
+                programaciones={materias}
+                valor={materiaId}
+                onCambiar={(id) => { setMateriaId(id); setCambios({}); setMensaje(null); setResultado(null); }}
+                gestiones={asignaciones.gestiones}
+                gestion={asignaciones.gestion}
+                onCambiarGestion={(g) => { asignaciones.setGestion(g); setCambios({}); setMensaje(null); setResultado(null); }}
+                deshabilitado={hayBorrador || asignaciones.cargando}
+              />
               <SelectorTrimestre
                 valor={trimestre ?? planilla?.trimestre ?? null}
-                activo={periodo?.trimestre ?? null}
+                activo={periodo?.gestion === materiaActual?.gestion ? (periodo?.trimestre ?? null) : null}
                 deshabilitado={hayBorrador || !planilla}
                 motivo={hayBorrador ? 'Guarda o descarta las notas sin guardar antes de cambiar de trimestre' : undefined}
                 onCambiar={(t) => { setTrimestre(t); setCambios({}); setMensaje(null); setResultado(null); }}
@@ -228,7 +215,13 @@ export default function RegistroNotas() {
           </div>
         )}
 
-        {materias.length === 0 && !mensaje && (
+        {asignaciones.error && (
+          <div className="p-3 rounded-xl flex items-center gap-2 text-[12px] font-medium" style={{ backgroundColor: 'var(--ios-red-light)', color: 'var(--ios-red)' }}>
+            <AlertCircle size={15} /> {asignaciones.error}
+          </div>
+        )}
+
+        {!asignaciones.cargando && materias.length === 0 && !mensaje && !asignaciones.error && (
           <div className="ios-card p-8 text-center text-[13px]" style={{ color: 'var(--ios-secondary)' }}>
             No tienes materias asignadas.
           </div>
@@ -241,8 +234,14 @@ export default function RegistroNotas() {
           </div>
         )}
 
+        {!cargando && planilla.estudiantes?.length > 8 && (
+          <div className="flex justify-end">
+            <Buscador valor={busqueda} onCambiar={setBusqueda} placeholder="Buscar estudiante…" etiqueta="Buscar estudiante en la planilla" className="w-full sm:w-64" />
+          </div>
+        )}
+
         {!cargando && (
-          <PlanillaNotas planilla={planilla} editable={planilla.editable} cambios={cambios} onCambio={alCambiar} />
+          <PlanillaNotas planilla={planilla} editable={planilla.editable} cambios={cambios} onCambio={alCambiar} filtro={busqueda} />
         )}
 
         {/* Barra de guardado: siempre visible al pie mientras haya cambios o un resultado */}

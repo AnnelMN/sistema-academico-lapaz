@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { BrainCircuit, Users, Loader2, AlertCircle, X, BookOpen } from 'lucide-react';
+import Buscador from '../../components/ui/Buscador';
+import Paginacion from '../../components/ui/Paginacion';
+import { CampoFiltro } from '../../components/ui/Estados';
+import usePaginacion from '../../hooks/usePaginacion';
+import { coincide } from '../../utils/texto';
 import SidebarLayout from '../../components/layout/SidebarLayout';
 import PrediccionNoDisponible from '../../components/PrediccionNoDisponible';
 import { InsigniaRiesgo, BarraConfianza, AvisoOrientativo } from '../../components/riesgo/ElementosRiesgo';
@@ -38,6 +43,7 @@ export default function PrediccionIA() {
   const [datos, setDatos] = useState(null);       // { materiaId, respuesta }
   const [error, setError] = useState('');
   const [filtro, setFiltro] = useState('');       // '' | nivel | 'SIN_PREDICCION'
+  const [busqueda, setBusqueda] = useState('');
 
   useEffect(() => {
     let vigente = true;
@@ -51,16 +57,17 @@ export default function PrediccionIA() {
   const noDisponible = prediccionNoDisponible(respuesta);
 
   const visibles = useMemo(() => {
-    const lista = respuesta?.estudiantes || [];
+    const lista = (respuesta?.estudiantes || []).filter((e) => coincide(busqueda, e.nombre, e.curso));
     if (!filtro) return lista;
     return lista.filter((e) => (filtro === 'SIN_PREDICCION' ? e.nivelRiesgo === null : e.nivelRiesgo === filtro));
-  }, [respuesta, filtro]);
+  }, [respuesta, filtro, busqueda]);
 
   const alternar = (valor) => setFiltro((f) => (f === valor ? '' : valor));
   const r = respuesta?.resumen;
 
-  const ordenados = [...visibles].sort((a, b) => ((NIVELES_RIESGO[a.nivelRiesgo] || SIN_PREDICCION).orden - (NIVELES_RIESGO[b.nivelRiesgo] || SIN_PREDICCION).orden)
-    || String(a.nombre).localeCompare(String(b.nombre)));
+  const ordenados = useMemo(() => [...visibles].sort((a, b) => ((NIVELES_RIESGO[a.nivelRiesgo] || SIN_PREDICCION).orden - (NIVELES_RIESGO[b.nivelRiesgo] || SIN_PREDICCION).orden)
+    || String(a.nombre).localeCompare(String(b.nombre))), [visibles]);
+  const paginacion = usePaginacion(ordenados, 25, `${materiaId}|${filtro}|${busqueda}`);
 
   return (
     <SidebarLayout
@@ -99,17 +106,21 @@ export default function PrediccionIA() {
                 </div>
               </div>
               <div className="px-5 py-4 flex flex-wrap gap-3 items-end border-t" style={{ borderColor: 'var(--ios-separator-2)', backgroundColor: 'var(--ios-surface-2)' }}>
-                <div className="flex-1 min-w-[220px]">
-                  <label htmlFor="materia" className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>
-                    Curso y materia
-                  </label>
-                  <select id="materia" className="ios-input w-full text-[12px]" value={materiaId} onChange={(e) => setMateriaId(e.target.value)}>
+                <CampoFiltro etiqueta="Curso y materia" htmlFor="materia" className="flex-1 min-w-[220px]">
+                  <select id="materia" className="ios-input w-full text-[12px] py-2.5" value={materiaId} onChange={(e) => setMateriaId(e.target.value)}>
                     <option value="">Todos mis cursos</option>
-                    {respuesta.materias.map((m) => (
-                      <option key={m.id} value={m.id}>{m.curso} — {m.materia}</option>
+                    {[...new Set(respuesta.materias.map((m) => m.curso))].map((curso) => (
+                      <optgroup key={curso} label={curso}>
+                        {respuesta.materias.filter((m) => m.curso === curso).map((m) => (
+                          <option key={m.id} value={m.id}>{m.materia}</option>
+                        ))}
+                      </optgroup>
                     ))}
                   </select>
-                </div>
+                </CampoFiltro>
+                <CampoFiltro etiqueta="Buscar estudiante" className="flex-1 min-w-[200px]">
+                  <Buscador valor={busqueda} onCambiar={setBusqueda} placeholder="Nombre o curso…" etiqueta="Buscar estudiante" />
+                </CampoFiltro>
                 {filtro && (
                   <button type="button" className="ios-btn-ghost text-[12px] flex items-center gap-1.5" onClick={() => setFiltro('')}>
                     <X size={13} /> Quitar filtro
@@ -146,7 +157,7 @@ export default function PrediccionIA() {
                     </tr>
                   </thead>
                   <tbody>
-                    {ordenados.map((e) => (
+                    {paginacion.visibles.map((e) => (
                       <tr key={e.estudianteId} style={{ borderTop: '1px solid var(--ios-separator-2)' }}>
                         <td className="px-4 py-3 text-[12.5px] font-semibold" style={{ color: 'var(--ios-label)' }}>{e.nombre}</td>
                         <td className="px-4 py-3 text-[12px] whitespace-nowrap" style={{ color: 'var(--ios-secondary)' }}>{e.curso}</td>
@@ -172,6 +183,11 @@ export default function PrediccionIA() {
                     )}
                   </tbody>
                 </table>
+              )}
+              {paginacion.total > paginacion.porPagina && (
+                <div className="px-4 py-3" style={{ borderTop: '1px solid var(--ios-separator-2)' }}>
+                  <Paginacion pagina={paginacion.pagina} porPagina={paginacion.porPagina} total={paginacion.total} onCambiar={paginacion.setPagina} />
+                </div>
               )}
             </div>
 
