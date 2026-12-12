@@ -46,8 +46,9 @@ export const getDocentes = async () => {
   return response.data;
 };
 
-export const getProgramaciones = async (cursoId = null) => {
-  const params = cursoId ? { cursoId } : {};
+// Asignaciones con sus bloques; `gestion` evita traer las de todos los años
+export const getProgramaciones = async (cursoId = null, gestion = null) => {
+  const params = { ...(cursoId ? { cursoId } : {}), ...(gestion ? { gestion } : {}) };
   const response = await api.get('/api/academico/programaciones', { params });
   return response.data;
 };
@@ -80,3 +81,9 @@ export const guardarJornadaCurso = async (datos) => {
 
 // Carga horaria de los docentes activos (programada, autorizada y disponible)
 export const getCargaDocentes = async () => (await api.get('/api/academico/carga-docentes')).data;
+
+// Gestiones con asignaciones y la gestión actual: { gestiones, actual }
+export const getGestionesAcademicas = async () => {
+  const response = await api.get('/api/academico/gestiones');
+  return response.data;
+};

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import Buscador from '../../components/ui/Buscador';
+import { coincide } from '../../utils/texto';
 import {
   Plus, Search, School, Users, Edit2, X, Loader2, CheckCircle, AlertCircle, CalendarClock, Info, Lock, ChevronRight,
 } from 'lucide-react';
@@ -217,17 +219,7 @@ export default function Cursos() {
 
           {/* Buscador y filtro por nivel */}
           <div className="ios-card p-4 space-y-3">
-            <div className="relative">
-              <input
-                type="search"
-                value={busqueda}
-                onChange={(e) => setBusqueda(e.target.value)}
-                placeholder="Buscar curso: 3° A, 5B, sexto…"
-                className="ios-input pl-10"
-                aria-label="Buscar curso"
-              />
-              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--ios-tertiary)' }} />
-            </div>
+            <Buscador valor={busqueda} onCambiar={setBusqueda} placeholder="Buscar curso: 3° A, 5B, sexto…" etiqueta="Buscar curso" />
             <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filtrar por nivel">
               {[null, ...NIVELES].map((n) => {
                 const activo = filtroNivel === n;
@@ -373,17 +365,7 @@ export default function Cursos() {
 
             {lista.estudiantes.length > 8 && (
               <div className="px-6 pt-4">
-                <div className="relative">
-                  <input
-                    type="search"
-                    value={filtroLista}
-                    onChange={(e) => setFiltroLista(e.target.value)}
-                    placeholder="Buscar estudiante…"
-                    className="ios-input pl-10"
-                    aria-label="Buscar estudiante"
-                  />
-                  <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--ios-tertiary)' }} />
-                </div>
+                <Buscador valor={filtroLista} onCambiar={setFiltroLista} placeholder="Buscar estudiante…" etiqueta="Buscar estudiante" />
               </div>
             )}
 
@@ -403,7 +385,7 @@ export default function Cursos() {
                 <ol className="space-y-1">
                   {lista.estudiantes
                     .map((e, i) => ({ ...e, n: i + 1 }))
-                    .filter((e) => normalizar(e.nombre).includes(normalizar(filtroLista.trim())))
+                    .filter((e) => coincide(filtroLista, e.nombre))
                     .map((e) => (
                       <li key={e.id} className="flex items-center gap-3 px-3 py-2 rounded-xl" style={{ backgroundColor: 'var(--ios-bg)' }}>
                         <span className="w-6 text-[11px] font-bold tabular-nums text-right" style={{ color: 'var(--ios-tertiary)' }}>{e.n}</span>

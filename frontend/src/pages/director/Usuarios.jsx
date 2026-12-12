@@ -1,4 +1,8 @@
 import { useState, useEffect } from 'react';
+import Buscador from '../../components/ui/Buscador';
+import Paginacion from '../../components/ui/Paginacion';
+import { Cargando, EstadoVacio } from '../../components/ui/Estados';
+import { nombreCurso } from '../../utils/texto';
 import {
   Plus, Edit2, Search, Power, X, Users, GraduationCap, BookOpen, Briefcase, ShieldCheck, UserX,
   Loader2, AlertCircle, Mail, School, KeyRound, Send, Copy, CheckCircle, Clock,
@@ -126,7 +130,11 @@ const DetalleUsuario = ({ user }) => {
 const etiquetaCampo = 'block text-[11px] font-semibold uppercase tracking-wider mb-1.5';
 
 const Usuarios = () => {
-  const [usuarios, setUsuarios]       = useState([]);
+  // Página actual del listado (paginado en el servidor) y totales por rol
+  const [listado, setListado]         = useState({ usuarios: [], total: 0, conteos: {} });
+  const [pagina, setPagina]           = useState(1);
+  const [filtroCurso, setFiltroCurso] = useState('');
+  const [recarga, setRecarga]         = useState(0);
   const [cursos, setCursos]           = useState([]);
   const [materias, setMaterias]       = useState([]);
   const [buscarMateria, setBuscarMateria] = useState('');
@@ -148,37 +156,36 @@ const Usuarios = () => {
   // Carga autorizada del docente (designaciones). `inicial` sirve para enviar solo si cambió.
   const [carga, setCarga] = useState({ designaciones: [], inicial: '[]', resumen: null, historial: [], gestion: null, cargando: false });
 
-  const fetchUsuarios = async () => {
-    try {
-      setUsuarios(await getUsuarios());
-    } catch (err) {
-      console.error(err);
-      setErrorPagina(err.response?.data?.error || 'No se pudieron cargar los usuarios');
-    } finally {
-      setLoading(false);
-    }
-  };
+  // Vuelve a pedir la página actual (después de crear, editar o activar/desactivar)
+  const fetchUsuarios = () => setRecarga((n) => n + 1);
 
-  // Carga inicial (las recargas posteriores usan fetchUsuarios)
+  // Al cambiar un filtro se vuelve a la página 1
+  const cambiarFiltro = (setter) => (valor) => { setter(valor); setPagina(1); };
+
+  // Catálogos del formulario (una sola vez)
   useEffect(() => {
-    const cargar = async () => {
-      try {
-        const [listaUsuarios, listaCursos, listaMaterias, opciones] = await Promise.all([
-          getUsuarios(), getCursos(), getMaterias(), getOpcionesAcceso().catch(() => null),
-        ]);
-        setUsuarios(listaUsuarios);
+    Promise.all([getCursos(), getMaterias(), getOpcionesAcceso().catch(() => null)])
+      .then(([listaCursos, listaMaterias, opciones]) => {
         if (opciones) setOpcionesAcceso(opciones);
-        setCursos(listaCursos || []);
+        setCursos((listaCursos || []).sort((a, b) => a.nivel - b.nivel || a.paralelo.localeCompare(b.paralelo)));
         setMaterias((listaMaterias || []).sort((a, b) => a.nombre.localeCompare(b.nombre)));
-      } catch (err) {
-        console.error(err);
-        setErrorPagina(err.response?.data?.error || 'No se pudieron cargar los usuarios');
-      } finally {
-        setLoading(false);
-      }
-    };
-    cargar();
+      })
+      .catch((err) => setErrorPagina(err.response?.data?.error || 'No se pudieron cargar los cursos y materias'));
   }, []);
+
+  // Listado: solo la página pedida, filtrada en el servidor
+  useEffect(() => {
+    let vigente = true;
+    setLoading(true); // eslint-disable-line react-hooks/set-state-in-effect
+    getUsuarios({
+      pagina, porPagina: 25, q: search || undefined, rol: filtroRol || undefined,
+      estado: filtroEstado || undefined, cursoId: filtroCurso || undefined,
+    })
+      .then((datos) => { if (vigente) { setListado(datos); setErrorPagina(''); } })
+      .catch((err) => vigente && setErrorPagina(err.response?.data?.error || 'No se pudieron cargar los usuarios'))
+      .finally(() => vigente && setLoading(false));
+    return () => { vigente = false; };
+  }, [pagina, search, filtroRol, filtroEstado, filtroCurso, recarga]);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -339,17 +346,14 @@ const Usuarios = () => {
     try { await navigator.clipboard.writeText(texto); setCopiada(true); } catch { setCopiada(false); }
   };
 
-  const texto = search.toLowerCase();
-  const filtered = usuarios.filter(u =>
-    (u.nombre.toLowerCase().includes(texto) || u.email.toLowerCase().includes(texto))
-    && (!filtroRol || u.rol === filtroRol)
-    && (!filtroEstado || (filtroEstado === 'ACTIVO' ? u.activo : !u.activo))
-  );
-
-  const conteo = (rol) => usuarios.filter((u) => u.rol === rol).length;
-  const inactivos = usuarios.filter((u) => !u.activo).length;
+  const filtered = listado.usuarios;
+  const conteos = listado.conteos || {};
+  const conteo = (rol) => conteos[rol] ?? 0;
+  const inactivos = conteos.inactivos ?? 0;
+  const hayFiltros = Boolean(search || filtroRol || filtroEstado || filtroCurso);
+  const limpiarFiltros = () => { setSearch(''); setFiltroRol(''); setFiltroEstado(''); setFiltroCurso(''); setPagina(1); };
   const pestanas = [
-    { valor: '', texto: 'Todos', n: usuarios.length },
+    { valor: '', texto: 'Todos', n: conteos.total ?? 0 },
     ...['ESTUDIANTE', 'PROFESOR', 'ADMINISTRATIVO', 'DIRECTOR'].map((rol) => ({ valor: rol, texto: ESTILO_ROL[rol].plural, n: conteo(rol) })),
   ];
 
@@ -465,7 +469,7 @@ const Usuarios = () => {
                 type="button"
                 role="tab"
                 aria-selected={activa}
-                onClick={() => setFiltroRol(valor)}
+                onClick={() => { cambiarFiltro(setFiltroRol)(valor); if (valor && valor !== 'ESTUDIANTE') setFiltroCurso(''); }}
                 className="px-3 py-1.5 rounded-xl text-[12px] font-bold flex items-center gap-1.5 transition-all"
                 style={activa
                   ? { backgroundColor: 'var(--ios-blue)', color: '#FFFFFF' }
@@ -478,41 +482,47 @@ const Usuarios = () => {
           })}
         </div>
         <div className="flex flex-col sm:flex-row gap-3">
-          <div className="relative flex-1">
-            <input
-              type="text"
-              placeholder="Buscar por nombre o correo..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="ios-input pl-10"
-            />
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2" size={15}
-              style={{ color: 'var(--ios-tertiary)' }} />
-          </div>
-          <select value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)} className="ios-select" aria-label="Filtrar por estado">
+          <Buscador
+            className="flex-1"
+            valor={search}
+            onCambiar={cambiarFiltro(setSearch)}
+            retardo={350}
+            placeholder="Buscar por nombre o correo…"
+            etiqueta="Buscar usuario"
+          />
+          {(filtroRol === '' || filtroRol === 'ESTUDIANTE') && (
+            <select value={filtroCurso} onChange={(e) => cambiarFiltro(setFiltroCurso)(e.target.value)} className="ios-select" aria-label="Filtrar estudiantes por curso">
+              <option value="">Todos los cursos</option>
+              {[...new Set(cursos.map((c) => c.nivel))].map((n) => (
+                <optgroup key={n} label={`${n}.º de secundaria`}>
+                  {cursos.filter((c) => c.nivel === n).map((c) => <option key={c.id} value={c.id}>{nombreCurso(c)}</option>)}
+                </optgroup>
+              ))}
+            </select>
+          )}
+          <select value={filtroEstado} onChange={(e) => cambiarFiltro(setFiltroEstado)(e.target.value)} className="ios-select" aria-label="Filtrar por estado">
             <option value="">Todos los estados</option>
             <option value="ACTIVO">Activos</option>
             <option value="INACTIVO">Inactivos</option>
           </select>
         </div>
-        {!loading && (
-          <div className="text-[11px] font-medium" style={{ color: 'var(--ios-tertiary)' }}>
-            Mostrando {filtered.length} de {usuarios.length} usuario{usuarios.length === 1 ? '' : 's'}
-          </div>
-        )}
+        <div className="flex items-center justify-between gap-2 text-[11px] font-medium" style={{ color: 'var(--ios-tertiary)' }}>
+          <span>{loading ? 'Buscando…' : `${listado.total.toLocaleString('es-BO')} resultado${listado.total === 1 ? '' : 's'}`}</span>
+          {hayFiltros && (
+            <button type="button" onClick={limpiarFiltros} className="font-bold" style={{ color: 'var(--ios-blue)' }}>Limpiar filtros</button>
+          )}
+        </div>
       </div>
 
       {/* Lista */}
-      {loading ? (
-        <div className="flex flex-col items-center justify-center h-48 gap-3">
-          <Loader2 size={28} className="animate-spin" style={{ color: 'var(--ios-blue)' }} />
-          <p className="text-[13px] font-medium" style={{ color: 'var(--ios-secondary)' }}>Cargando usuarios...</p>
-        </div>
+      {loading && filtered.length === 0 ? (
+        <Cargando texto="Cargando usuarios…" alto="h-48" />
       ) : filtered.length === 0 ? (
-        <div className="ios-card p-8 text-center">
-          <Search size={26} className="mx-auto mb-3" style={{ color: 'var(--ios-tertiary)' }} />
-          <p className="text-[13px]" style={{ color: 'var(--ios-secondary)' }}>No se encontraron resultados</p>
-        </div>
+        <EstadoVacio
+          titulo="No se encontraron usuarios"
+          texto={hayFiltros ? 'Pruebe con otra búsqueda o quite algún filtro.' : undefined}
+          accion={hayFiltros ? <button type="button" onClick={limpiarFiltros} className="ios-btn-ghost text-[12px]">Limpiar filtros</button> : undefined}
+        />
       ) : (
         <>
           {/* Computadora: tabla */}
@@ -571,6 +581,13 @@ const Usuarios = () => {
                 </div>
               </div>
             ))}
+          </div>
+
+          <div className="ios-card px-4 py-3" style={{ opacity: loading ? 0.6 : 1 }}>
+            <Paginacion pagina={pagina} porPagina={listado.porPagina || 25} total={listado.total} onCambiar={setPagina} />
+            {listado.total <= (listado.porPagina || 25) && (
+              <span className="text-[11.5px] font-medium" style={{ color: 'var(--ios-secondary)' }}>{listado.total} usuario{listado.total === 1 ? '' : 's'}</span>
+            )}
           </div>
         </>
       )}

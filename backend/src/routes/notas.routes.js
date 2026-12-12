@@ -6,6 +6,7 @@ const { limiteImportacion } = require('../middleware/limites');
 
 // Consultas: PROFESOR (solo sus materias) y DIRECTOR (todas, solo lectura)
 router.get('/mis-materias', authMiddleware(['PROFESOR', 'DIRECTOR']), notasController.getMisMaterias);
+router.get('/gestiones', authMiddleware(['PROFESOR', 'DIRECTOR']), notasController.getGestiones);
 router.get('/periodo-actual', authMiddleware(['PROFESOR', 'DIRECTOR']), notasController.getPeriodoActual);
 router.get('/planilla', authMiddleware(['PROFESOR', 'DIRECTOR']), notasController.getPlanilla);
 // Registro oficial (.xlsm) de la materia: mismo acceso que la planilla

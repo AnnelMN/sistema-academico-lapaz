@@ -25,7 +25,7 @@ const setup = async (req, res) => {
 
     res.json({ qrDataUrl, manualKey: secret.base32 });
   } catch (err) {
-    console.error('2FA setup error:', err);
+    console.error('2FA setup error:', err?.message);
     res.status(500).json({ error: 'Error al generar 2FA' });
   }
 };
@@ -59,7 +59,7 @@ const verifySetup = async (req, res) => {
 
     res.json({ ok: true, message: '2FA activado correctamente' });
   } catch (err) {
-    console.error('2FA verify-setup error:', err);
+    console.error('2FA verify-setup error:', err?.message);
     res.status(500).json({ error: 'Error al activar 2FA' });
   }
 };
@@ -83,7 +83,7 @@ const disable = async (req, res) => {
 
     res.json({ ok: true, message: '2FA desactivado' });
   } catch (err) {
-    console.error('2FA disable error:', err);
+    console.error('2FA disable error:', err?.message);
     res.status(500).json({ error: 'Error al desactivar 2FA' });
   }
 };

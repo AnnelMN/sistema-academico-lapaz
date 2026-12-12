@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  Mail, Send, Bell, CheckCircle, Clock, AlertCircle, Info, Loader2, AlertTriangle, CalendarX, Search,
+  Mail, Send, Bell, CheckCircle, Clock, AlertCircle, Info, Loader2, AlertTriangle, CalendarX,
   ChevronDown, ChevronRight, XCircle, RefreshCw, Gauge, CalendarClock, Ban, RotateCcw, PlugZap,
   FileX, TrendingDown, ClipboardList, Undo2, FlaskConical, Hourglass, ShieldCheck,
 } from 'lucide-react';
 import notificacionesService from '../../services/notificaciones.service';
+import Buscador from '../../components/ui/Buscador';
+import Paginacion from '../../components/ui/Paginacion';
+import SelectorBuscable from '../../components/ui/SelectorBuscable';
+import usePaginacion from '../../hooks/usePaginacion';
+import { coincide } from '../../utils/texto';
 
 // Notificaciones a los tutores (solo Director). Todos los correos pasan por la cola
 // persistente del servidor: límite diario (450), reintentos, reprogramación y sin
@@ -49,7 +54,6 @@ const formatDate = (value) => {
   return new Intl.DateTimeFormat('es-BO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/La_Paz' }).format(date);
 };
 
-const normalizar = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
 function KpiCard({ label, value, icon: Icon, color, detalle }) {
   return (
@@ -111,9 +115,8 @@ export default function Notificaciones() {
     setForm((current) => ({
       ...current,
       tipo: result.motivosManuales?.[current.tipo] ? current.tipo : Object.keys(result.motivosManuales || {})[0] || current.tipo,
-      estudianteId: result.estudiantes.some((est) => est.id === current.estudianteId)
-        ? current.estudianteId
-        : result.estudiantes[0]?.id || '',
+      // Nunca se elige un estudiante por defecto: el Director lo busca y elige
+      estudianteId: result.estudiantes.some((est) => est.id === current.estudianteId) ? current.estudianteId : '',
     }));
   };
 
@@ -124,7 +127,6 @@ export default function Notificaciones() {
         setError('');
         aplicar(await notificacionesService.getNotificaciones());
       } catch (err) {
-        console.error('Error cargando notificaciones:', err);
         setError(err.response?.data?.error || 'No se pudieron cargar las notificaciones');
       } finally {
         setLoading(false);
@@ -141,7 +143,7 @@ export default function Notificaciones() {
     e.preventDefault();
     setMessage(null);
     if (!form.estudianteId) {
-      setMessage({ type: 'error', text: 'No hay estudiantes con correo de tutor registrado.' });
+      setMessage({ type: 'error', text: data.estudiantes.length ? 'Elija el estudiante.' : 'No hay estudiantes con correo de tutor registrado.' });
       return;
     }
     if (!form.mensaje.trim()) {
@@ -181,11 +183,16 @@ export default function Notificaciones() {
   };
 
   const historialFiltrado = useMemo(() => {
-    const q = normalizar(busqueda.trim());
     return data.historial.filter((n) => (!filtroTipo || n.tipo === filtroTipo)
       && (!filtroEstado || n.estado === filtroEstado)
-      && (!q || normalizar(n.estudiante).includes(q) || normalizar(n.destinatario).includes(q) || normalizar(n.asunto).includes(q)));
+      && coincide(busqueda, n.estudiante, n.destinatario, n.asunto));
   }, [data.historial, filtroTipo, filtroEstado, busqueda]);
+
+  const paginacion = usePaginacion(historialFiltrado, 20, `${filtroTipo}|${filtroEstado}|${busqueda}`);
+  const opcionesEstudiantes = useMemo(
+    () => data.estudiantes.map((est) => ({ valor: est.id, etiqueta: est.nombre, detalle: est.curso })),
+    [data.estudiantes],
+  );
 
   const recargar = async () => {
     setRecargando(true);
@@ -260,15 +267,12 @@ export default function Notificaciones() {
             </span>
           </div>
           <div className="px-5 pb-4 grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <div className="relative sm:col-span-1">
-              <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Estudiante, correo o asunto…" className="ios-input pl-9 text-[12px]" aria-label="Buscar en el historial" />
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--ios-tertiary)' }} />
-            </div>
-            <select value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value)} className="ios-input text-[12px]" aria-label="Filtrar por tipo">
+            <Buscador valor={busqueda} onCambiar={setBusqueda} placeholder="Estudiante, correo o asunto…" etiqueta="Buscar en el historial" />
+            <select value={filtroTipo} onChange={(e) => setFiltroTipo(e.target.value)} className="ios-input text-[12px] py-2.5" aria-label="Filtrar por tipo">
               <option value="">Todos los tipos</option>
               {Object.entries(TIPO_CONFIG).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
             </select>
-            <select value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)} className="ios-input text-[12px]" aria-label="Filtrar por estado">
+            <select value={filtroEstado} onChange={(e) => setFiltroEstado(e.target.value)} className="ios-input text-[12px] py-2.5" aria-label="Filtrar por estado">
               <option value="">Todos los estados</option>
               {Object.entries(ESTADO_CONFIG).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
             </select>
@@ -287,7 +291,7 @@ export default function Notificaciones() {
             </div>
           ) : (
             <ul>
-              {historialFiltrado.map((n) => {
+              {paginacion.visibles.map((n) => {
                 const tipo = TIPO_CONFIG[n.tipo] || { label: n.tipo, color: 'var(--ios-secondary)', icon: Bell };
                 const estado = ESTADO_CONFIG[n.estado] || ESTADO_CONFIG.PENDIENTE;
                 const TipoIcon = tipo.icon;
@@ -364,6 +368,11 @@ export default function Notificaciones() {
               })}
             </ul>
           )}
+          {paginacion.total > paginacion.porPagina && (
+            <div className="px-5 py-3" style={{ borderTop: '1px solid var(--ios-separator-2)' }}>
+              <Paginacion pagina={paginacion.pagina} porPagina={paginacion.porPagina} total={paginacion.total} onCambiar={paginacion.setPagina} />
+            </div>
+          )}
         </div>
 
         <div className="xl:col-span-2 space-y-4">
@@ -417,19 +426,15 @@ export default function Notificaciones() {
 
             <div>
               <label htmlFor="noti-estudiante" className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>Estudiante</label>
-              <select
+              <SelectorBuscable
                 id="noti-estudiante"
-                value={form.estudianteId}
-                onChange={(e) => setForm((current) => ({ ...current, estudianteId: e.target.value }))}
-                className="ios-input text-[12.5px]"
+                etiqueta="Estudiante"
+                opciones={opcionesEstudiantes}
+                valor={form.estudianteId}
+                onCambiar={(id) => setForm((current) => ({ ...current, estudianteId: id }))}
+                placeholder={data.estudiantes.length ? 'Buscar por nombre o curso…' : 'Sin estudiantes con correo de tutor'}
                 disabled={data.estudiantes.length === 0}
-              >
-                {data.estudiantes.length === 0 ? (
-                  <option value="">Sin estudiantes con correo de tutor</option>
-                ) : (
-                  data.estudiantes.map((est) => <option key={est.id} value={est.id}>{est.nombre}</option>)
-                )}
-              </select>
+              />
               {estudianteSeleccionado && (
                 <div className="text-[11px] flex items-center gap-1.5 mt-1.5" style={{ color: 'var(--ios-secondary)' }}>
                   <Mail size={11} /> {['prueba', 'redirigido'].includes(modo) ? 'Tutor' : 'Se enviará a'} <strong style={{ color: 'var(--ios-label)' }}>{estudianteSeleccionado.emailTutor}</strong>

@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { History, Loader2, AlertCircle, RefreshCw, ArrowRight } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { History, RefreshCw, ArrowRight } from 'lucide-react';
 import { getAuditoria } from '../../services/auditoria.service';
-import { getProgramaciones } from '../../services/academico.service';
+import SelectorProgramacion from '../../components/ui/SelectorProgramacion';
+import { Aviso, CampoFiltro, Cargando, EstadoVacio } from '../../components/ui/Estados';
+import useAsignaciones from '../../hooks/useAsignaciones';
 
 // Auditoría de cambios (solo Director): quién cambió qué en notas, casillas,
 // autoevaluaciones y asistencia, cuándo, y el valor anterior y el nuevo.
 // Datos de GET /api/auditoria (solo lectura: no existe ruta para editarla ni borrarla).
 
 const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
-const etiqueta = 'block text-[10px] font-bold uppercase tracking-wider mb-1';
 
 const ENTIDADES = {
   CALIFICACION_CASILLA: 'Calificación',
@@ -72,14 +73,11 @@ function textoValor(v) {
 
 export default function Auditoria() {
   const [registros, setRegistros] = useState([]);
-  const [programaciones, setProgramaciones] = useState([]);
+  // Filtro por asignación: Gestión → Curso → Materia (una gestión a la vez)
+  const asignaciones = useAsignaciones();
   const [filtros, setFiltros] = useState({ entidad: '', materiaProgramadaId: '', limite: '50' });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    getProgramaciones().then((p) => setProgramaciones(p || [])).catch(() => setProgramaciones([]));
-  }, []);
 
   const cargar = useCallback(async () => {
     setLoading(true);
@@ -103,13 +101,6 @@ export default function Auditoria() {
     cargar();
   }, [cargar]);
 
-  const nombreAsignacion = useMemo(() => {
-    const mapa = new Map(programaciones.map((p) => [p.id, `${p.materia?.nombre ?? '—'} · ${p.curso ? `${p.curso.nivel}° ${p.curso.paralelo}` : '—'}`]));
-    return (id) => (id ? mapa.get(id) || 'Asignación eliminada' : '—');
-  }, [programaciones]);
-
-  const asignacionesOrdenadas = [...programaciones].sort((a, b) =>
-    (a.curso?.nivel ?? 0) - (b.curso?.nivel ?? 0) || String(a.materia?.nombre).localeCompare(String(b.materia?.nombre)));
 
   return (
     <div className="space-y-5">
@@ -132,47 +123,38 @@ export default function Auditoria() {
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Actualizar
           </button>
         </div>
-        <div className="px-5 py-4 grid grid-cols-1 sm:grid-cols-3 gap-3 border-t" style={{ borderColor: 'var(--ios-separator-2)', backgroundColor: 'var(--ios-surface-2)' }}>
-          <div>
-            <label className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Tipo de cambio</label>
-            <select value={filtros.entidad} onChange={(e) => setFiltros((f) => ({ ...f, entidad: e.target.value }))} className="ios-input w-full text-[12px]">
+        <div className="px-5 py-4 flex flex-wrap gap-3 items-end border-t" style={{ borderColor: 'var(--ios-separator-2)', backgroundColor: 'var(--ios-surface-2)' }}>
+          <CampoFiltro etiqueta="Tipo de cambio" className="w-44">
+            <select value={filtros.entidad} onChange={(e) => setFiltros((f) => ({ ...f, entidad: e.target.value }))} className="ios-input w-full text-[12px] py-2.5" aria-label="Tipo de cambio">
               <option value="">Todos</option>
               {Object.entries(ENTIDADES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
-          </div>
-          <div>
-            <label className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Materia y curso</label>
-            <select value={filtros.materiaProgramadaId} onChange={(e) => setFiltros((f) => ({ ...f, materiaProgramadaId: e.target.value }))} className="ios-input w-full text-[12px]">
-              <option value="">Todas</option>
-              {asignacionesOrdenadas.map((p) => <option key={p.id} value={p.id}>{nombreAsignacion(p.id)}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Cantidad</label>
-            <select value={filtros.limite} onChange={(e) => setFiltros((f) => ({ ...f, limite: e.target.value }))} className="ios-input w-full text-[12px]">
+          </CampoFiltro>
+          <SelectorProgramacion
+            className="flex-1 min-w-[280px]"
+            programaciones={asignaciones.programaciones}
+            valor={filtros.materiaProgramadaId}
+            onCambiar={(id) => setFiltros((f) => ({ ...f, materiaProgramadaId: id }))}
+            gestiones={asignaciones.gestiones}
+            gestion={asignaciones.gestion}
+            onCambiarGestion={(g) => { asignaciones.setGestion(g); setFiltros((f) => ({ ...f, materiaProgramadaId: '' })); }}
+            mostrarDocente
+            permitirTodas
+            deshabilitado={asignaciones.cargando}
+          />
+          <CampoFiltro etiqueta="Cantidad" className="w-36">
+            <select value={filtros.limite} onChange={(e) => setFiltros((f) => ({ ...f, limite: e.target.value }))} className="ios-input w-full text-[12px] py-2.5" aria-label="Cantidad">
               {['50', '100', '200'].map((n) => <option key={n} value={n}>Últimos {n}</option>)}
             </select>
-          </div>
+          </CampoFiltro>
         </div>
       </div>
 
-      {error && (
-        <div className="p-3 rounded-xl flex items-center gap-2 text-[12px] font-semibold" style={{ color: 'var(--ios-red)', backgroundColor: 'var(--ios-red-light)' }}>
-          <AlertCircle size={15} /> {error}
-        </div>
-      )}
+      {error && <Aviso>{error}</Aviso>}
 
-      {loading ? (
-        <div className="flex flex-col items-center justify-center h-48 gap-3">
-          <Loader2 size={28} className="animate-spin" style={{ color: 'var(--ios-blue)' }} />
-          <p className="text-[13px] font-medium" style={{ color: 'var(--ios-secondary)' }}>Cargando auditoría...</p>
-        </div>
-      ) : !error && (
+      {loading ? <Cargando texto="Cargando auditoría…" alto="h-48" /> : !error && (
         registros.length === 0 ? (
-          <div className="ios-card p-8 text-center">
-            <History size={26} className="mx-auto mb-3" style={{ color: 'var(--ios-tertiary)' }} />
-            <p className="text-[13px]" style={{ color: 'var(--ios-secondary)' }}>No hay cambios registrados con estos filtros.</p>
-          </div>
+          <EstadoVacio icono={History} titulo="No hay cambios registrados con estos filtros" />
         ) : (
           <div className="ios-card overflow-x-auto p-0">
             <table className="w-full text-left">
@@ -198,7 +180,7 @@ export default function Auditoria() {
                           {accion.texto} {ENTIDADES[r.entidad]?.toLowerCase() || r.entidad}
                         </span>
                       </td>
-                      <td className="px-4 py-2.5 text-[12px] whitespace-nowrap" style={{ color: 'var(--ios-label)' }}>{nombreAsignacion(r.materiaProgramadaId)}</td>
+                      <td className="px-4 py-2.5 text-[12px] whitespace-nowrap" style={{ color: 'var(--ios-label)' }}>{r.asignacion || '—'}</td>
                       <td className="px-4 py-2.5 text-[12px]" style={{ color: 'var(--ios-label)' }}>{r.estudiante || r.cuentaAfectada || '—'}</td>
                       <td className="px-4 py-2.5 text-[11.5px]" style={{ color: 'var(--ios-label)' }}>
                         <span className="inline-flex flex-wrap items-center gap-1.5">

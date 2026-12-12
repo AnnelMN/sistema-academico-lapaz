@@ -1,6 +1,10 @@
 import { useState, useEffect, useCallback } from 'react';
 import SidebarLayout from '../../components/layout/SidebarLayout';
-import { getMisMaterias } from '../../services/notas.service';
+import SelectorProgramacion from '../../components/ui/SelectorProgramacion';
+import Buscador from '../../components/ui/Buscador';
+import { CampoFiltro } from '../../components/ui/Estados';
+import useAsignaciones from '../../hooks/useAsignaciones';
+import { coincide } from '../../utils/texto';
 import { getEstudiantesConAsistencia, registrarAsistencia } from '../../services/asistencia.service';
 import { Save, CheckCircle, AlertCircle, Info, Users, ClipboardList, QrCode, Loader2, AlertTriangle } from 'lucide-react';
 import EscanerQR from '../../components/asistencia/EscanerQR';
@@ -55,24 +59,16 @@ const Iniciales = ({ nombre }) => (
 
 // ─── Main Component ───────────────────────────
 export default function RegistroAsistencia() {
-  const [materias, setMaterias]       = useState([]);
-  const [materiaId, setMateriaId]     = useState('');
+  // Solo SUS asignaciones (el servidor filtra por docente), una gestión a la vez
+  const asignaciones = useAsignaciones();
+  const { programaciones: materias, valor: materiaId, setValor: setMateriaId } = asignaciones;
+  const [busqueda, setBusqueda]       = useState('');
   const [fecha, setFecha]             = useState(today());
   const [estudiantes, setEstudiantes] = useState([]);
   const [loading, setLoading]         = useState(false);
   const [saving, setSaving]           = useState(false);
   const [message, setMessage]         = useState(null);
   const [modo, setModo]               = useState('manual'); // 'manual' | 'qr'
-
-  // Cargar materias del docente
-  useEffect(() => {
-    getMisMaterias()
-      .then(data => {
-        setMaterias(data);
-        if (data.length > 0) setMateriaId(data[0].id);
-      })
-      .catch(err => console.error('Error cargando materias:', err));
-  }, []);
 
   // Cargar estudiantes y asistencia del día
   const cargarEstudiantes = useCallback(async () => {
@@ -83,7 +79,7 @@ export default function RegistroAsistencia() {
       // Si el estudiante no tiene asistencia hoy, inicializar como null (Sin marcar)
       setEstudiantes(data.map(est => ({ ...est })));
     } catch (err) {
-      console.error('Error cargando estudiantes:', err);
+      setMessage({ type: 'error', text: err.response?.data?.error || 'No se pudo cargar la lista del curso' });
     } finally {
       setLoading(false);
     }
@@ -140,6 +136,8 @@ export default function RegistroAsistencia() {
   };
 
   const materiaActual = materias.find((m) => m.id === materiaId);
+  // Buscador: oculta filas; el número de lista y el índice para marcar se conservan
+  const visibles = estudiantes.map((est, idx) => ({ est, idx })).filter(({ est }) => coincide(busqueda, est.nombre));
   const colorMensaje = message?.type === 'success' ? 'var(--ios-green)' : message?.type === 'error' ? 'var(--ios-red)' : 'var(--ios-blue)';
 
   // ─── Render ─────────────────────────────────
@@ -190,30 +188,26 @@ export default function RegistroAsistencia() {
           fecha={fecha}
           filtros={(
             <>
-              <div className="flex-1 min-w-[200px]">
-                <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>Materia y curso</label>
-                <select
-                  value={materiaId}
-                  onChange={e => setMateriaId(e.target.value)}
-                  className="ios-input w-full text-[12px]"
-                >
-                  {materias.map(m => (
-                    <option key={m.id} value={m.id}>
-                      {m.curso.nivel}° {m.curso.paralelo} — {m.materia.nombre}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>Fecha</label>
+              <SelectorProgramacion
+                className="flex-1 min-w-[260px]"
+                programaciones={materias}
+                valor={materiaId}
+                onCambiar={setMateriaId}
+                gestiones={asignaciones.gestiones}
+                gestion={asignaciones.gestion}
+                onCambiarGestion={asignaciones.setGestion}
+                deshabilitado={asignaciones.cargando}
+              />
+              <CampoFiltro etiqueta="Fecha">
                 <input
                   type="date"
                   value={fecha}
                   max={today()}
                   onChange={e => setFecha(e.target.value)}
-                  className="ios-input text-[12px]"
+                  className="ios-input text-[12px] py-2.5"
+                  aria-label="Fecha"
                 />
-              </div>
+              </CampoFiltro>
             </>
           )}
         >
@@ -250,6 +244,12 @@ export default function RegistroAsistencia() {
 
         {!loading && estudiantes.length > 0 && <ResumenAsistenciaDia estudiantes={estudiantes} />}
 
+        {!loading && estudiantes.length > 8 && (
+          <div className="flex justify-end">
+            <Buscador valor={busqueda} onCambiar={setBusqueda} placeholder="Buscar estudiante…" etiqueta="Buscar estudiante" className="w-full sm:w-64" />
+          </div>
+        )}
+
         {/* Lista del curso */}
         <div className="ios-card overflow-x-auto p-0">
           <table className="w-full text-left">
@@ -276,14 +276,14 @@ export default function RegistroAsistencia() {
                     </div>
                   </td>
                 </tr>
-              ) : estudiantes.length === 0 ? (
+              ) : visibles.length === 0 ? (
                 <tr>
                   <td colSpan="4" className="px-5 py-10 text-center text-[12px]" style={{ color: 'var(--ios-secondary)' }}>
-                    No hay estudiantes registrados en este curso.
+                    {estudiantes.length ? `Ningún estudiante coincide con «${busqueda}».` : (materias.length || asignaciones.cargando ? 'No hay estudiantes registrados en este curso.' : 'No tienes materias asignadas en esta gestión.')}
                   </td>
                 </tr>
               ) : (
-                estudiantes.map((est, idx) => {
+                visibles.map(({ est, idx }) => {
                   const enRiesgo = est.faltas > LIMITE_FALTAS;
                   return (
                     <tr

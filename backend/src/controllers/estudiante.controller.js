@@ -123,7 +123,7 @@ exports.getMisNotas = async (req, res) => {
       materias,
     });
   } catch (error) {
-    console.error('Error en getMisNotas:', error);
+    console.error('Error en getMisNotas:', error?.message);
     res.status(500).json({ error: 'Error al obtener notas' });
   }
 };
@@ -158,7 +158,7 @@ exports.getMiHorario = async (req, res) => {
     const programaciones = todas.filter((p) => p.docente?.usuario?.activo !== false || p.bloques.length > 0);
     res.json(programaciones);
   } catch (error) {
-    console.error('Error en getMiHorario:', error);
+    console.error('Error en getMiHorario:', error?.message);
     res.status(500).json({ error: 'Error al obtener horario' });
   }
 };
@@ -168,19 +168,17 @@ exports.getMiAsistencia = async (req, res) => {
   try {
     const estudiante = await getEstudiantePerfil(req.user.id);
 
-    // Obtener todas las asistencias del estudiante
+    // Solo la gestión en curso, igual que sus notas y su horario (antes se sumaban
+    // las asistencias de todas las gestiones)
+    const gestion = (await periodoActivo())?.gestion ?? Number(hoyLaPaz().slice(0, 4));
     const asistencias = await prisma.asistencia.findMany({
-      where: { estudianteId: estudiante.id },
-      include: {
-        materiaProgramada: {
-          include: { materia: true }
-        }
-      }
+      where: { estudianteId: estudiante.id, materiaProgramada: { gestion } },
+      select: { fecha: true, estado: true, materiaProgramada: { select: { materia: { select: { nombre: true } } } } },
     });
 
     // Agrupar por materia (solo fechas lectivas: lo demás es historial)
     const resumen = {};
-    soloLectivas(asistencias, await periodosLectivos(prisma)).forEach(a => {
+    soloLectivas(asistencias, await periodosLectivos(prisma, gestion)).forEach(a => {
       const materiaNombre = a.materiaProgramada.materia.nombre;
       if (!resumen[materiaNombre]) {
         resumen[materiaNombre] = { presentes: 0, ausentes: 0, justificados: 0, atrasos: 0, total: 0 };
@@ -208,7 +206,7 @@ exports.getMiAsistencia = async (req, res) => {
 
     res.json(data);
   } catch (error) {
-    console.error('Error en getMiAsistencia:', error);
+    console.error('Error en getMiAsistencia:', error.message);
     res.status(500).json({ error: 'Error al obtener asistencia' });
   }
 };
@@ -241,7 +239,7 @@ exports.getMiPrediccion = async (req, res) => {
 
     res.json(prediccion);
   } catch (error) {
-    console.error('Error en getMiPrediccion:', error);
+    console.error('Error en getMiPrediccion:', error?.message);
     res.status(500).json({ error: 'Error al obtener predicción IA' });
   }
 };
@@ -263,7 +261,7 @@ exports.getMiQR = async (req, res) => {
     if (error.message === 'Perfil de estudiante no encontrado') {
       return res.status(404).json({ error: error.message });
     }
-    console.error('Error en getMiQR:', error);
+    console.error('Error en getMiQR:', error?.message);
     res.status(500).json({ error: 'No se pudo generar tu código QR' });
   }
 };

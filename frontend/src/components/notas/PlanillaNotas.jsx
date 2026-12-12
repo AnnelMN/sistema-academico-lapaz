@@ -4,6 +4,7 @@ import {
   DIMENSIONES, PESOS, MAX_CASILLA, MAX_AUTOEVALUACION, calcularFila, leerEntero, leerCasilla, valorNumerico, claveCelda, claveAuto, textoPendientes,
 } from '../../utils/calculoNotas';
 import { COLOR_DIMENSION } from '../../constants/coloresNotas';
+import { coincide } from '../../utils/texto';
 
 // Planilla de notas por casillas, compartida por el profesor (editable) y el
 // Director (solo lectura).
@@ -66,8 +67,13 @@ function Entrada({ valor, max, onChange, invalido, pendiente, etiqueta, permiteN
   );
 }
 
-export default function PlanillaNotas({ planilla, editable, cambios = {}, onCambio }) {
+// filtro: texto del buscador de estudiantes (solo oculta filas; el número de lista se conserva)
+export default function PlanillaNotas({ planilla, editable, cambios = {}, onCambio, filtro = '' }) {
   const tabla = useRef(null);
+  const filas = useMemo(
+    () => planilla.estudiantes.map((est, n) => ({ est, n })).filter(({ est }) => coincide(filtro, est.nombre)),
+    [planilla, filtro],
+  );
   const [contraidas, setContraidas] = useState(leerContraidas);
 
   const columnas = useMemo(() => {
@@ -346,7 +352,10 @@ export default function PlanillaNotas({ planilla, editable, cambios = {}, onCamb
             <tr>{DIMENSIONES.flatMap(encabezadoCasillas)}</tr>
           </thead>
           <tbody>
-            {planilla.estudiantes.map((est, indice) => {
+            {filas.length === 0 && (
+              <tr><td colSpan={999} className="px-4 py-6 text-center text-[12.5px]" style={{ color: 'var(--ios-secondary)' }}>Ningún estudiante coincide con «{filtro}».</td></tr>
+            )}
+            {filas.map(({ est, n: numero }, indice) => {
               // Estudiante desactivado (solo lo ve el Director): su nota guardada, sin recalcular
               const inactivo = est.activo === false;
               const fila = inactivo ? {
@@ -368,7 +377,7 @@ export default function PlanillaNotas({ planilla, editable, cambios = {}, onCamb
                     style={fija({ left: 0, zIndex: 10, backgroundColor: fondo, color: 'var(--ios-label)', borderTop: SEPARADOR, borderRight: SEPARADOR })}
                   >
                     <div className="flex items-center gap-2 w-[118px] sm:w-[200px] lg:w-[230px]">
-                      <span className="w-5 shrink-0 text-right text-[10.5px] font-bold tabular-nums" style={{ color: 'var(--ios-tertiary)' }}>{indice + 1}</span>
+                      <span className="w-5 shrink-0 text-right text-[10.5px] font-bold tabular-nums" style={{ color: 'var(--ios-tertiary)' }}>{numero + 1}</span>
                       <span className="truncate" title={est.nombre}>{est.nombre}</span>
                       {inactivo && (
                         <span className="ios-badge ios-badge-neutral shrink-0" title="Estudiante desactivado: se muestra su historial, sin cambios">Inactivo</span>

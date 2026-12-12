@@ -1,6 +1,7 @@
 const prisma = require('../lib/prisma');
 const { verificarAccesoProgramacion, verificarEstudiantesEnCurso, esIdValido } = require('../lib/acceso');
 const { periodoActivo } = require('../services/periodoService');
+const { leerGestionOpcional, gestionesConAsignaciones } = require('../lib/gestiones');
 const {
   PESOS, MAX_CASILLA, DIMENSIONES, MAX_AUTOEVALUACION, MAX_CASILLAS,
   cargarContexto, calcularDesdeContexto, recalcularNotas, valorAsistencia,
@@ -13,7 +14,8 @@ const { escribirCalificaciones } = require('../services/guardadoNotasService');
 
 // ════════════════════════════════════════════════════════════════════
 // Notas por casillas (escala SER 10 · SABER 45 · HACER 40 · AUTOEVALUACIÓN 5)
-//   GET  /api/notas/mis-materias      PROFESOR (las suyas) · DIRECTOR (todas)
+//   GET  /api/notas/mis-materias      PROFESOR (las suyas) · DIRECTOR (todas); ?gestion= opcional
+//   GET  /api/notas/gestiones         PROFESOR · DIRECTOR: gestiones con asignaciones + la actual
 //   GET  /api/notas/periodo-actual    PROFESOR · DIRECTOR
 //   GET  /api/notas/planilla          PROFESOR (las suyas) · DIRECTOR (solo ver)
 //   PUT  /api/notas/casillas          solo PROFESOR, trimestre activo
@@ -40,7 +42,7 @@ const responderError = (res, error, contexto) => {
   if (error instanceof ErrorValidacion) {
     return res.status(error.status).json({ error: error.message, ...error.extra });
   }
-  console.error(`Error en ${contexto}:`, error);
+  console.error(`Error en ${contexto}:`, error?.message);
   return res.status(500).json({ error: 'Error interno del servidor' });
 };
 
@@ -141,19 +143,24 @@ async function construirPlanilla(materiaProgramadaId, trimestre, { editable, mot
 }
 
 // ── GET /api/notas/mis-materias ──────────────────────────────────────
+// Filtro opcional ?gestion=AAAA (sin él: todas las gestiones, como antes)
+const leerGestion = (valor) => leerGestionOpcional(valor, (m) => new ErrorValidacion(400, m));
+
+// Asignaciones que puede ver quien consulta: el Director todas; el docente solo las suyas
+const alcanceProgramaciones = async (usuario) => {
+  if (usuario.rol === 'DIRECTOR') return {};
+  const docente = await prisma.docente.findUnique({ where: { usuarioId: usuario.id }, select: { id: true } });
+  if (!docente) throw new ErrorValidacion(404, 'Perfil de docente no encontrado');
+  return { docenteId: docente.id };
+};
+
 exports.getMisMaterias = async (req, res) => {
   try {
-    const isDirector = req.user.rol === 'DIRECTOR';
-    let docente;
-    if (!isDirector) {
-      docente = await prisma.docente.findUnique({ where: { usuarioId: req.user.id } });
-      if (!docente) {
-        return res.status(404).json({ error: 'Perfil de docente no encontrado' });
-      }
-    }
+    const gestion = leerGestion(req.query.gestion);
+    const alcance = await alcanceProgramaciones(req.user);
 
     const materiasProgramadas = await prisma.materiaProgramada.findMany({
-      where: isDirector ? {} : { docenteId: docente.id },
+      where: { ...alcance, ...(gestion ? { gestion } : {}) },
       include: {
         materia: true,
         curso: true,
@@ -169,8 +176,22 @@ exports.getMisMaterias = async (req, res) => {
 
     res.json(materiasProgramadas);
   } catch (error) {
-    console.error('Error en getMisMaterias:', error);
+    if (error instanceof ErrorValidacion) return res.status(error.status).json({ error: error.message });
+    console.error('Error en getMisMaterias:', error.message);
     res.status(500).json({ error: 'Error al obtener materias' });
+  }
+};
+
+// ── GET /api/notas/gestiones ─────────────────────────────────────────
+// Gestiones con asignaciones (del docente o de todo el colegio) y la gestión actual,
+// para que los selectores carguen una gestión a la vez.
+exports.getGestiones = async (req, res) => {
+  try {
+    res.json(await gestionesConAsignaciones(prisma, await alcanceProgramaciones(req.user)));
+  } catch (error) {
+    if (error instanceof ErrorValidacion) return res.status(error.status).json({ error: error.message });
+    console.error('Error en getGestiones:', error.message);
+    res.status(500).json({ error: 'Error al obtener las gestiones' });
   }
 };
 

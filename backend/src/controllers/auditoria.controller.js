@@ -41,6 +41,13 @@ const getAuditoria = async (req, res) => {
       where: { id: { in: [...new Set(registros.map((r) => r.estudianteId).filter(Boolean))] } },
       select: { id: true, usuario: { select: { nombre: true } } },
     });
+    // Materia y curso de cada registro (de cualquier gestión), para no depender de
+    // que la pantalla haya cargado todas las asignaciones
+    const asignaciones = await prisma.materiaProgramada.findMany({
+      where: { id: { in: [...new Set(registros.map((r) => r.materiaProgramadaId).filter(Boolean))] } },
+      select: { id: true, gestion: true, materia: { select: { nombre: true } }, curso: { select: { nivel: true, paralelo: true } } },
+    });
+    const asignacionPorId = new Map(asignaciones.map((a) => [a.id, `${a.materia.nombre} · ${a.curso.nivel}° ${a.curso.paralelo} (${a.gestion})`]));
     const usuarioPorId = new Map(usuarios.map((u) => [u.id, u]));
     const estudiantePorId = new Map(estudiantes.map((e) => [e.id, e.usuario.nombre]));
 
@@ -50,6 +57,7 @@ const getAuditoria = async (req, res) => {
       entidad: r.entidad,
       accion: r.accion,
       materiaProgramadaId: r.materiaProgramadaId,
+      asignacion: r.materiaProgramadaId ? asignacionPorId.get(r.materiaProgramadaId) || 'Asignación eliminada' : null,
       estudiante: r.estudianteId ? estudiantePorId.get(r.estudianteId) || null : null,
       cuentaAfectada: r.entidad === 'CUENTA_USUARIO' ? usuarioPorId.get(r.entidadId)?.nombre || 'Usuario eliminado' : null,
       valorAnterior: r.valorAnterior,

@@ -1,5 +1,6 @@
 const prisma = require('../lib/prisma');
-const { esIdValido } = require('../lib/acceso');
+const { esIdValido, esIdConFormato } = require('../lib/acceso');
+const { idsUsuariosQueCoinciden, MAX_CONSULTA } = require('../lib/busqueda');
 const {
   normalizarEmail, normalizarNombre, esRolGestionable,
 } = require('../lib/validaciones');
@@ -93,19 +94,62 @@ function emailTutorValido(valor, emailEstudiante) {
 const responderError = (res, error, contexto, mensaje) => {
   if (error instanceof ErrorUsuario || error instanceof ErrorEspecialidad) return res.status(error.status).json({ error: error.message });
   if (esEmailDuplicado(error)) return res.status(409).json({ error: 'Ya existe un usuario con ese correo' });
-  console.error(`Error en ${contexto}:`, error);
+  console.error(`Error en ${contexto}:`, error?.message);
   return res.status(500).json({ error: mensaje });
 };
 
-// GET /api/usuarios
+// GET /api/usuarios?pagina=1&porPagina=25&q=&rol=&estado=&cursoId=
+// Paginado en el servidor (el colegio tiene más de mil usuarios): devuelve solo la
+// página pedida y los totales por rol para las pestañas e indicadores.
+const POR_PAGINA = [10, 25, 50, 100];
+const ROLES = ['DIRECTOR', 'PROFESOR', 'ADMINISTRATIVO', 'ESTUDIANTE'];
+
+function filtrosListado(query) {
+  const pagina = query.pagina === undefined ? 1 : Number(query.pagina);
+  if (!Number.isInteger(pagina) || pagina < 1 || pagina > 100000) throw new ErrorUsuario(400, 'Página no válida');
+  const porPagina = query.porPagina === undefined ? 25 : Number(query.porPagina);
+  if (!POR_PAGINA.includes(porPagina)) throw new ErrorUsuario(400, 'Cantidad por página no válida');
+  const rol = query.rol || undefined;
+  if (rol && !ROLES.includes(rol)) throw new ErrorUsuario(400, 'Rol no válido');
+  const estado = query.estado || undefined;
+  if (estado && !['ACTIVO', 'INACTIVO'].includes(estado)) throw new ErrorUsuario(400, 'Estado no válido');
+  const cursoId = query.cursoId || undefined;
+  if (cursoId && !esIdConFormato(cursoId)) throw new ErrorUsuario(400, 'Curso no válido');
+  const q = typeof query.q === 'string' ? query.q.slice(0, MAX_CONSULTA) : '';
+  return { pagina, porPagina, rol, estado, cursoId, q };
+}
+
 const getUsuarios = async (req, res) => {
   try {
-    const usuarios = await prisma.usuario.findMany({
-      select: { ...SELECT_USUARIO, creadoEn: true, debeCambiarPassword: true, passwordTemporalExpira: true },
-      orderBy: { creadoEn: 'desc' },
-    });
+    const f = filtrosListado(req.query);
+    const ids = await idsUsuariosQueCoinciden(prisma, f.q);
+    const where = {
+      ...(f.rol ? { rol: f.rol } : {}),
+      ...(f.estado ? { activo: f.estado === 'ACTIVO' } : {}),
+      ...(f.cursoId ? { estudiante: { cursoId: f.cursoId } } : {}),
+      ...(ids ? { id: { in: ids } } : {}),
+    };
+    const [total, usuarios, porRol, inactivos] = await Promise.all([
+      prisma.usuario.count({ where }),
+      prisma.usuario.findMany({
+        where,
+        select: { ...SELECT_USUARIO, creadoEn: true, debeCambiarPassword: true, passwordTemporalExpira: true },
+        orderBy: [{ nombre: 'asc' }, { id: 'asc' }],
+        skip: (f.pagina - 1) * f.porPagina,
+        take: f.porPagina,
+      }),
+      prisma.usuario.groupBy({ by: ['rol'], _count: { _all: true } }),
+      prisma.usuario.count({ where: { activo: false } }),
+    ]);
     const estados = await acceso.estadosDeAcceso(usuarios);
-    res.json(usuarios.map(({ debeCambiarPassword, passwordTemporalExpira, ...u }) => ({ ...u, acceso: estados.get(u.id) })));
+    const conteos = Object.fromEntries(ROLES.map((r) => [r, porRol.find((g) => g.rol === r)?._count._all || 0]));
+    res.json({
+      usuarios: usuarios.map(({ debeCambiarPassword, passwordTemporalExpira, ...u }) => ({ ...u, acceso: estados.get(u.id) })),
+      total,
+      pagina: f.pagina,
+      porPagina: f.porPagina,
+      conteos: { ...conteos, total: Object.values(conteos).reduce((a, b) => a + b, 0), inactivos },
+    });
   } catch (error) {
     responderError(res, error, 'getUsuarios', 'Error al obtener los usuarios');
   }

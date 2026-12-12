@@ -46,7 +46,7 @@ function normalizarTelefono(valor) {
 const emitirToken = (u) => jwt.sign(
   { id: u.id, rol: u.rol, email: u.email, tv: u.tokenVersion },
   process.env.JWT_SECRET,
-  { expiresIn: process.env.JWT_EXPIRES_IN || '8h' },
+  { expiresIn: process.env.JWT_EXPIRES_IN || '4h' },
 );
 const usuarioSesion = (u) => ({
   id: u.id, nombre: u.nombre, email: u.email, rol: u.rol,

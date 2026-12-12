@@ -15,7 +15,7 @@ const sesionFinal = (user) => ({
   token: jwt.sign(
     { id: user.id, rol: user.rol, email: user.email, tv: user.tokenVersion },
     process.env.JWT_SECRET,
-    { expiresIn: process.env.JWT_EXPIRES_IN || '8h' }
+    { expiresIn: process.env.JWT_EXPIRES_IN || '4h' }
   ),
   user: {
     id: user.id,
@@ -217,7 +217,7 @@ const login = async (req, res) => {
 
     return res.json(await pasoDosFactores(user, { dispositivo: req.body.dispositivo }));
   } catch (error) {
-    console.error('Login error:', error);
+    console.error('Login error:', error?.message);
     res.status(500).json({ error: 'Server error during login' });
   }
 };
@@ -318,7 +318,7 @@ const authenticate = async (req, res) => {
 
     res.json({ ...sesionFinal(user), ...(await recordarDispositivo(req, user)) });
   } catch (error) {
-    console.error('2FA authenticate error:', error);
+    console.error('2FA authenticate error:', error?.message);
     res.status(500).json({ error: 'Error al verificar 2FA' });
   }
 };
@@ -375,7 +375,7 @@ const setupAuthenticate = async (req, res) => {
 
     res.json({ ...sesionFinal(user), ...(await recordarDispositivo(req, user)) });
   } catch (error) {
-    console.error('2FA setup authenticate error:', error);
+    console.error('2FA setup authenticate error:', error?.message);
     res.status(500).json({ error: 'No se pudo activar 2FA' });
   }
 };
@@ -407,7 +407,7 @@ const forgotPassword = async (req, res) => {
       tempToken,
     });
   } catch (error) {
-    console.error('Forgot password error:', error);
+    console.error('Forgot password error:', error?.message);
     res.status(500).json({ error: 'No se pudo iniciar la recuperación' });
   }
 };
@@ -467,7 +467,7 @@ const resetPassword = async (req, res) => {
     clearFailures(passwordResetAttempts, resetKey);
     res.json({ ok: true, message: 'Contraseña actualizada correctamente' });
   } catch (error) {
-    console.error('Reset password error:', error);
+    console.error('Reset password error:', error?.message);
     res.status(500).json({ error: 'No se pudo restablecer la contraseña' });
   }
 };
@@ -492,7 +492,7 @@ const getMe = async (req, res) => {
 
     res.json(user);
   } catch (error) {
-    console.error('Get user info error:', error);
+    console.error('Get user info error:', error?.message);
     res.status(500).json({ error: 'Server error fetching user info' });
   }
 };

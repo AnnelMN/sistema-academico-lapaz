@@ -8,8 +8,12 @@ import { MENU_PROFESOR } from '../../constants/menuProfesor';
 import { COLOR_DIMENSION } from '../../constants/coloresNotas';
 import EscalaNotas from '../../components/notas/EscalaNotas';
 
+import SelectorProgramacion from '../../components/ui/SelectorProgramacion';
+import SelectorTrimestre from '../../components/notas/SelectorTrimestre';
+import useAsignaciones from '../../hooks/useAsignaciones';
+import { getPlanilla } from '../../services/notas.service';
+
 const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
-import { getMisMaterias, getPeriodoActual, getPlanilla } from '../../services/notas.service';
 
 // Reporte de notas y asistencia de UNA materia del docente en un trimestre.
 // Usa la misma planilla que el registro de notas: el servidor solo devuelve las
@@ -47,27 +51,15 @@ const Kpi = ({ valor, etiqueta, color, icon: Icono, detalle }) => (
 );
 
 export default function ReportesProfesor() {
-  const [materias, setMaterias] = useState(null);
-  const [periodo, setPeriodo] = useState(null);
-  const [materiaId, setMateriaId] = useState('');
-  const [trimestre, setTrimestre] = useState(null);
+  // Solo SUS asignaciones, una gestión a la vez (antes solo se veía la gestión actual)
+  const asignaciones = useAsignaciones();
+  const { valor: materiaId, setValor: setMateriaId, periodo } = asignaciones;
+  const materias = asignaciones.cargando ? null : asignaciones.programaciones;
+  const [trimestreElegido, setTrimestre] = useState(null);
+  const trimestre = trimestreElegido ?? (periodo?.trimestre || 1);
   const [datos, setDatos] = useState(null); // { clave, planilla }
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    let vigente = true;
-    Promise.all([getMisMaterias(), getPeriodoActual()])
-      .then(([lista, actual]) => {
-        if (!vigente) return;
-        const propias = (lista || []).filter((m) => !actual?.gestion || m.gestion === actual.gestion);
-        setPeriodo(actual);
-        setMaterias(propias);
-        setMateriaId(propias[0]?.id || '');
-        setTrimestre(actual?.trimestre || 1);
-      })
-      .catch((err) => vigente && setError(err.response?.data?.error || 'No se pudieron cargar tus materias'));
-    return () => { vigente = false; };
-  }, []);
+  const [errorPlanilla, setError] = useState('');
+  const error = asignaciones.error || errorPlanilla;
 
   const clave = materiaId && trimestre ? `${materiaId}|${trimestre}` : null;
 
@@ -204,20 +196,20 @@ export default function ReportesProfesor() {
               </div>
               <div className="px-5 pb-4"><EscalaNotas umbral={planilla?.umbralAprobacion ?? 51} /></div>
               <div className="px-5 py-4 flex flex-wrap gap-3 items-end border-t" style={{ borderColor: 'var(--ios-separator-2)', backgroundColor: 'var(--ios-surface-2)' }}>
-                <div className="flex-1 min-w-[220px]">
-                  <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>Materia y curso</label>
-                  <select value={materiaId} onChange={(e) => setMateriaId(e.target.value)} className="ios-input w-full text-[12px]" aria-label="Materia">
-                    {materias.map((m) => <option key={m.id} value={m.id}>{nombreMateria(m)}</option>)}
-                  </select>
-                </div>
-                <div className="w-44">
-                  <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>Trimestre</label>
-                  <select value={trimestre || ''} onChange={(e) => setTrimestre(Number(e.target.value))} className="ios-input w-full text-[12px]" aria-label="Trimestre">
-                    {[1, 2, 3].map((t) => (
-                      <option key={t} value={t}>Trimestre {t}{periodo?.trimestre === t ? ' (activo)' : ''}</option>
-                    ))}
-                  </select>
-                </div>
+                <SelectorProgramacion
+                  className="flex-1 min-w-[260px]"
+                  programaciones={materias}
+                  valor={materiaId}
+                  onCambiar={setMateriaId}
+                  gestiones={asignaciones.gestiones}
+                  gestion={asignaciones.gestion}
+                  onCambiarGestion={asignaciones.setGestion}
+                />
+                <SelectorTrimestre
+                  valor={trimestre}
+                  activo={periodo?.gestion === materia?.gestion ? (periodo?.trimestre ?? null) : null}
+                  onCambiar={setTrimestre}
+                />
               </div>
             </div>
 

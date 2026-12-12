@@ -1,8 +1,22 @@
 import api from './api';
 
-// Materias del docente autenticado (o todas, para el Director)
-export const getMisMaterias = async () => {
-  const response = await api.get('/api/notas/mis-materias');
+// Materias del docente autenticado (o todas, para el Director); `gestion` opcional
+export const getMisMaterias = async (gestion) => {
+  const response = await api.get('/api/notas/mis-materias', { params: gestion ? { gestion } : {} });
+  return response.data;
+};
+
+// Asignaciones de la gestión en curso (o, en vacaciones, la más reciente con clases) + trimestre activo
+export const getAsignacionesVigentes = async () => {
+  const [g, periodo] = await Promise.all([getGestiones(), getPeriodoActual()]);
+  const lista = g.gestiones || [];
+  const gestion = periodo?.gestion ?? (lista.includes(g.actual) ? g.actual : (lista[0] ?? g.actual));
+  return { gestion, periodo, asignaciones: await getMisMaterias(gestion) };
+};
+
+// Gestiones con asignaciones (del docente o del colegio) y la gestión actual: { gestiones, actual }
+export const getGestiones = async () => {
+  const response = await api.get('/api/notas/gestiones');
   return response.data;
 };
 

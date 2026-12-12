@@ -1,15 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, AlertCircle, BrainCircuit, Search, Users, X } from 'lucide-react';
+import { BrainCircuit, Users, X } from 'lucide-react';
 import { getCursos } from '../../services/academico.service';
 import { getPrediccionesEstudiantes } from '../../services/predictions.service';
 import PrediccionNoDisponible from '../../components/PrediccionNoDisponible';
 import { InsigniaRiesgo, BarraConfianza, AvisoOrientativo } from '../../components/riesgo/ElementosRiesgo';
 import { prediccionNoDisponible } from '../../constants/ia';
 import { NIVELES_RIESGO, SIN_PREDICCION, TEXTO_CONFIANZA } from '../../constants/riesgo';
+import Buscador from '../../components/ui/Buscador';
+import Paginacion from '../../components/ui/Paginacion';
+import { Aviso, CampoFiltro, Cargando } from '../../components/ui/Estados';
+import usePaginacion from '../../hooks/usePaginacion';
+import { coincide, nombreCurso } from '../../utils/texto';
 
 const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
-const etiqueta = 'block text-[10px] font-bold uppercase tracking-wider mb-1';
-const normalizar = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 const entero = (v) => (v === null || v === undefined ? null : Math.round(v));
 
 const formatDate = (value) => {
@@ -33,9 +36,9 @@ export default function DirectorPredicciones() {
     const cargarCursos = async () => {
       try {
         const data = await getCursos();
-        setCursos(data || []);
-      } catch (err) {
-        console.error('Error cargando cursos:', err);
+        setCursos((data || []).sort((a, b) => a.nivel - b.nivel || a.paralelo.localeCompare(b.paralelo)));
+      } catch {
+        setError('No se pudieron cargar los cursos');
       }
     };
     cargarCursos();
@@ -57,7 +60,6 @@ export default function DirectorPredicciones() {
         setPredicciones(data || []);
       }
     } catch (err) {
-      console.error('Error cargando predicciones:', err);
       setError(err.response?.data?.error || 'No se pudieron cargar las predicciones');
       setPredicciones([]);
     } finally {
@@ -74,12 +76,13 @@ export default function DirectorPredicciones() {
   const conteo = (n) => predicciones.filter((p) => p.nivelRiesgo === n).length;
 
   const visibles = useMemo(() => {
-    const q = normalizar(busqueda.trim());
     return predicciones
-      .filter((p) => (!nivel || p.nivelRiesgo === nivel) && (!q || normalizar(p.nombre).includes(q)))
+      .filter((p) => (!nivel || p.nivelRiesgo === nivel) && coincide(busqueda, p.nombre))
       .sort((a, b) => ((NIVELES_RIESGO[a.nivelRiesgo] || SIN_PREDICCION).orden - (NIVELES_RIESGO[b.nivelRiesgo] || SIN_PREDICCION).orden)
         || String(a.nombre).localeCompare(String(b.nombre)));
   }, [predicciones, nivel, busqueda]);
+
+  const paginacion = usePaginacion(visibles, 25, `${nivel}|${busqueda}|${filtros.cursoId}|${filtros.trimestre}`);
 
   const tarjetas = [
     { valor: '', texto: 'Estudiantes evaluados', n: predicciones.length, color: 'var(--ios-blue)', icon: Users },
@@ -145,31 +148,49 @@ export default function DirectorPredicciones() {
         })}
       </div>
 
-      {/* Filtros */}
-      <div className="ios-card p-4 flex flex-wrap gap-3 items-end">
-        <div className="flex-1 min-w-[200px]">
-          <label className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Buscar estudiante</label>
-          <div className="relative">
-            <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Nombre…" className="ios-input pl-10 text-[12px]" />
-            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--ios-tertiary)' }} />
+      {/* Distribución (proporción de cada nivel entre los evaluados) */}
+      {!loading && predicciones.length > 0 && (
+        <div className="ios-card p-4">
+          <div className="flex h-2.5 rounded-full overflow-hidden gap-[2px]" role="img"
+            aria-label={Object.entries(NIVELES_RIESGO).map(([k, cfg]) => `${cfg.label}: ${conteo(k)}`).join(', ')}>
+            {Object.entries(NIVELES_RIESGO).map(([k, cfg]) => conteo(k) > 0 && (
+              <div key={k} style={{ width: `${(conteo(k) * 100) / predicciones.length}%`, backgroundColor: cfg.color }} title={`${cfg.label}: ${conteo(k)}`} />
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2.5">
+            {Object.entries(NIVELES_RIESGO).map(([k, cfg]) => (
+              <span key={k} className="flex items-center gap-1.5 text-[11.5px] font-medium" style={{ color: 'var(--ios-secondary)' }}>
+                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: cfg.color }} />
+                {cfg.label}: <b style={{ color: 'var(--ios-label)' }}>{Math.round((conteo(k) * 100) / predicciones.length)}%</b>
+              </span>
+            ))}
           </div>
         </div>
-        <div className="w-40">
-          <label className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Curso</label>
-          <select value={filtros.cursoId} onChange={(e) => setFiltros((f) => ({ ...f, cursoId: e.target.value }))} className="ios-input w-full text-[12px]">
+      )}
+
+      {/* Filtros */}
+      <div className="ios-card p-4 flex flex-wrap gap-3 items-end">
+        <CampoFiltro etiqueta="Buscar estudiante" className="flex-1 min-w-[200px]">
+          <Buscador valor={busqueda} onCambiar={setBusqueda} placeholder="Nombre…" etiqueta="Buscar estudiante" />
+        </CampoFiltro>
+        <CampoFiltro etiqueta="Curso" className="w-40">
+          <select value={filtros.cursoId} onChange={(e) => setFiltros((f) => ({ ...f, cursoId: e.target.value }))} className="ios-input w-full text-[12px] py-2.5" aria-label="Curso">
             <option value="">Todos</option>
-            {cursos.map((c) => <option key={c.id} value={c.id}>{c.nivel}° {c.paralelo}</option>)}
+            {[...new Set(cursos.map((c) => c.nivel))].map((n) => (
+              <optgroup key={n} label={`${n}.º de secundaria`}>
+                {cursos.filter((c) => c.nivel === n).map((c) => <option key={c.id} value={c.id}>{nombreCurso(c)}</option>)}
+              </optgroup>
+            ))}
           </select>
-        </div>
-        <div className="w-40">
-          <label className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Trimestre</label>
-          <select value={filtros.trimestre} onChange={(e) => setFiltros((f) => ({ ...f, trimestre: e.target.value }))} className="ios-input w-full text-[12px]">
+        </CampoFiltro>
+        <CampoFiltro etiqueta="Trimestre" className="w-40">
+          <select value={filtros.trimestre} onChange={(e) => setFiltros((f) => ({ ...f, trimestre: e.target.value }))} className="ios-input w-full text-[12px] py-2.5" aria-label="Trimestre">
             <option value="">Todos</option>
             <option value="1">1.er trimestre</option>
             <option value="2">2.º trimestre</option>
             <option value="3">3.er trimestre</option>
           </select>
-        </div>
+        </CampoFiltro>
         {nivel && (
           <button type="button" onClick={() => setNivel('')} className="ios-btn-ghost text-[12px] flex items-center gap-1.5">
             <X size={13} /> Quitar filtro «{NIVELES_RIESGO[nivel].label}»
@@ -177,19 +198,10 @@ export default function DirectorPredicciones() {
         )}
       </div>
 
-      {error && (
-        <div className="p-3 rounded-xl flex items-center gap-2 text-[12px] font-semibold" style={{ color: 'var(--ios-red)', backgroundColor: 'var(--ios-red-light)' }}>
-          <AlertCircle size={15} /> {error}
-        </div>
-      )}
+      {error && <Aviso>{error}</Aviso>}
 
       {/* Lista */}
-      {loading ? (
-        <div className="flex flex-col items-center justify-center h-48 gap-3">
-          <Loader2 size={28} className="animate-spin" style={{ color: 'var(--ios-blue)' }} />
-          <p className="text-[13px] font-medium" style={{ color: 'var(--ios-secondary)' }}>Cargando predicciones...</p>
-        </div>
-      ) : !error && (
+      {loading ? <Cargando texto="Cargando predicciones…" alto="h-48" /> : !error && (
         <div className="ios-card overflow-x-auto p-0">
           <table className="w-full text-left">
             <thead>
@@ -209,7 +221,7 @@ export default function DirectorPredicciones() {
                     {predicciones.length === 0 ? 'No hay predicciones registradas con los filtros seleccionados.' : 'Ningún estudiante coincide con la búsqueda o el filtro.'}
                   </td>
                 </tr>
-              ) : visibles.map((p) => {
+              ) : paginacion.visibles.map((p) => {
                 const promedio = entero(p.promedioNotas);
                 const asistencia = entero(p.porcentajeAsistencia);
                 return (
@@ -233,6 +245,12 @@ export default function DirectorPredicciones() {
               })}
             </tbody>
           </table>
+          <div className="px-4 py-3" style={{ borderTop: '1px solid var(--ios-separator-2)' }}>
+            <Paginacion pagina={paginacion.pagina} porPagina={paginacion.porPagina} total={paginacion.total} onCambiar={paginacion.setPagina} />
+            {paginacion.total <= paginacion.porPagina && visibles.length > 0 && (
+              <span className="text-[11.5px] font-medium" style={{ color: 'var(--ios-secondary)' }}>{visibles.length} estudiante{visibles.length === 1 ? '' : 's'}</span>
+            )}
+          </div>
         </div>
       )}
     </div>

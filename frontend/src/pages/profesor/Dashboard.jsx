@@ -9,7 +9,7 @@ import ResumenRiesgoProfesor from '../../components/ResumenRiesgoProfesor';
 import BienvenidaPanel from '../../components/panel/BienvenidaPanel';
 import Anillo from '../../components/panel/Anillo';
 import { resumenBloques } from '../../utils/periodos';
-import { getMisMaterias, getPeriodoActual, getPlanilla } from '../../services/notas.service';
+import { getAsignacionesVigentes, getPlanilla } from '../../services/notas.service';
 
 // Panel del profesor con datos reales: usa los mismos endpoints que la planilla
 // de notas (el servidor solo devuelve las materias y estudiantes del docente).
@@ -234,13 +234,13 @@ const ProfesorDashboard = () => {
   // Materias del docente y trimestre activo
   useEffect(() => {
     let vigente = true;
-    Promise.all([getMisMaterias(), getPeriodoActual()])
-      .then(([lista, actual]) => {
+    // Solo la gestión en curso (en vacaciones, la más reciente): el servidor no envía otras
+    getAsignacionesVigentes()
+      .then(({ periodo: actual, asignaciones }) => {
         if (!vigente) return;
         setPeriodo(actual);
         setTrimestre(actual?.trimestre || 1);
-        // Solo la gestión en curso (si no hay trimestre activo, todas)
-        setMaterias((lista || []).filter((m) => !actual?.gestion || m.gestion === actual.gestion));
+        setMaterias(asignaciones || []);
       })
       .catch((err) => vigente && setError(err.response?.data?.error || 'No se pudieron cargar tus materias'));
     return () => { vigente = false; };

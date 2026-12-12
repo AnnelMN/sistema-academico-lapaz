@@ -1,12 +1,27 @@
 const prisma = require('../lib/prisma');
 const horarioService = require('../services/horarioService');
+const { leerGestionOpcional, gestionesConAsignaciones } = require('../lib/gestiones');
 
 // Asignaciones académicas (materia + docente + curso + gestión) con sus bloques de horario
+// GET /api/academico/gestiones: gestiones con asignaciones y la actual
+const getGestiones = async (req, res) => {
+  try {
+    res.json(await gestionesConAsignaciones(prisma));
+  } catch (error) {
+    console.error('Error en getGestiones:', error.message);
+    res.status(500).json({ error: 'No se pudieron cargar las gestiones' });
+  }
+};
+
 const getProgramaciones = async (req, res) => {
   try {
     const { cursoId } = req.query;
     const whereClause = {};
     if (typeof cursoId === 'string' && cursoId) whereClause.cursoId = cursoId;
+    // ?gestion=AAAA: solo esa gestión (las pantallas cargan una gestión a la vez)
+    const gestion = leerGestionOpcional(req.query.gestion, () => null);
+    if (gestion === null) return res.status(400).json({ error: 'La gestión no es válida' });
+    if (gestion) whereClause.gestion = gestion;
 
     const programaciones = await prisma.materiaProgramada.findMany({
       where: whereClause,
@@ -23,7 +38,7 @@ const getProgramaciones = async (req, res) => {
     });
     res.json(programaciones);
   } catch (error) {
-    console.error('Error fetching programaciones:', error);
+    console.error('Error fetching programaciones:', error?.message);
     res.status(500).json({ error: 'No se pudieron cargar los horarios' });
   }
 };
@@ -40,7 +55,7 @@ const responder = (fn, nombre) => async (req, res) => {
     const { status, body } = await fn(req);
     res.status(status).json(body);
   } catch (error) {
-    console.error(`Error en ${nombre}:`, error);
+    console.error(`Error en ${nombre}:`, error?.message);
     res.status(500).json({ error: 'No se pudo completar la operación de horario. Inténtalo de nuevo.' });
   }
 };
@@ -52,6 +67,7 @@ const deleteBloque = responder((req) => horarioService.eliminarBloque(prisma, re
 const updateJornada = responder((req) => horarioService.guardarJornada(prisma, req.body), 'updateJornada');
 
 module.exports = {
+  getGestiones,
   getProgramaciones,
   createProgramacion,
   getHorarioCurso,
