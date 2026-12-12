@@ -221,8 +221,11 @@ async function main() {
       r = await lista('2026-12-02', [{ estudianteId: E, estado: 'JUSTIFICADO' }]);
       const reg = await db.asistencia.findFirst({ where: { estudianteId: E, materiaProgramadaId: mp.id, fecha: new FechaReal('2026-12-02T12:00:00.000Z') } });
       caso('CP-A03', 'Guardar de nuevo la misma fecha actualiza sin duplicar', '1 registro, JUSTIFICADO', `${await cuenta()} registro, ${reg?.estado}`, (await cuenta()) === 1 && reg?.estado === 'JUSTIFICADO');
-      r = await lista('2026-12-07', [{ estudianteId: E, estado: 'PRESENTE' }]);
-      caso('CP-A04', 'Rechaza una fecha futura', 400, r.statusCode, r.statusCode === 400);
+      // Fecha futura calculada desde HOY (La Paz, UTC−4): el próximo día hábil después de mañana
+      const futura = new FechaReal(FechaReal.now() - 4 * 3600000);
+      do futura.setUTCDate(futura.getUTCDate() + 1); while ([0, 6].includes(futura.getUTCDay()) || futura.getTime() < FechaReal.now() + 24 * 3600000);
+      r = await lista(futura.toISOString().slice(0, 10), [{ estudianteId: E, estado: 'PRESENTE' }]);
+      caso('CP-A04', `Rechaza una fecha futura (${futura.toISOString().slice(0, 10)})`, 400, r.statusCode, r.statusCode === 400);
       r = await lista('2026-12-05', [{ estudianteId: E, estado: 'PRESENTE' }]);
       caso('CP-A05', 'Rechaza un sábado', 400, r.statusCode, r.statusCode === 400);
       r = await lista('2026-08-28', [{ estudianteId: E, estado: 'PRESENTE' }]);
@@ -302,9 +305,17 @@ async function main() {
       // Notas muy bajas en todas las casillas → riesgo
       const bajas = cas.filter((c) => !c.esAsistencia).map((c) => ({ estudianteId: E, casillaId: c.id, valor: 0 }));
       await llamar(notas.guardarCalificaciones, { user: prof, body: { materiaProgramadaId: mp.id, calificaciones: bajas, autoevaluaciones: [{ estudianteId: E, valor: 0 }] } });
+      // Independiente de las demás materias del estudiante: sus otras notas también bajas
+      // (dentro de la transacción revertida; si no, sus otras materias aprobadas suben el promedio)
+      await db.nota.updateMany({ where: { estudianteId: E, materiaProgramadaId: { not: mp.id }, total: { not: null } }, data: { total: 20, aprobado: false } });
       const pred2 = await riesgoService.evaluarRiesgo({ estudianteId: E, materiaProgramadaId: mp.id, trimestre: 3, origen: 'notas' });
       caso('CP-P05', 'Con notas muy bajas, el modelo devuelve riesgo', 'RIESGO_MEDIO o RIESGO_ALTO', pred2?.nivel_riesgo, ['RIESGO_MEDIO', 'RIESGO_ALTO'].includes(pred2?.nivel_riesgo));
+      // 2.ª evaluación: la cola rechaza el aviso duplicado (clave única, P2002) y lo ignora. En el
+      // sistema real no hay una transacción externa; aquí el INSERT rechazado la abortaría, por eso
+      // va dentro de un SAVEPOINT que se deshace si hizo falta.
+      await db.$executeRawUnsafe('SAVEPOINT cp_p06');
       await riesgoService.evaluarRiesgo({ estudianteId: E, materiaProgramadaId: mp.id, trimestre: 3, origen: 'notas' });
+      try { await db.$queryRawUnsafe('SELECT 1'); await db.$executeRawUnsafe('RELEASE SAVEPOINT cp_p06'); } catch { await db.$executeRawUnsafe('ROLLBACK TO SAVEPOINT cp_p06'); }
       const avisos = await db.notificacion.count({ where: { tipo: 'RIESGO_ALTO', estudianteId: E, creadoEn: { gte: new FechaReal(iniciarCiclo - 60000) } } });
       caso('CP-P06', 'Máximo 1 aviso de Riesgo Alto por estudiante y trimestre (encolado, no enviado)', '≤ 1', `${avisos} (nivel devuelto: ${pred2?.nivel_riesgo})`, avisos <= 1);
       r = await llamar(predicciones.getPrediccionesProfesor, { user: prof, query: {} });
