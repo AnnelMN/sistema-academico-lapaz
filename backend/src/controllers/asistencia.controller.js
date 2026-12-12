@@ -117,7 +117,7 @@ exports.getEstudiantesConAsistencia = async (req, res) => {
 
     res.json(data);
   } catch (error) {
-    console.error('Error en getEstudiantesConAsistencia:', error);
+    console.error('Error en getEstudiantesConAsistencia:', error?.message);
     res.status(500).json({ error: 'Error al obtener estudiantes con asistencia' });
   }
 };
@@ -292,7 +292,7 @@ exports.registrarAsistencia = async (req, res) => {
 
     res.json({ guardados: resultados.length, fecha: fechaDate });
   } catch (error) {
-    console.error('Error en registrarAsistencia:', error);
+    console.error('Error en registrarAsistencia:', error?.message);
     res.status(500).json({ error: 'Error al registrar asistencia' });
   }
 };
@@ -350,7 +350,7 @@ exports.getHistorialAsistencia = async (req, res) => {
 
     res.json(historial);
   } catch (error) {
-    console.error('Error en getHistorialAsistencia:', error);
+    console.error('Error en getHistorialAsistencia:', error?.message);
     res.status(500).json({ error: 'Error al obtener historial de asistencia' });
   }
 };
@@ -446,7 +446,7 @@ exports.registrarAsistenciaQR = async (req, res) => {
       resumen: { inscritos, registrados, pendientes: Math.max(inscritos - registrados, 0) },
     });
   } catch (error) {
-    console.error('Error en registrarAsistenciaQR:', error);
+    console.error('Error en registrarAsistenciaQR:', error?.message);
     res.status(500).json({ error: 'Error al registrar la asistencia por QR' });
   }
 };

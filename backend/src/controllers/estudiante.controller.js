@@ -123,7 +123,7 @@ exports.getMisNotas = async (req, res) => {
       materias,
     });
   } catch (error) {
-    console.error('Error en getMisNotas:', error);
+    console.error('Error en getMisNotas:', error?.message);
     res.status(500).json({ error: 'Error al obtener notas' });
   }
 };
@@ -158,7 +158,7 @@ exports.getMiHorario = async (req, res) => {
     const programaciones = todas.filter((p) => p.docente?.usuario?.activo !== false || p.bloques.length > 0);
     res.json(programaciones);
   } catch (error) {
-    console.error('Error en getMiHorario:', error);
+    console.error('Error en getMiHorario:', error?.message);
     res.status(500).json({ error: 'Error al obtener horario' });
   }
 };
@@ -239,7 +239,7 @@ exports.getMiPrediccion = async (req, res) => {
 
     res.json(prediccion);
   } catch (error) {
-    console.error('Error en getMiPrediccion:', error);
+    console.error('Error en getMiPrediccion:', error?.message);
     res.status(500).json({ error: 'Error al obtener predicción IA' });
   }
 };
@@ -261,7 +261,7 @@ exports.getMiQR = async (req, res) => {
     if (error.message === 'Perfil de estudiante no encontrado') {
       return res.status(404).json({ error: error.message });
     }
-    console.error('Error en getMiQR:', error);
+    console.error('Error en getMiQR:', error?.message);
     res.status(500).json({ error: 'No se pudo generar tu código QR' });
   }
 };

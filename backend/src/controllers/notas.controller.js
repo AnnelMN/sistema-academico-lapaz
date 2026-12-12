@@ -42,7 +42,7 @@ const responderError = (res, error, contexto) => {
   if (error instanceof ErrorValidacion) {
     return res.status(error.status).json({ error: error.message, ...error.extra });
   }
-  console.error(`Error en ${contexto}:`, error);
+  console.error(`Error en ${contexto}:`, error?.message);
   return res.status(500).json({ error: 'Error interno del servidor' });
 };
 

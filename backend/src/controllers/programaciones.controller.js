@@ -38,7 +38,7 @@ const getProgramaciones = async (req, res) => {
     });
     res.json(programaciones);
   } catch (error) {
-    console.error('Error fetching programaciones:', error);
+    console.error('Error fetching programaciones:', error?.message);
     res.status(500).json({ error: 'No se pudieron cargar los horarios' });
   }
 };
@@ -55,7 +55,7 @@ const responder = (fn, nombre) => async (req, res) => {
     const { status, body } = await fn(req);
     res.status(status).json(body);
   } catch (error) {
-    console.error(`Error en ${nombre}:`, error);
+    console.error(`Error en ${nombre}:`, error?.message);
     res.status(500).json({ error: 'No se pudo completar la operación de horario. Inténtalo de nuevo.' });
   }
 };

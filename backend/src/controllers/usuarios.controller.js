@@ -94,7 +94,7 @@ function emailTutorValido(valor, emailEstudiante) {
 const responderError = (res, error, contexto, mensaje) => {
   if (error instanceof ErrorUsuario || error instanceof ErrorEspecialidad) return res.status(error.status).json({ error: error.message });
   if (esEmailDuplicado(error)) return res.status(409).json({ error: 'Ya existe un usuario con ese correo' });
-  console.error(`Error en ${contexto}:`, error);
+  console.error(`Error en ${contexto}:`, error?.message);
   return res.status(500).json({ error: mensaje });
 };
 

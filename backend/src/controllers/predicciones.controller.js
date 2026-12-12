@@ -79,7 +79,7 @@ const getPrediccionesEstudiantes = async (req, res) => {
       }))
     );
   } catch (error) {
-    console.error('Error fetching predicciones:', error);
+    console.error('Error fetching predicciones:', error?.message);
     res.status(500).json({ error: 'Server error' });
   }
 };
@@ -179,7 +179,7 @@ const getPrediccionesProfesor = async (req, res) => {
       estudiantes: datos,
     });
   } catch (error) {
-    console.error('Error en getPrediccionesProfesor:', error);
+    console.error('Error en getPrediccionesProfesor:', error?.message);
     res.status(500).json({ error: 'Error al obtener las predicciones' });
   }
 };

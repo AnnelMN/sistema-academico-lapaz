@@ -12,7 +12,7 @@ const getMaterias = async (req, res) => {
   try {
     res.json(await materiaService.listarMaterias(prisma));
   } catch (error) {
-    console.error('Error fetching materias:', error);
+    console.error('Error fetching materias:', error?.message);
     res.status(500).json({ error: 'No se pudieron cargar las materias' });
   }
 };
@@ -22,7 +22,7 @@ const createMateria = async (req, res) => {
     const { status, body } = await materiaService.crearMateria(prisma, req.body);
     res.status(status).json(body);
   } catch (error) {
-    console.error('Error creating materia:', error);
+    console.error('Error creating materia:', error?.message);
     res.status(500).json({ error: 'No se pudo registrar la materia. Inténtalo de nuevo.' });
   }
 };
@@ -32,7 +32,7 @@ const updateMateria = async (req, res) => {
     const { status, body } = await materiaService.actualizarMateria(prisma, req.params.id, req.body);
     res.status(status).json(body);
   } catch (error) {
-    console.error('Error updating materia:', error);
+    console.error('Error updating materia:', error?.message);
     res.status(500).json({ error: 'No se pudo guardar la materia. Inténtalo de nuevo.' });
   }
 };
@@ -43,7 +43,7 @@ const getCursos = async (req, res) => {
   try {
     res.json(await cursoService.listarCursos(prisma));
   } catch (error) {
-    console.error('Error fetching cursos:', error);
+    console.error('Error fetching cursos:', error?.message);
     res.status(500).json({ error: 'No se pudieron cargar los cursos' });
   }
 };
@@ -53,7 +53,7 @@ const createCurso = async (req, res) => {
     const { status, body } = await cursoService.crearCurso(prisma, req.body);
     res.status(status).json(body);
   } catch (error) {
-    console.error('Error creating curso:', error);
+    console.error('Error creating curso:', error?.message);
     res.status(500).json({ error: 'No se pudo registrar el curso. Inténtalo de nuevo.' });
   }
 };
@@ -64,7 +64,7 @@ const getEstudiantesCurso = async (req, res) => {
     const { status, body } = await cursoService.listarEstudiantesCurso(prisma, req.params.id);
     res.status(status).json(body);
   } catch (error) {
-    console.error('Error fetching estudiantes del curso:', error);
+    console.error('Error fetching estudiantes del curso:', error?.message);
     res.status(500).json({ error: 'No se pudo cargar la lista de estudiantes' });
   }
 };
@@ -74,7 +74,7 @@ const updateCurso = async (req, res) => {
     const { status, body } = await cursoService.actualizarCurso(prisma, req.params.id, req.body);
     res.status(status).json(body);
   } catch (error) {
-    console.error('Error updating curso:', error);
+    console.error('Error updating curso:', error?.message);
     res.status(500).json({ error: 'No se pudo guardar el curso. Inténtalo de nuevo.' });
   }
 };
@@ -94,7 +94,7 @@ const getDocentes = async (req, res) => {
     });
     res.json(docentes.map(({ especialidades, ...d }) => ({ ...d, materiasIds: especialidades.map((e) => e.materiaId) })));
   } catch (error) {
-    console.error('Error fetching docentes:', error);
+    console.error('Error fetching docentes:', error?.message);
     res.status(500).json({ error: 'Server error' });
   }
 };
@@ -236,7 +236,7 @@ const getDirectorDashboard = async (req, res) => {
       ...(prediccionesDisponibles ? {} : { mensajePredicciones: PREDICCION_NO_DISPONIBLE.mensaje }),
     });
   } catch (error) {
-    console.error('Error fetching director dashboard:', error);
+    console.error('Error fetching director dashboard:', error?.message);
     res.status(500).json({ error: 'Server error' });
   }
 };
