@@ -237,6 +237,37 @@ Los registros reales **no forman parte del dataset**: solo se midieron sus estad
 
 **Efecto en el modelo:** el Random Forest reentrenado obtiene F1 macro 0,798 en el 20 % de prueba (antes 0,820) y accuracy 0,906 (antes 0,877). La baja del F1 se concentra en Riesgo alto (0,862 → 0,778), porque esa clase pasó de 20,3 % a 8,7 % de los estudiantes y es más difícil de reconocer. Se acepta esta baja a cambio de entrenar con datos más parecidos a los de la institución. Las métricas completas están en `microservicio-ia/model/metricas_modelo.json`.
 
+### 10.2 Ausentismo y reglas de seguridad (12/12/2026)
+
+**Problema detectado en las pruebas de caja negra:** el modelo casi no usaba la asistencia ni el promedio. Con 0 áreas reprobadas respondía «Sin riesgo» aunque la asistencia fuera de 0 % o el promedio de 10; con 1 área reprobada respondía «Riesgo medio» con cualquier asistencia. La causa: en el dataset casi todos asistían (~97 %) y faltar no tenía ningún efecto sobre las notas, así que el modelo nunca vio que faltar mucho sea una señal de riesgo.
+
+**Cambios en el generador** (`dataset_sintetico/generar_dataset.py`):
+
+1. **Ausentismo persistente:** el 4 % de los estudiantes empieza a faltar mucho desde un trimestre (T1 50 %, T2 30 %, T3 20 %) y sigue así (`proporcion_ausentismo`, `inicio_ausentismo`, `intensidad_ausentismo`).
+2. **Faltar hace perder evaluaciones:** la probabilidad de una casilla en 0 aumenta con la proporción de faltas del área (`perdida_por_falta = 0,9`): quien falta el día del examen o de la entrega la pierde.
+3. **Recalibración:** `saber_base` 1,75 → 1,95 y `hacer_base` 1,90 → 2,10, para mantener el dato institucional de ~20 % de estudiantes que reprueban al menos un área.
+
+| Estadístico | Antes (26/11) | **Ahora (12/12)** |
+|---|---|---|
+| Estudiantes con ≥ 1 área reprobada al año | 20,7 % | **19,9 %** |
+| Asistencia media | 97,5 % | **96,7 %** |
+| Filas T3 con asistencia < 70 % | 0 | **108** (la mayoría termina en Riesgo alto) |
+| Random Forest: F1 macro en prueba | 0,798 | **0,794** |
+| Importancia de la asistencia en el modelo | ≈ 0 | **0,037** |
+
+El modelo anterior quedó respaldado en `model/respaldo_2026-12-12/` y el dataset anterior en `data/*_v2026-11-26.csv`.
+
+**Reglas de seguridad** (`microservicio-ia/main.py`, después del modelo). Aun reentrenado, el modelo aprende de datos sintéticos y en zonas sin ejemplos (por ejemplo, promedio 0) puede equivocarse. Por eso, tras la predicción se aplican reglas basadas en los criterios de los docentes, que **solo pueden subir el nivel, nunca bajarlo**:
+
+| Condición | Nivel mínimo |
+|---|---|
+| Asistencia menor a 70 % (`REGLA_ASISTENCIA_ALTO`) | Riesgo alto |
+| Asistencia menor a 85 % (`REGLA_ASISTENCIA_MEDIO`) | Riesgo medio |
+| Promedio menor a 51 (`REGLA_PROMEDIO_MINIMO`) | Riesgo medio |
+| Va reprobando al menos un área | Riesgo medio |
+
+La respuesta incluye `nivel_modelo` (lo que dijo el modelo) y `regla_aplicada` (qué regla lo subió, o `null`). Cuando una regla sube el nivel, `probabilidad` es la probabilidad, según el modelo, de que el riesgo sea **al menos** ese nivel. Resultado: de 72 combinaciones con promedio menor a 51, el modelo solo respondía «Sin riesgo» en 24; con las reglas, en ninguna. Es un enfoque **híbrido (modelo + reglas expertas)**, habitual cuando los datos de entrenamiento no cubren todos los casos.
+
 ## 11. Cómo reproducirlo
 
 Desde la carpeta `microservicio-ia/`:

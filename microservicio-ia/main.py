@@ -55,6 +55,47 @@ FEATURES = ["promedio_notas", "porcentaje_asistencia", "areas_reprobadas", "nive
 
 _modelo = None
 
+# ── Reglas de seguridad (2026-12-12) ──────────────────────────────────────
+# El modelo aprendió con datos SINTÉTICOS: en zonas sin ejemplos (por ejemplo,
+# promedio 0 o asistencia muy baja) puede responder «Sin riesgo». Estas reglas,
+# basadas en los criterios de los docentes, se aplican DESPUÉS del modelo y
+# solo pueden SUBIR el nivel, nunca bajarlo. Umbrales configurables por entorno.
+ORDEN_NIVELES = ["SIN_RIESGO", "RIESGO_MEDIO", "RIESGO_ALTO"]
+
+
+def _umbral(nombre: str, defecto: float) -> float:
+    try:
+        return float(os.getenv(nombre, defecto))
+    except ValueError:
+        return defecto
+
+
+REGLA_PROMEDIO_MINIMO = _umbral("REGLA_PROMEDIO_MINIMO", 51)          # promedio < 51 → al menos Riesgo medio
+REGLA_ASISTENCIA_MEDIO = _umbral("REGLA_ASISTENCIA_MEDIO", 85)        # asistencia < 85 % → al menos Riesgo medio
+REGLA_ASISTENCIA_ALTO = _umbral("REGLA_ASISTENCIA_ALTO", 70)          # asistencia < 70 % → Riesgo alto
+# Además: si va reprobando al menos un área → al menos Riesgo medio (fija, no configurable)
+
+
+def aplicar_reglas(datos: dict, nivel_modelo: str) -> tuple[str, list[str]]:
+    """Devuelve el nivel final (nunca menor que el del modelo) y las reglas que lo subieron."""
+    minimos = []
+    if datos["porcentaje_asistencia"] < REGLA_ASISTENCIA_ALTO:
+        minimos.append(("RIESGO_ALTO", f"asistencia menor a {REGLA_ASISTENCIA_ALTO:g} %"))
+    elif datos["porcentaje_asistencia"] < REGLA_ASISTENCIA_MEDIO:
+        minimos.append(("RIESGO_MEDIO", f"asistencia menor a {REGLA_ASISTENCIA_MEDIO:g} %"))
+    if datos["promedio_notas"] < REGLA_PROMEDIO_MINIMO:
+        minimos.append(("RIESGO_MEDIO", f"promedio menor a {REGLA_PROMEDIO_MINIMO:g}"))
+    if datos["areas_reprobadas"] >= 1:
+        minimos.append(("RIESGO_MEDIO", "va reprobando al menos un área"))
+    nivel = nivel_modelo
+    aplicadas = []
+    for minimo, motivo in minimos:
+        if ORDEN_NIVELES.index(minimo) > ORDEN_NIVELES.index(nivel_modelo):
+            aplicadas.append(motivo)
+            if ORDEN_NIVELES.index(minimo) > ORDEN_NIVELES.index(nivel):
+                nivel = minimo
+    return nivel, aplicadas
+
 
 def _cargar_modelo():
     if not os.path.exists(MODEL_PATH):
@@ -126,12 +167,25 @@ def predecir_riesgo(data: PredictionRequest):
         raise HTTPException(status_code=503, detail="Modelo no disponible")
 
     try:
-        entrada = pd.DataFrame([data.model_dump()])[FEATURES]
-        nivel = str(_modelo.predict(entrada)[0])
-        probabilidad = float(max(_modelo.predict_proba(entrada)[0]))
-        if nivel not in NIVELES_VALIDOS:
-            raise ValueError(f"Categoría de riesgo no permitida: {nivel}")
-        return {"nivel_riesgo": nivel, "probabilidad": probabilidad}
+        datos = data.model_dump()
+        entrada = pd.DataFrame([datos])[FEATURES]
+        nivel_modelo = str(_modelo.predict(entrada)[0])
+        probas = dict(zip(map(str, _modelo.classes_), _modelo.predict_proba(entrada)[0]))
+        if nivel_modelo not in NIVELES_VALIDOS:
+            raise ValueError(f"Categoría de riesgo no permitida: {nivel_modelo}")
+        nivel, reglas = aplicar_reglas(datos, nivel_modelo)
+        if reglas:
+            # Subido por una regla: probabilidad, según el modelo, de que el riesgo sea AL MENOS ese nivel
+            desde = ORDEN_NIVELES.index(nivel)
+            probabilidad = float(sum(probas.get(n, 0.0) for n in ORDEN_NIVELES[desde:]))
+        else:
+            probabilidad = float(max(probas.values()))
+        return {
+            "nivel_riesgo": nivel,
+            "probabilidad": probabilidad,
+            "nivel_modelo": nivel_modelo,
+            "regla_aplicada": "; ".join(reglas) or None,
+        }
     except Exception:  # noqa: BLE001 - el detalle queda solo en el log del servidor
         logger.exception("Error al realizar la predicción")
         raise HTTPException(status_code=500, detail="Error al realizar la predicción")

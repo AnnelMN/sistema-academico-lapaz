@@ -89,6 +89,14 @@ class Parametros:
     atraso_peso_compromiso: float = 0.40
     prob_licencia: float = 0.012              # licencias (permisos justificados)
     peso_atraso_en_nota: float = 2 / 3        # en el registro oficial el atraso vale 2/3 de asistencia
+    # Ausentismo persistente (2026-12-12): sin este grupo casi todos asistían (~97 %) y el
+    # modelo no aprendía que faltar mucho es una señal de riesgo. Una parte de los
+    # estudiantes empieza a faltar mucho desde un trimestre y sigue así.
+    proporcion_ausentismo: float = 0.04       # estudiantes con ausentismo persistente
+    inicio_ausentismo: tuple = (0.5, 0.3, 0.2)  # prob. de que empiece en T1, T2 o T3
+    intensidad_ausentismo: tuple = (1.5, 4.5)   # suma al logit de la falta (≈ 10 % a 65 % de faltas)
+    # Faltar el día de un examen o de una entrega hace perder esa evaluación (casilla en 0)
+    perdida_por_falta: float = 0.9
 
     # ── Casillas por dimensión (escala de cada dimensión, como en el registro) ──
     # Calibrado (2026-11-26) con dos registros reales: los docentes usan de 2 a 9
@@ -104,11 +112,11 @@ class Parametros:
     # Saber y Hacer: bases calibradas (2026-11-26) para que ~20 % de los estudiantes
     # repruebe al menos un área al año (dato aportado por la institución).
     # Saber (exámenes): aptitud según lo teórica que sea el área + compromiso
-    saber_base: float = 1.75
+    saber_base: float = 1.95                  # 1,75 hasta 2026-12-12 (recalibrado con el ausentismo)
     saber_peso_aptitud: float = 0.55
     saber_peso_compromiso: float = 0.35
     # Hacer (trabajos): compromiso + aptitud según lo práctica que sea el área
-    hacer_base: float = 1.90
+    hacer_base: float = 2.10                  # 1,90 hasta 2026-12-12 (recalibrado con el ausentismo)
     hacer_peso_compromiso: float = 0.50
     hacer_peso_aptitud: float = 0.35
     # Trabajos no entregados / exámenes no rendidos (casilla en 0)
@@ -181,6 +189,10 @@ def paso1_estudiantes(p: Parametros, rng: np.random.Generator) -> dict:
         "compromiso_0": rasgos[:, 1],
         "afinidad": rng.normal(0, p.afinidad_por_area, size=(n, n_areas)),
         "externo": rng.normal(0, p.factor_externo_asistencia, size=n),
+        # Ausentismo persistente: quién, desde qué trimestre y con qué intensidad
+        "ausentismo": rng.random(n) < p.proporcion_ausentismo,
+        "inicio_ausentismo": rng.choice([1, 2, 3], size=n, p=np.array(p.inicio_ausentismo)),
+        "intensidad_ausentismo": rng.uniform(*p.intensidad_ausentismo, size=n),
     }
 
 
@@ -218,7 +230,8 @@ def paso3_asistencia(e: dict, p: Parametros, rng: np.random.Generator) -> dict:
         ruido_area = rng.normal(0, 0.25, size=(n, n_areas))
         # Logit multinomial con PRESENTE como referencia: las 4 probabilidades
         # siempre son válidas (entre 0 y 1 y suman 1)
-        l_falta = p.falta_base - p.falta_peso_compromiso * comp - e["externo"][:, None] + ruido_area
+        ausente = np.where(e["ausentismo"] & (t >= e["inicio_ausentismo"]), e["intensidad_ausentismo"], 0.0)[:, None]
+        l_falta = p.falta_base - p.falta_peso_compromiso * comp - e["externo"][:, None] + ruido_area + ausente
         l_atraso = p.atraso_base - p.atraso_peso_compromiso * comp + 0.5 * ruido_area
         l_lic = np.full((n, n_areas), np.log(p.prob_licencia / (1 - p.prob_licencia)))
         expo = np.exp(np.stack([np.zeros((n, n_areas)), l_falta, l_atraso, l_lic], axis=-1))
@@ -286,6 +299,9 @@ def paso4_notas(e: dict, p: Parametros, rng: np.random.Generator) -> dict:
         mu_hacer = (p.hacer_base + p.hacer_peso_compromiso * comp + p.hacer_peso_aptitud * (1.5 - teo) * apt
                     + 0.7 * afin - 0.5 * dif - exig + periodo)
         prob_cero = sigmoide(p.no_entrega_base - p.no_entrega_peso_compromiso * comp + 0 * afin)
+        # Quien falta el día de la evaluación la pierde: cuanto más falta, más casillas en 0
+        a_t = e["asis"][t]
+        prob_cero = np.clip(prob_cero + p.perdida_por_falta * a_t["F"] / a_t["dias"], 0.0, 0.95)
 
         # En T3, el estudiante puede cambiar después de la mitad del trimestre
         cambio = (rng.normal(0, p.variacion_segunda_mitad_t3, size=(n, 1)) + rng.normal(0, 0.2, size=(n, n_areas))

@@ -2,48 +2,93 @@ Reglas del Árbol de Decisión (entropía) entrenado con el dataset sintético.
 Cada rama es una condición; cada hoja ('class:') es el nivel de riesgo predicho.
 
 |--- areas_reprobadas <= 0.5
-|   |--- promedio_notas <= 77.5
-|   |   |--- promedio_notas <= 69.4
-|   |   |   |--- promedio_notas <= 66.5
-|   |   |   |   |--- class: SIN_RIESGO
-|   |   |   |--- promedio_notas >  66.5
-|   |   |   |   |--- class: SIN_RIESGO
-|   |   |--- promedio_notas >  69.4
+|   |--- promedio_notas <= 76.5
+|   |   |--- promedio_notas <= 70.6
 |   |   |   |--- trimestre <= 2.5
-|   |   |   |   |--- class: SIN_RIESGO
+|   |   |   |   |--- promedio_notas <= 66.6
+|   |   |   |   |   |--- class: SIN_RIESGO
+|   |   |   |   |--- promedio_notas >  66.6
+|   |   |   |   |   |--- class: SIN_RIESGO
 |   |   |   |--- trimestre >  2.5
-|   |   |   |   |--- class: SIN_RIESGO
-|   |--- promedio_notas >  77.5
-|   |   |--- promedio_notas <= 82.2
+|   |   |   |   |--- promedio_notas <= 66.1
+|   |   |   |   |   |--- class: SIN_RIESGO
+|   |   |   |   |--- promedio_notas >  66.1
+|   |   |   |   |   |--- class: SIN_RIESGO
+|   |   |--- promedio_notas >  70.6
 |   |   |   |--- trimestre <= 1.5
-|   |   |   |   |--- class: SIN_RIESGO
+|   |   |   |   |--- promedio_notas <= 74.2
+|   |   |   |   |   |--- class: SIN_RIESGO
+|   |   |   |   |--- promedio_notas >  74.2
+|   |   |   |   |   |--- class: SIN_RIESGO
 |   |   |   |--- trimestre >  1.5
-|   |   |   |   |--- class: SIN_RIESGO
-|   |   |--- promedio_notas >  82.2
+|   |   |   |   |--- trimestre <= 2.5
+|   |   |   |   |   |--- class: SIN_RIESGO
+|   |   |   |   |--- trimestre >  2.5
+|   |   |   |   |   |--- class: SIN_RIESGO
+|   |--- promedio_notas >  76.5
+|   |   |--- promedio_notas <= 84.0
 |   |   |   |--- trimestre <= 1.5
-|   |   |   |   |--- class: SIN_RIESGO
+|   |   |   |   |--- promedio_notas <= 80.4
+|   |   |   |   |   |--- class: SIN_RIESGO
+|   |   |   |   |--- promedio_notas >  80.4
+|   |   |   |   |   |--- class: SIN_RIESGO
+|   |   |   |--- trimestre >  1.5
+|   |   |   |   |--- promedio_notas <= 79.6
+|   |   |   |   |   |--- class: SIN_RIESGO
+|   |   |   |   |--- promedio_notas >  79.6
+|   |   |   |   |   |--- class: SIN_RIESGO
+|   |   |--- promedio_notas >  84.0
+|   |   |   |--- trimestre <= 1.5
+|   |   |   |   |--- promedio_notas <= 86.7
+|   |   |   |   |   |--- class: SIN_RIESGO
+|   |   |   |   |--- promedio_notas >  86.7
+|   |   |   |   |   |--- class: SIN_RIESGO
 |   |   |   |--- trimestre >  1.5
 |   |   |   |   |--- class: SIN_RIESGO
 |--- areas_reprobadas >  0.5
-|   |--- areas_reprobadas <= 2.5
-|   |   |--- promedio_notas <= 66.1
-|   |   |   |--- trimestre <= 2.5
-|   |   |   |   |--- class: RIESGO_MEDIO
-|   |   |   |--- trimestre >  2.5
-|   |   |   |   |--- class: RIESGO_MEDIO
-|   |   |--- promedio_notas >  66.1
+|   |--- promedio_notas <= 58.7
+|   |   |--- promedio_notas <= 54.1
 |   |   |   |--- trimestre <= 1.5
-|   |   |   |   |--- class: SIN_RIESGO
+|   |   |   |   |--- promedio_notas <= 48.8
+|   |   |   |   |   |--- class: RIESGO_ALTO
+|   |   |   |   |--- promedio_notas >  48.8
+|   |   |   |   |   |--- class: RIESGO_ALTO
 |   |   |   |--- trimestre >  1.5
-|   |   |   |   |--- class: RIESGO_MEDIO
-|   |--- areas_reprobadas >  2.5
-|   |   |--- promedio_notas <= 56.8
-|   |   |   |--- promedio_notas <= 52.4
-|   |   |   |   |--- class: RIESGO_ALTO
-|   |   |   |--- promedio_notas >  52.4
-|   |   |   |   |--- class: RIESGO_ALTO
-|   |   |--- promedio_notas >  56.8
-|   |   |   |--- promedio_notas <= 62.4
-|   |   |   |   |--- class: RIESGO_ALTO
-|   |   |   |--- promedio_notas >  62.4
-|   |   |   |   |--- class: RIESGO_MEDIO
+|   |   |   |   |--- porcentaje_asistencia <= 97.2
+|   |   |   |   |   |--- class: RIESGO_ALTO
+|   |   |   |   |--- porcentaje_asistencia >  97.2
+|   |   |   |   |   |--- class: RIESGO_ALTO
+|   |   |--- promedio_notas >  54.1
+|   |   |   |--- areas_reprobadas <= 2.5
+|   |   |   |   |--- trimestre <= 2.5
+|   |   |   |   |   |--- class: RIESGO_ALTO
+|   |   |   |   |--- trimestre >  2.5
+|   |   |   |   |   |--- class: RIESGO_MEDIO
+|   |   |   |--- areas_reprobadas >  2.5
+|   |   |   |   |--- trimestre <= 2.5
+|   |   |   |   |   |--- class: RIESGO_ALTO
+|   |   |   |   |--- trimestre >  2.5
+|   |   |   |   |   |--- class: RIESGO_ALTO
+|   |--- promedio_notas >  58.7
+|   |   |--- promedio_notas <= 66.0
+|   |   |   |--- areas_reprobadas <= 2.5
+|   |   |   |   |--- trimestre <= 2.5
+|   |   |   |   |   |--- class: RIESGO_MEDIO
+|   |   |   |   |--- trimestre >  2.5
+|   |   |   |   |   |--- class: RIESGO_MEDIO
+|   |   |   |--- areas_reprobadas >  2.5
+|   |   |   |   |--- trimestre <= 1.5
+|   |   |   |   |   |--- class: RIESGO_MEDIO
+|   |   |   |   |--- trimestre >  1.5
+|   |   |   |   |   |--- class: RIESGO_ALTO
+|   |   |--- promedio_notas >  66.0
+|   |   |   |--- trimestre <= 1.5
+|   |   |   |   |--- promedio_notas <= 74.3
+|   |   |   |   |   |--- class: SIN_RIESGO
+|   |   |   |   |--- promedio_notas >  74.3
+|   |   |   |   |   |--- class: SIN_RIESGO
+|   |   |   |--- trimestre >  1.5
+|   |   |   |   |--- areas_reprobadas <= 1.5
+|   |   |   |   |   |--- class: RIESGO_MEDIO
+|   |   |   |   |--- areas_reprobadas >  1.5
+|   |   |   |   |   |--- class: RIESGO_MEDIO
