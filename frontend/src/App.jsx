@@ -54,12 +54,14 @@ function App() {
       {/* Activación de cuentas nuevas con el enlace de la invitación (pública) */}
       <Route path="/activar" element={<Activar />} />
 
-      {/* Redirección raíz */}
-      <Route 
-        path="/" 
+      {/* Redirección raíz: sin sesión → /login; con sesión → panel de su rol.
+          (allowedRoles vacío obliga a PrivateRoute a redirigir según el rol; sin él
+          devolvía un <Outlet /> vacío y la página quedaba en blanco) */}
+      <Route
+        path="/"
         element={
-          <PrivateRoute />
-        } 
+          <PrivateRoute allowedRoles={[]} />
+        }
       />
 
       {/* Rutas protegidas por Rol */}
