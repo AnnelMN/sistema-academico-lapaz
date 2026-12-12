@@ -1,8 +1,10 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Search } from 'lucide-react';
 import { coincide } from '../../utils/texto';
 
 const MAX_VISIBLES = 100; // nunca se dibujan miles de opciones: se pide afinar la búsqueda
+const ALTO_PANEL = 350;   // alto aproximado del panel (buscador + lista de máx. 18 rem)
 
 /**
  * Selector con buscador (para listas largas: docentes, estudiantes, materias…).
@@ -16,7 +18,10 @@ export default function SelectorBuscable({
   const [abierto, setAbierto] = useState(false);
   const [consulta, setConsulta] = useState('');
   const [activo, setActivo] = useState(0);
+  const [posicion, setPosicion] = useState(null); // { left, width, top | bottom }
   const contenedor = useRef(null);
+  const boton = useRef(null);
+  const panel = useRef(null);
   const lista = useRef(null);
   const idLista = useId();
 
@@ -30,9 +35,36 @@ export default function SelectorBuscable({
 
   useEffect(() => {
     if (!abierto) return undefined;
-    const fuera = (e) => { if (!contenedor.current?.contains(e.target)) setAbierto(false); };
+    const fuera = (e) => {
+      if (!contenedor.current?.contains(e.target) && !panel.current?.contains(e.target)) setAbierto(false);
+    };
     document.addEventListener('mousedown', fuera);
     return () => document.removeEventListener('mousedown', fuera);
+  }, [abierto]);
+
+  // El panel se dibuja en <body> con posición fija: así ninguna tarjeta con
+  // overflow oculto lo recorta (antes la lista quedaba invisible y la pantalla
+  // parecía congelada). Si no hay espacio abajo, se abre hacia arriba.
+  useLayoutEffect(() => {
+    if (!abierto) return undefined;
+    const ubicar = () => {
+      const r = boton.current?.getBoundingClientRect();
+      if (!r) return;
+      const abajo = window.innerHeight - r.bottom;
+      const haciaArriba = abajo < ALTO_PANEL && r.top > abajo;
+      const ancho = Math.max(r.width, 260);
+      const left = Math.max(8, Math.min(r.left, window.innerWidth - ancho - 8));
+      setPosicion(haciaArriba
+        ? { left, width: ancho, bottom: window.innerHeight - r.top + 6 }
+        : { left, width: ancho, top: r.bottom + 6 });
+    };
+    ubicar();
+    window.addEventListener('resize', ubicar);
+    window.addEventListener('scroll', ubicar, true); // también el scroll de contenedores internos
+    return () => {
+      window.removeEventListener('resize', ubicar);
+      window.removeEventListener('scroll', ubicar, true);
+    };
   }, [abierto]);
 
   // Mantiene visible la opción activa al moverse con el teclado
@@ -63,6 +95,7 @@ export default function SelectorBuscable({
   return (
     <div ref={contenedor} className={`relative ${className}`}>
       <button
+        ref={boton}
         id={id}
         type="button"
         onClick={() => (abierto ? setAbierto(false) : abrir())}
@@ -79,10 +112,11 @@ export default function SelectorBuscable({
         <ChevronDown size={14} className="absolute right-3.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--ios-secondary)' }} />
       </button>
 
-      {abierto && (
+      {abierto && posicion && createPortal(
         <div
-          className="absolute z-40 mt-1.5 w-full min-w-[260px] rounded-2xl overflow-hidden"
-          style={{ backgroundColor: 'var(--ios-surface)', boxShadow: 'var(--ios-shadow-md)', border: '1px solid var(--ios-separator)' }}
+          ref={panel}
+          className="fixed z-[1000] rounded-2xl overflow-hidden"
+          style={{ ...posicion, backgroundColor: 'var(--ios-surface)', boxShadow: 'var(--ios-shadow-md)', border: '1px solid var(--ios-separator)' }}
         >
           <div className="p-2 relative" style={{ borderBottom: '1px solid var(--ios-separator-2)' }}>
             <Search size={14} className="absolute left-5 top-1/2 -translate-y-1/2" style={{ color: 'var(--ios-tertiary)' }} />
@@ -140,7 +174,8 @@ export default function SelectorBuscable({
               </li>
             )}
           </ul>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
