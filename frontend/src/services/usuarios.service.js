@@ -1,7 +1,8 @@
 import api from './api';
 
-export const getUsuarios = async () => {
-  const response = await api.get('/api/usuarios');
+// Listado paginado: { pagina, porPagina, q, rol, estado, cursoId } → { usuarios, total, pagina, porPagina, conteos }
+export const getUsuarios = async (filtros = {}) => {
+  const response = await api.get('/api/usuarios', { params: filtros });
   return response.data;
 };
 

@@ -27,6 +27,7 @@ router.get('/docentes', academicoController.getDocentes);
 router.get('/director/dashboard', authMiddleware(['DIRECTOR']), academicoController.getDirectorDashboard);
 
 // Programaciones (Horarios)
+router.get('/gestiones', programacionesController.getGestiones);
 router.get('/programaciones', programacionesController.getProgramaciones);
 router.post('/programaciones', programacionesController.createProgramacion);
 

@@ -1,8 +1,14 @@
 import api from './api';
 
-// Materias del docente autenticado (o todas, para el Director)
-export const getMisMaterias = async () => {
-  const response = await api.get('/api/notas/mis-materias');
+// Materias del docente autenticado (o todas, para el Director); `gestion` opcional
+export const getMisMaterias = async (gestion) => {
+  const response = await api.get('/api/notas/mis-materias', { params: gestion ? { gestion } : {} });
+  return response.data;
+};
+
+// Gestiones con asignaciones (del docente o del colegio) y la gestión actual: { gestiones, actual }
+export const getGestiones = async () => {
+  const response = await api.get('/api/notas/gestiones');
   return response.data;
 };
 

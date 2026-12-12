@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Loader2, AlertCircle, FileText, BarChart3, Users, TrendingUp, CheckCircle2, XCircle, Clock3, CalendarCheck,
+  Loader2, FileText, BarChart3, Users, TrendingUp, CheckCircle2, XCircle, Clock3, CalendarCheck,
   AlertTriangle, RefreshCw, School, Library,
 } from 'lucide-react';
 import { getCursos, getMaterias } from '../../services/academico.service';
 import { getReporteConsolidado } from '../../services/reportes.service';
+import { getGestiones } from '../../services/notas.service';
+import { Aviso, CampoFiltro, Cargando } from '../../components/ui/Estados';
+import { nombreCurso } from '../../utils/texto';
 
 const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
-const etiqueta = 'block text-[10px] font-bold uppercase tracking-wider mb-1';
 // Redondeo del sistema (0,5 sube) para mostrar enteros
 const entero = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? null : Math.floor(Number(v) + 0.5));
-const ANIO_ACTUAL = new Date().getFullYear();
-const GESTIONES = Array.from({ length: ANIO_ACTUAL - 2024 + 2 }, (_, i) => 2024 + i);
+const nivelesDe = (m) => (m.niveles?.length ? m.niveles : [m.nivel]);
 
 const formatDate = (value) => {
   if (!value) return '-';
@@ -49,6 +50,7 @@ const PastillaNota = ({ r }) => {
 export default function DirectorReportes() {
   const [cursos, setCursos] = useState([]);
   const [materias, setMaterias] = useState([]);
+  const [gestiones, setGestiones] = useState([new Date().getFullYear()]);
   const [reporte, setReporte] = useState(null);
   const [filtros, setFiltros] = useState({
     cursoId: '',
@@ -62,14 +64,17 @@ export default function DirectorReportes() {
   useEffect(() => {
     const cargar = async () => {
       try {
-        const [cursosData, materiasData] = await Promise.all([
+        const [cursosData, materiasData, g] = await Promise.all([
           getCursos(),
           getMaterias(),
+          getGestiones().catch(() => null),
         ]);
-        setCursos(cursosData || []);
-        setMaterias(materiasData || []);
-      } catch (err) {
-        console.error('Error cargando catálogos:', err);
+        setCursos((cursosData || []).sort((a, b) => a.nivel - b.nivel || a.paralelo.localeCompare(b.paralelo)));
+        setMaterias((materiasData || []).sort((a, b) => a.nombre.localeCompare(b.nombre)));
+        // Gestiones con datos (no una lista fija de años)
+        if (g?.gestiones?.length) setGestiones([...new Set([...g.gestiones, g.actual])].sort((a, b) => b - a));
+      } catch {
+        setError('No se pudieron cargar los cursos y materias');
       }
     };
     cargar();
@@ -87,7 +92,6 @@ export default function DirectorReportes() {
       const data = await getReporteConsolidado(params);
       setReporte(data);
     } catch (err) {
-      console.error('Error cargando reporte:', err);
       setError(err.response?.data?.error || 'No se pudo cargar el reporte');
       setReporte(null);
     } finally {
@@ -122,7 +126,7 @@ export default function DirectorReportes() {
     }
     setExportando(false);
     const filas = todas.map((r) => [
-      r.estudiante,
+      r.activo === false ? `${r.estudiante} (inactivo)` : r.estudiante,
       r.curso,
       r.materia,
       r.trimestre,
@@ -157,6 +161,17 @@ export default function DirectorReportes() {
     URL.revokeObjectURL(url);
   };
 
+  // Filtros dependientes: al elegir un curso solo se ofrecen las materias de su grado
+  const cursoElegido = cursos.find((c) => c.id === filtros.cursoId);
+  const materiasDisponibles = cursoElegido ? materias.filter((m) => nivelesDe(m).includes(cursoElegido.nivel)) : materias;
+  const elegirCurso = (cursoId) => setFiltros((f) => {
+    const curso = cursos.find((c) => c.id === cursoId);
+    const materia = materias.find((m) => m.id === f.materiaId);
+    const sigueValida = !curso || !materia || nivelesDe(materia).includes(curso.nivel);
+    return { ...f, cursoId, materiaId: sigueValida ? f.materiaId : '' };
+  });
+  const hayFiltros = filtros.cursoId || filtros.materiaId || filtros.trimestre;
+
   const resumen = reporte?.resumen;
   const porCurso = reporte?.porCurso || [];
   const porMateria = reporte?.porMateria || [];
@@ -166,11 +181,16 @@ export default function DirectorReportes() {
   const indicadores = [
     { icon: Users, texto: 'Estudiantes con notas', valor: resumen?.totalEstudiantesConNotas ?? 0, color: 'var(--ios-blue)' },
     { icon: TrendingUp, texto: 'Promedio general', valor: entero(resumen?.promedioNotas) ?? '—', detalle: 'sobre 100', color: 'var(--ios-blue)' },
-    { icon: CheckCircle2, texto: 'Aprobados', valor: resumen?.aprobados ?? 0, color: 'var(--ios-green)' },
-    { icon: XCircle, texto: 'Reprobados', valor: resumen?.reprobados ?? 0, color: 'var(--ios-red)' },
+    { icon: CheckCircle2, texto: 'Notas aprobadas', valor: resumen?.aprobados ?? 0, detalle: 'por materia y trimestre', color: 'var(--ios-green)' },
+    { icon: XCircle, texto: 'Notas reprobadas', valor: resumen?.reprobados ?? 0, detalle: 'por materia y trimestre', color: 'var(--ios-red)' },
     { icon: Clock3, texto: 'Calificaciones pendientes', valor: resumen?.notasPendientes ?? 0, color: 'var(--ios-secondary)' },
-    { icon: CalendarCheck, texto: 'Asistencia media', valor: resumen ? `${entero(resumen.asistenciaPromedio) ?? 0}%` : '—', color: 'var(--ios-orange)' },
-    { icon: AlertTriangle, texto: 'Riesgo alto', valor: sinPrediccion ? '—' : (resumen?.riesgoAlto ?? 0), detalle: sinPrediccion ? 'Predicción no disponible' : 'Orientativo', color: 'var(--ios-red)' },
+    {
+      icon: CalendarCheck, texto: 'Asistencia media',
+      valor: resumen?.asistenciaRegistros ? `${entero(resumen.asistenciaPromedio) ?? 0}%` : '—',
+      detalle: resumen?.asistenciaRegistros === 0 ? 'Sin registros' : (filtros.trimestre ? `del ${{ 1: '1.er', 2: '2.º', 3: '3.er' }[filtros.trimestre]} trimestre` : 'de la gestión'),
+      color: 'var(--ios-orange)',
+    },
+    { icon: AlertTriangle, texto: 'Estudiantes en riesgo alto', valor: sinPrediccion ? '—' : (resumen?.riesgoAlto ?? 0), detalle: sinPrediccion ? 'Predicción no disponible' : 'Orientativo', color: 'var(--ios-red)' },
     { icon: BarChart3, texto: 'Notas completas', valor: resumen?.totalNotas ?? 0, detalle: `Aprueba con ${resumen?.umbralAprobacion ?? 51}`, color: '#8B5CF6' },
   ];
 
@@ -213,52 +233,51 @@ export default function DirectorReportes() {
           </div>
         </div>
         <div className="px-5 py-4 grid grid-cols-2 lg:grid-cols-4 gap-3 border-t" style={{ borderColor: 'var(--ios-separator-2)', backgroundColor: 'var(--ios-surface-2)' }}>
-          <div>
-            <label className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Gestión</label>
-            <select value={filtros.gestion} onChange={(e) => setFiltros((f) => ({ ...f, gestion: e.target.value }))} className="ios-input w-full text-[12px]">
-              {GESTIONES.map((g) => <option key={g} value={g}>{g}</option>)}
+          <CampoFiltro etiqueta="Gestión">
+            <select value={filtros.gestion} onChange={(e) => setFiltros((f) => ({ ...f, gestion: e.target.value }))} className="ios-input w-full text-[12px] py-2.5" aria-label="Gestión">
+              {gestiones.map((g) => <option key={g} value={g}>{g}</option>)}
             </select>
-          </div>
-          <div>
-            <label className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Curso</label>
-            <select value={filtros.cursoId} onChange={(e) => setFiltros((f) => ({ ...f, cursoId: e.target.value }))} className="ios-input w-full text-[12px]">
+          </CampoFiltro>
+          <CampoFiltro etiqueta="Curso">
+            <select value={filtros.cursoId} onChange={(e) => elegirCurso(e.target.value)} className="ios-input w-full text-[12px] py-2.5" aria-label="Curso">
               <option value="">Todos los cursos</option>
-              {cursos.map((c) => <option key={c.id} value={c.id}>{c.nivel}° {c.paralelo}</option>)}
-            </select>
-          </div>
-          <div>
-            <label className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Materia</label>
-            <select value={filtros.materiaId} onChange={(e) => setFiltros((f) => ({ ...f, materiaId: e.target.value }))} className="ios-input w-full text-[12px]">
-              <option value="">Todas las materias</option>
-              {[...materias].sort((x, y) => x.nivel - y.nivel || x.nombre.localeCompare(y.nombre)).map((m) => (
-                <option key={m.id} value={m.id}>{m.nombre} ({(m.niveles?.length ? m.niveles : [m.nivel]).map((n) => `${n}°`).join(', ')})</option>
+              {[...new Set(cursos.map((c) => c.nivel))].map((n) => (
+                <optgroup key={n} label={`${n}.º de secundaria`}>
+                  {cursos.filter((c) => c.nivel === n).map((c) => <option key={c.id} value={c.id}>{nombreCurso(c)}</option>)}
+                </optgroup>
               ))}
             </select>
-          </div>
-          <div>
-            <label className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Trimestre</label>
-            <select value={filtros.trimestre} onChange={(e) => setFiltros((f) => ({ ...f, trimestre: e.target.value }))} className="ios-input w-full text-[12px]">
+          </CampoFiltro>
+          <CampoFiltro etiqueta="Materia">
+            <select value={filtros.materiaId} onChange={(e) => setFiltros((f) => ({ ...f, materiaId: e.target.value }))} className="ios-input w-full text-[12px] py-2.5" aria-label="Materia">
+              <option value="">{cursoElegido ? `Todas las de ${cursoElegido.nivel}°` : 'Todas las materias'}</option>
+              {materiasDisponibles.map((m) => (
+                <option key={m.id} value={m.id}>{m.nombre}{cursoElegido ? '' : ` (${nivelesDe(m).map((n) => `${n}°`).join(', ')})`}</option>
+              ))}
+            </select>
+          </CampoFiltro>
+          <CampoFiltro etiqueta="Trimestre">
+            <select value={filtros.trimestre} onChange={(e) => setFiltros((f) => ({ ...f, trimestre: e.target.value }))} className="ios-input w-full text-[12px] py-2.5" aria-label="Trimestre">
               <option value="">Todos los trimestres</option>
               <option value="1">1.er trimestre</option>
               <option value="2">2.º trimestre</option>
               <option value="3">3.er trimestre</option>
             </select>
-          </div>
+          </CampoFiltro>
         </div>
+        {hayFiltros && (
+          <div className="px-5 pb-3 -mt-1 text-right" style={{ backgroundColor: 'var(--ios-surface-2)' }}>
+            <button type="button" className="text-[11.5px] font-bold" style={{ color: 'var(--ios-blue)' }}
+              onClick={() => setFiltros((f) => ({ ...f, cursoId: '', materiaId: '', trimestre: '' }))}>
+              Limpiar filtros
+            </button>
+          </div>
+        )}
       </div>
 
-      {error && (
-        <div className="p-3 rounded-xl flex items-center gap-2 text-[12px] font-semibold" style={{ color: 'var(--ios-red)', backgroundColor: 'var(--ios-red-light)' }}>
-          <AlertCircle size={15} /> {error}
-        </div>
-      )}
+      {error && <Aviso>{error}</Aviso>}
 
-      {loading ? (
-        <div className="flex flex-col items-center justify-center h-48 gap-3">
-          <Loader2 size={28} className="animate-spin" style={{ color: 'var(--ios-blue)' }} />
-          <p className="text-[13px] font-medium" style={{ color: 'var(--ios-secondary)' }}>Cargando reporte...</p>
-        </div>
-      ) : !error && (
+      {loading ? <Cargando texto="Cargando reporte…" alto="h-48" /> : !error && (
         <>
           {/* Indicadores */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -279,9 +298,9 @@ export default function DirectorReportes() {
           {/* Por curso y por materia */}
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
             {[
-              { titulo: 'Por curso', icon: School, filas: porCurso, columnas: ['Curso', 'Estudiantes', 'Promedio', 'Aprobados', 'Riesgo alto'], conEstudiantes: true },
-              { titulo: 'Por materia', icon: Library, filas: porMateria, columnas: ['Materia', 'Notas', 'Promedio', 'Aprobados', 'Riesgo alto'], conEstudiantes: false },
-            ].map(({ titulo, icon: Icono, filas, columnas, conEstudiantes }) => (
+              { titulo: 'Por curso', icon: School, filas: porCurso, columnas: ['Curso', 'Estudiantes', 'Promedio', 'Notas aprobadas', 'Riesgo alto'] },
+              { titulo: 'Por materia', icon: Library, filas: porMateria, columnas: ['Materia', 'Estudiantes', 'Promedio', 'Notas aprobadas', 'Riesgo alto'] },
+            ].map(({ titulo, icon: Icono, filas, columnas }) => (
               <div key={titulo} className="ios-card overflow-x-auto p-0">
                 <div className="px-5 pt-4 pb-3 flex items-center gap-2">
                   <Icono size={16} style={{ color: 'var(--ios-blue)' }} />
@@ -297,7 +316,7 @@ export default function DirectorReportes() {
                       return (
                         <tr key={f.id} style={{ borderTop: '1px solid var(--ios-separator-2)' }}>
                           <td className="px-4 py-3 text-[12.5px] font-semibold" style={{ color: 'var(--ios-label)' }}>{f.label}</td>
-                          <td className="px-4 py-3 text-center text-[12px]" style={{ color: 'var(--ios-label)' }}>{conEstudiantes ? f.estudiantes : f.notasRegistradas}</td>
+                          <td className="px-4 py-3 text-center text-[12px]" style={{ color: 'var(--ios-label)' }} title={`${f.notasRegistradas} nota(s) completa(s)`}>{f.estudiantes}</td>
                           <td className="px-4 py-3 text-center text-[12.5px] font-bold"
                             style={{ color: promedio === null ? 'var(--ios-tertiary)' : promedio >= (resumen?.umbralAprobacion ?? 51) ? 'var(--ios-green)' : 'var(--ios-red)' }}>
                             {promedio ?? '—'}
@@ -330,7 +349,10 @@ export default function DirectorReportes() {
                   <tr><td colSpan="11" className="px-4 py-10 text-center text-[12px]" style={{ color: 'var(--ios-secondary)' }}>No hay notas registradas con los filtros seleccionados.</td></tr>
                 ) : recientes.map((r) => (
                   <tr key={r.id} style={{ borderTop: '1px solid var(--ios-separator-2)' }}>
-                    <td className="px-4 py-2.5 text-[12px] font-semibold" style={{ color: 'var(--ios-label)' }}>{r.estudiante}</td>
+                    <td className="px-4 py-2.5 text-[12px] font-semibold" style={{ color: 'var(--ios-label)' }}>
+                      {r.estudiante}
+                      {r.activo === false && <span className="ios-badge ios-badge-neutral ml-1.5" title="Estudiante desactivado: su nota queda congelada">Inactivo</span>}
+                    </td>
                     <td className="px-4 py-2.5 text-[12px] whitespace-nowrap" style={{ color: 'var(--ios-secondary)' }}>{r.curso}</td>
                     <td className="px-4 py-2.5 text-[12px]" style={{ color: 'var(--ios-label)' }}>{r.materia}</td>
                     <td className="px-4 py-2.5 text-center text-[12px]">{r.trimestre}</td>

@@ -1,175 +1,173 @@
 const prisma = require('../lib/prisma');
+const { esIdValido } = require('../lib/acceso');
 const { iaHabilitada, PREDICCION_NO_DISPONIBLE } = require('../services/iaService');
 const { idsUltimasPredicciones } = require('../services/prediccionesService');
-const { soloLectivas, periodosLectivos } = require('../lib/fechasLectivas');
+const { asistenciaMedia } = require('../services/indicadoresService');
+
+// ════════════════════════════════════════════════════════════════════
+// GET /api/reportes/consolidado?gestion=&trimestre=&cursoId=&materiaId=[&exportar=1]
+// Reporte consolidado del Director. Los totales se calculan EN LA BASE DE DATOS
+// (con 1.156 estudiantes la asistencia de una gestión supera las 800.000 filas:
+// antes se cargaban todas en memoria).
+//
+// Reglas (iguales en todas las cifras del reporte):
+// - Curso y materia salen de la ASIGNACIÓN (materia programada) de cada nota, también
+//   al agrupar, así que coinciden con los filtros y con gestiones pasadas.
+// - Promedios y aprobados solo con notas COMPLETAS; las pendientes se cuentan aparte.
+// - Asistencia: solo fechas lectivas (lunes a viernes dentro de un trimestre) y, si se
+//   filtra un trimestre, solo las de ese trimestre. Licencia y atraso cuentan como asistió.
+// - «Riesgo alto» cuenta ESTUDIANTES distintos (antes, en las tablas, contaba notas).
+// ════════════════════════════════════════════════════════════════════
+
+class ErrorReporte extends Error {
+  constructor(mensaje) { super(mensaje); this.status = 400; }
+}
+
+function leerFiltros(query, gestionPorDefecto) {
+  const gestion = query.gestion ? Number(query.gestion) : gestionPorDefecto;
+  if (!Number.isInteger(gestion) || gestion < 2000 || gestion > 2100) throw new ErrorReporte('Gestión no válida');
+  const trimestre = query.trimestre ? Number(query.trimestre) : null;
+  if (trimestre !== null && ![1, 2, 3].includes(trimestre)) throw new ErrorReporte('El trimestre debe ser 1, 2 o 3');
+  const cursoId = query.cursoId || null;
+  if (cursoId && !esIdValido(cursoId)) throw new ErrorReporte('Curso no válido');
+  const materiaId = query.materiaId || null;
+  if (materiaId && !esIdValido(materiaId)) throw new ErrorReporte('Materia no válida');
+  return { gestion, trimestre, cursoId, materiaId };
+}
+
+const redondear2 = (v) => (v === null || v === undefined ? 0 : Math.round(Number(v) * 100) / 100);
+
+async function resumenNotas(f, umbral) {
+  const [fila] = await prisma.$queryRaw`
+    SELECT count(*) FILTER (WHERE n.total IS NOT NULL)::int AS completas,
+           count(*) FILTER (WHERE n.total IS NULL)::int AS pendientes,
+           avg(n.total)::float AS promedio,
+           count(*) FILTER (WHERE n.total >= ${umbral})::int AS aprobados,
+           count(DISTINCT n."estudianteId")::int AS estudiantes
+    FROM notas n
+    JOIN materias_programadas mp ON mp.id = n."materiaProgramadaId"
+    WHERE mp.gestion = ${f.gestion}
+      AND (${f.trimestre}::int IS NULL OR n.trimestre = ${f.trimestre}::int)
+      AND (${f.cursoId}::text IS NULL OR mp."cursoId" = ${f.cursoId}::text)
+      AND (${f.materiaId}::text IS NULL OR mp."materiaId" = ${f.materiaId}::text)`;
+  return fila;
+}
+
+// Agrupado por curso o por materia, solo notas completas
+async function agrupado(f, umbral, por, riesgoIds) {
+  const riesgo = [...riesgoIds];
+  const filas = por === 'curso'
+    ? await prisma.$queryRaw`
+      SELECT c.id, (c.nivel || '° ' || c.paralelo) AS label, c.nivel, c.paralelo,
+             count(DISTINCT n."estudianteId")::int AS estudiantes,
+             count(*)::int AS notas, avg(n.total)::float AS promedio,
+             count(*) FILTER (WHERE n.total >= ${umbral})::int AS aprobados,
+             count(DISTINCT n."estudianteId") FILTER (WHERE n."estudianteId" = ANY(${riesgo}::text[]))::int AS "riesgoAlto"
+      FROM notas n
+      JOIN materias_programadas mp ON mp.id = n."materiaProgramadaId"
+      JOIN cursos c ON c.id = mp."cursoId"
+      WHERE n.total IS NOT NULL AND mp.gestion = ${f.gestion}
+        AND (${f.trimestre}::int IS NULL OR n.trimestre = ${f.trimestre}::int)
+        AND (${f.cursoId}::text IS NULL OR mp."cursoId" = ${f.cursoId}::text)
+        AND (${f.materiaId}::text IS NULL OR mp."materiaId" = ${f.materiaId}::text)
+      GROUP BY c.id, c.nivel, c.paralelo
+      ORDER BY c.nivel, c.paralelo`
+    : await prisma.$queryRaw`
+      SELECT m.id, m.nombre AS label,
+             count(DISTINCT n."estudianteId")::int AS estudiantes,
+             count(*)::int AS notas, avg(n.total)::float AS promedio,
+             count(*) FILTER (WHERE n.total >= ${umbral})::int AS aprobados,
+             count(DISTINCT n."estudianteId") FILTER (WHERE n."estudianteId" = ANY(${riesgo}::text[]))::int AS "riesgoAlto"
+      FROM notas n
+      JOIN materias_programadas mp ON mp.id = n."materiaProgramadaId"
+      JOIN materias m ON m.id = mp."materiaId"
+      WHERE n.total IS NOT NULL AND mp.gestion = ${f.gestion}
+        AND (${f.trimestre}::int IS NULL OR n.trimestre = ${f.trimestre}::int)
+        AND (${f.cursoId}::text IS NULL OR mp."cursoId" = ${f.cursoId}::text)
+        AND (${f.materiaId}::text IS NULL OR mp."materiaId" = ${f.materiaId}::text)
+      GROUP BY m.id, m.nombre
+      ORDER BY m.nombre`;
+  return filas.map((g) => ({
+    id: g.id,
+    label: g.label,
+    estudiantes: g.estudiantes,
+    notasRegistradas: g.notas,
+    promedio: redondear2(g.promedio),
+    aprobados: g.aprobados,
+    reprobados: g.notas - g.aprobados,
+    riesgoAlto: g.riesgoAlto,
+  }));
+}
 
 const getReporteConsolidado = async (req, res) => {
   try {
-    const { cursoId, materiaId, trimestre, gestion } = req.query;
-
-    const config = await prisma.configuracion.findFirst();
+    const config = await prisma.configuracion.findFirst({ select: { umbralAprobacion: true, gestionActual: true } });
     const umbralAprobacion = config?.umbralAprobacion || 51;
-    const gestionReporte = gestion ? parseInt(gestion) : config?.gestionActual || new Date().getFullYear();
+    const f = leerFiltros(req.query, config?.gestionActual || new Date().getFullYear());
 
-    const notas = await prisma.nota.findMany({
-      where: {
-        trimestre: trimestre ? parseInt(trimestre) : undefined,
-        materiaProgramada: {
-          gestion: gestionReporte,
-          ...(cursoId ? { cursoId } : {}),
-          ...(materiaId ? { materiaId } : {}),
-        },
+    const whereNotas = {
+      ...(f.trimestre ? { trimestre: f.trimestre } : {}),
+      materiaProgramada: {
+        gestion: f.gestion,
+        ...(f.cursoId ? { cursoId: f.cursoId } : {}),
+        ...(f.materiaId ? { materiaId: f.materiaId } : {}),
       },
-      include: {
-        estudiante: {
-          include: {
-            usuario: { select: { nombre: true } },
-            curso: { select: { nivel: true, paralelo: true } },
-          },
-        },
-        materiaProgramada: {
-          include: { materia: true, curso: true },
-        },
-      },
-      // Sin límite: los indicadores y la exportación usan TODAS las notas del filtro
-      // (antes se leían como máximo 500 y el resumen podía quedar incompleto)
-      orderBy: { creadoEn: 'desc' },
-    });
+    };
 
-    const estudianteIds = [...new Set(notas.map((n) => n.estudianteId))];
-
-    // Predicciones pausadas: no se consultan ni se envían datos de riesgo
+    // Riesgo alto: última predicción (modelo vigente) de cada estudiante del filtro
     const prediccionesDisponibles = iaHabilitada();
-    // Solo la última predicción (del modelo vigente) de cada estudiante del reporte (R-05)
-    const predicciones = !prediccionesDisponibles ? [] : await prisma.prediccionRiesgo.findMany({
-      where: {
-        id: {
-          in: await idsUltimasPredicciones({
-            estudianteId: { in: estudianteIds.length ? estudianteIds : [] },
-            ...(trimestre ? { trimestre: parseInt(trimestre) } : {}),
-          }),
-        },
-      },
-      orderBy: { generadoEn: 'desc' },
-    });
-
-    const ultimaPrediccionPorEstudiante = new Map();
-    for (const p of predicciones) {
-      if (!ultimaPrediccionPorEstudiante.has(p.estudianteId)) {
-        ultimaPrediccionPorEstudiante.set(p.estudianteId, p);
+    let riesgoAltoIds = new Set();
+    if (prediccionesDisponibles) {
+      const estudiantes = await prisma.nota.findMany({ where: whereNotas, distinct: ['estudianteId'], select: { estudianteId: true } });
+      const ids = estudiantes.map((e) => e.estudianteId);
+      if (ids.length) {
+        const ultimas = await prisma.prediccionRiesgo.findMany({
+          where: {
+            id: { in: await idsUltimasPredicciones({ estudianteId: { in: ids }, ...(f.trimestre ? { trimestre: f.trimestre } : {}) }) },
+            nivelRiesgo: 'RIESGO_ALTO',
+          },
+          select: { estudianteId: true },
+        });
+        riesgoAltoIds = new Set(ultimas.map((p) => p.estudianteId));
       }
     }
 
-    const riesgoAltoIds = new Set(
-      [...ultimaPrediccionPorEstudiante.values()].filter(
-        (p) => p.nivelRiesgo === 'RIESGO_ALTO'
-      ).map((p) => p.estudianteId)
-    );
+    const [notas, porCurso, porMateria, asistencia] = await Promise.all([
+      resumenNotas(f, umbralAprobacion),
+      agrupado(f, umbralAprobacion, 'curso', riesgoAltoIds),
+      agrupado(f, umbralAprobacion, 'materia', riesgoAltoIds),
+      asistenciaMedia(f),
+    ]);
 
-    const asistencias = soloLectivas(await prisma.asistencia.findMany({
-      where: {
-        materiaProgramada: {
-          gestion: gestionReporte,
-          ...(cursoId ? { cursoId } : {}),
-          ...(materiaId ? { materiaId } : {}),
-        },
-      },
-    }), await periodosLectivos(prisma, gestionReporte));   // solo fechas lectivas
-
-    const asistenciasValidas = asistencias.filter(
-      (a) => a.estado !== 'AUSENTE'   // presente, licencia y atraso cuentan como asistió
-    ).length;
-    const asistenciaPromedio =
-      asistencias.length > 0 ? (asistenciasValidas / asistencias.length) * 100 : 0;
-
-    // Promedios y aprobados solo con notas COMPLETAS; las pendientes se cuentan aparte
-    const completas = notas.filter((n) => n.total !== null);
-    const notasPendientes = notas.length - completas.length;
-    const totalNotas = completas.length;
-    const promedioNotas =
-      totalNotas > 0
-        ? completas.reduce((sum, n) => sum + n.total, 0) / totalNotas
-        : 0;
-    const aprobados = completas.filter((n) => n.total >= umbralAprobacion).length;
-    const reprobados = totalNotas - aprobados;
-
-    const notasEstudiante = new Map();
-    for (const n of notas) {
-      if (!notasEstudiante.has(n.estudianteId)) {
-        notasEstudiante.set(n.estudianteId, []);
-      }
-      notasEstudiante.get(n.estudianteId).push(n);
-    }
+    const conRiesgo = (filas) => filas.map((g) => ({ ...g, riesgoAlto: prediccionesDisponibles ? g.riesgoAlto : null }));
 
     const resumen = {
-      totalEstudiantesConNotas: notasEstudiante.size,
-      totalNotas,
-      notasPendientes,
-      promedioNotas: Math.round(promedioNotas * 100) / 100,
-      aprobados,
-      reprobados,
-      asistenciaPromedio: Math.round(asistenciaPromedio * 100) / 100,
+      totalEstudiantesConNotas: notas.estudiantes,
+      totalNotas: notas.completas,
+      notasPendientes: notas.pendientes,
+      promedioNotas: redondear2(notas.promedio),
+      aprobados: notas.aprobados,
+      reprobados: notas.completas - notas.aprobados,
+      asistenciaPromedio: asistencia.total ? redondear2((asistencia.asistio * 100) / asistencia.total) : 0,
+      asistenciaRegistros: asistencia.total,
       riesgoAlto: prediccionesDisponibles ? riesgoAltoIds.size : null,
       prediccionesDisponibles,
       ...(prediccionesDisponibles ? {} : { mensajePredicciones: PREDICCION_NO_DISPONIBLE.mensaje }),
       umbralAprobacion,
-      gestion: gestionReporte,
-      trimestre: trimestre ? parseInt(trimestre) : null,
+      gestion: f.gestion,
+      trimestre: f.trimestre,
     };
 
-    const agrupar = (items, clave, labelFn) => {
-      const grupos = new Map();
-      for (const n of items) {
-        const estudiante = n.estudiante;
-        const claveValor = clave(n);
-        if (!grupos.has(claveValor)) {
-          grupos.set(claveValor, {
-            label: labelFn(n),
-            estudiantes: new Set(),
-            notas: 0,
-            suma: 0,
-            aprobados: 0,
-            reprobados: 0,
-            riesgoAlto: 0,
-          });
-        }
-        const g = grupos.get(claveValor);
-        g.notas += 1;
-        g.suma += n.total;
-        if (n.total >= umbralAprobacion) g.aprobados += 1;
-        else g.reprobados += 1;
-        g.estudiantes.add(n.estudianteId);
-        if (riesgoAltoIds.has(n.estudianteId)) g.riesgoAlto += 1;
-      }
-
-      return [...grupos.entries()].map(([id, g]) => ({
-        id,
-        label: g.label,
-        estudiantes: g.estudiantes.size,
-        notasRegistradas: g.notas,
-        promedio: g.notas > 0 ? Math.round((g.suma / g.notas) * 100) / 100 : 0,
-        aprobados: g.aprobados,
-        reprobados: g.reprobados,
-        riesgoAlto: prediccionesDisponibles ? g.riesgoAlto : null,
-      }));
+    // Filas de detalle: curso y materia de la ASIGNACIÓN (igual que los totales)
+    const incluir = {
+      estudiante: { select: { usuario: { select: { nombre: true, activo: true } } } },
+      materiaProgramada: { select: { materia: { select: { nombre: true } }, curso: { select: { nivel: true, paralelo: true } } } },
     };
-
-    const porCurso = agrupar(
-      completas,
-      (n) => n.estudiante.cursoId,
-      (n) => `${n.estudiante.curso.nivel}° ${n.estudiante.curso.paralelo}`
-    );
-
-    const porMateria = agrupar(
-      completas,
-      (n) => n.materiaProgramada.materiaId,
-      (n) => n.materiaProgramada.materia.nombre
-    );
-
     const aFila = (n) => ({
       id: n.id,
       estudiante: n.estudiante.usuario.nombre,
-      curso: `${n.estudiante.curso.nivel}° ${n.estudiante.curso.paralelo}`,
+      activo: n.estudiante.usuario.activo,
+      curso: `${n.materiaProgramada.curso.nivel}° ${n.materiaProgramada.curso.paralelo}`,
       materia: n.materiaProgramada.materia.nombre,
       trimestre: n.trimestre,
       ser: n.ser,
@@ -181,21 +179,34 @@ const getReporteConsolidado = async (req, res) => {
       pendiente: n.total === null,
       creadoEn: n.creadoEn,
     });
-    // Tabla de la pantalla: las 30 más recientes. Exportar (?exportar=1): todas las del filtro.
-    const recientes = notas.slice(0, 30).map(aFila);
     const exportar = req.query.exportar === '1';
+    // Pantalla: las 30 más recientes. Exportar: todas las del filtro (ordenadas por curso y estudiante).
+    const recientes = await prisma.nota.findMany({ where: whereNotas, include: incluir, orderBy: { creadoEn: 'desc' }, take: 30 });
+    const todas = exportar
+      ? await prisma.nota.findMany({
+        where: whereNotas,
+        include: incluir,
+        orderBy: [
+          { materiaProgramada: { curso: { nivel: 'asc' } } },
+          { materiaProgramada: { curso: { paralelo: 'asc' } } },
+          { estudiante: { usuario: { nombre: 'asc' } } },
+          { trimestre: 'asc' },
+        ],
+      })
+      : null;
 
     res.json({
       resumen,
-      porCurso,
-      porMateria,
-      recientes,
-      totalNotasFiltro: notas.length,
-      ...(exportar ? { todas: notas.map(aFila) } : {}),
+      porCurso: conRiesgo(porCurso),
+      porMateria: conRiesgo(porMateria),
+      recientes: recientes.map(aFila),
+      totalNotasFiltro: notas.completas + notas.pendientes,
+      ...(exportar ? { todas: todas.map(aFila) } : {}),
     });
   } catch (error) {
-    console.error('Error generating report:', error);
-    res.status(500).json({ error: 'Server error generating report' });
+    if (error instanceof ErrorReporte) return res.status(400).json({ error: error.message });
+    console.error('Error al generar el reporte:', error.message);
+    res.status(500).json({ error: 'No se pudo generar el reporte' });
   }
 };
 

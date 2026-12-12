@@ -4,7 +4,7 @@ const { idsUltimasPredicciones } = require('../services/prediccionesService');
 const { periodoActivo } = require('../services/periodoService');
 const cursoService = require('../services/cursoService');
 const materiaService = require('../services/materiaService');
-const { soloLectivas, periodosLectivos } = require('../lib/fechasLectivas');
+const { asistenciaMedia } = require('../services/indicadoresService');
 
 // MATERIAS
 // Materias con su número de programaciones (services/materiaService.js)
@@ -133,9 +133,9 @@ const getDirectorDashboard = async (req, res) => {
           },
         },
       }),
-      // Solo fechas lectivas (los registros en fin de semana o descanso son historial)
-      Promise.all([prisma.asistencia.findMany({ select: { estado: true, fecha: true } }), periodosLectivos(prisma)])
-        .then(([lista, periodos]) => soloLectivas(lista, periodos)),
+      // Asistencia de la gestión actual en fechas lectivas, calculada en la base de datos
+      // (antes se leían TODAS las asistencias de todas las gestiones)
+      asistenciaMedia({ gestion }),
       // Predicciones pausadas: no se consultan ni se envían datos de riesgo
       !prediccionesDisponibles ? Promise.resolve([]) : idsUltimasPredicciones().then((ids) => prisma.prediccionRiesgo.findMany({
         where: { id: { in: ids } },   // solo la última del modelo vigente por estudiante (R-05)
@@ -182,12 +182,7 @@ const getDirectorDashboard = async (req, res) => {
       ? Math.round((aprobados / estudiantesConNotas) * 100)
       : 0;
 
-    const asistenciasValidas = asistencias.filter(
-      (asistencia) => asistencia.estado !== 'AUSENTE'   // presente, licencia y atraso cuentan como asistió
-    ).length;
-    const asistenciaMedia = asistencias.length
-      ? Math.round((asistenciasValidas / asistencias.length) * 100)
-      : 0;
+    const asistenciaPct = asistencias.porcentaje === null ? 0 : Math.round(asistencias.porcentaje);
 
     const latestPredictions = new Map();
     for (const prediccion of predicciones) {
@@ -201,8 +196,10 @@ const getDirectorDashboard = async (req, res) => {
       ? latest.filter((prediccion) => prediccion.nivelRiesgo === 'RIESGO_ALTO').length
       : null;
 
+    // Primero Riesgo alto y luego Riesgo medio (antes podían salir solo medios aunque hubiera altos)
     const estudiantesRiesgo = latest
       .filter((prediccion) => prediccion.nivelRiesgo !== 'SIN_RIESGO')
+      .sort((a, b) => Number(b.nivelRiesgo === 'RIESGO_ALTO') - Number(a.nivelRiesgo === 'RIESGO_ALTO'))
       .slice(0, 6)
       .map((prediccion) => {
         const curso = prediccion.estudiante.curso;
@@ -210,7 +207,7 @@ const getDirectorDashboard = async (req, res) => {
         return {
           id: prediccion.estudianteId,
           name: prediccion.estudiante.usuario.nombre,
-          info: `${curso.nivel}° ${curso.paralelo} · Promedio ${prediccion.promedioNotas.toFixed(1)} · Asistencia ${Math.round(prediccion.porcentajeAsistencia)}%`,
+          info: `${curso.nivel}° ${curso.paralelo} · Promedio ${Math.floor(prediccion.promedioNotas + 0.5)} · Asistencia ${Math.round(prediccion.porcentajeAsistencia)}%`,
           risk: nivel === 'RIESGO_ALTO' ? 'Alto' : 'Medio',
           nivelRiesgo: nivel,
         };
@@ -235,7 +232,7 @@ const getDirectorDashboard = async (req, res) => {
       trimestreActivo: trimestre,
       totalEstudiantes,
       tasaAprobacion,
-      asistenciaMedia,
+      asistenciaMedia: asistenciaPct,
       riesgoAlto,
       cursos: cursosDashboard,
       estudiantesRiesgo,

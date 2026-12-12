@@ -1,14 +1,17 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Loader2, AlertCircle, History, X, Eye } from 'lucide-react';
-import { getMisMaterias } from '../../services/notas.service';
+import { Loader2, History, X, Eye } from 'lucide-react';
 import { getEstudiantesConAsistencia, getHistorialAsistencia } from '../../services/asistencia.service';
 import CabeceraAsistencia from '../../components/asistencia/CabeceraAsistencia';
 import ResumenAsistenciaDia from '../../components/asistencia/ResumenAsistenciaDia';
 import BarraPorcentaje from '../../components/asistencia/BarraPorcentaje';
 import { ESTADOS_ASISTENCIA, SIN_MARCAR, LIMITE_FALTAS } from '../../constants/estadosAsistencia';
 import { hoyLaPaz } from '../../utils/fechaLaPaz';
-import OpcionesProgramacion from '../../components/OpcionesProgramacion';
-import { esHistorica, programacionInicial } from '../../utils/programaciones';
+import { esHistorica } from '../../utils/programaciones';
+import { coincide } from '../../utils/texto';
+import SelectorProgramacion from '../../components/ui/SelectorProgramacion';
+import Buscador from '../../components/ui/Buscador';
+import { Aviso, CampoFiltro, Cargando } from '../../components/ui/Estados';
+import useAsignaciones from '../../hooks/useAsignaciones';
 
 const formatDate = (value) => {
   if (!value) return '-';
@@ -33,8 +36,10 @@ const PastillaEstado = ({ estado }) => {
 };
 
 export default function DirectorAsistencia() {
-  const [materias, setMaterias] = useState([]);
-  const [materiaId, setMateriaId] = useState('');
+  // Gestión → Curso → Materia (el servidor envía una gestión a la vez)
+  const asignaciones = useAsignaciones();
+  const { programaciones: materias, valor: materiaId, setValor: setMateriaId } = asignaciones;
+  const [busqueda, setBusqueda] = useState('');
   const [fecha, setFecha] = useState(hoyLaPaz());
   const [estudiantes, setEstudiantes] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -45,20 +50,6 @@ export default function DirectorAsistencia() {
   const [historialData, setHistorialData] = useState([]);
   const [historialLoading, setHistorialLoading] = useState(false);
 
-  useEffect(() => {
-    const cargarMaterias = async () => {
-      try {
-        const data = await getMisMaterias();
-        setMaterias(data || []);
-        if (data.length > 0) setMateriaId(programacionInicial(data));
-      } catch (err) {
-        console.error('Error cargando materias:', err);
-        setError('No se pudieron cargar las materias');
-      }
-    };
-    cargarMaterias();
-  }, []);
-
   const cargarAsistencia = useCallback(async () => {
     if (!materiaId || !fecha) return;
     try {
@@ -67,7 +58,6 @@ export default function DirectorAsistencia() {
       const data = await getEstudiantesConAsistencia(materiaId, fecha);
       setEstudiantes(data || []);
     } catch (err) {
-      console.error('Error cargando asistencia:', err);
       setError(err.response?.data?.error || 'No se pudo cargar la asistencia');
       setEstudiantes([]);
     } finally {
@@ -88,7 +78,6 @@ export default function DirectorAsistencia() {
       const data = await getHistorialAsistencia(estudiante.id, materiaId);
       setHistorialData(data || []);
     } catch (err) {
-      console.error('Error cargando historial:', err);
       setHistorialData([]);
       setError(err.response?.data?.error || 'No se pudo cargar el historial');
     } finally {
@@ -98,6 +87,8 @@ export default function DirectorAsistencia() {
   };
 
   const programacionSel = materias.find((m) => m.id === materiaId);
+  // Buscador: oculta filas sin cambiar el número de lista
+  const visibles = estudiantes.map((est, n) => ({ est, n })).filter(({ est }) => coincide(busqueda, est.nombre));
   const materiaHistorial = programacionSel
     ? `${programacionSel.materia?.nombre ?? ''} — ${programacionSel.curso?.nivel}° ${programacionSel.curso?.paralelo}`
     : '';
@@ -124,55 +115,48 @@ export default function DirectorAsistencia() {
         )}
         filtros={(
           <>
-            <div className="flex-1 min-w-[240px]">
-              <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>
-                Materia y curso
-              </label>
-              <select value={materiaId} onChange={(e) => setMateriaId(e.target.value)} className="ios-input w-full text-[12px]">
-                <OpcionesProgramacion programaciones={materias} />
-              </select>
-            </div>
-            <div>
-              <label className="block text-[10px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>
-                Fecha
-              </label>
+            <SelectorProgramacion
+              className="flex-1 min-w-[280px]"
+              programaciones={materias}
+              valor={materiaId}
+              onCambiar={setMateriaId}
+              gestiones={asignaciones.gestiones}
+              gestion={asignaciones.gestion}
+              onCambiarGestion={asignaciones.setGestion}
+              mostrarDocente
+              deshabilitado={asignaciones.cargando}
+            />
+            <CampoFiltro etiqueta="Fecha">
               <input
                 type="date"
                 value={fecha}
                 max={hoyLaPaz()}
                 onChange={(e) => setFecha(e.target.value)}
-                className="ios-input text-[12px]"
+                className="ios-input text-[12px] py-2.5"
+                aria-label="Fecha"
               />
-            </div>
+            </CampoFiltro>
           </>
         )}
       />
 
       {esHistorica(programacionSel) && (
-        <div className="p-3 rounded-xl flex items-start gap-2 text-[12px]" style={{ backgroundColor: 'var(--ios-orange-light)', color: 'var(--ios-label)' }}>
-          <AlertCircle size={15} className="shrink-0 mt-0.5" style={{ color: 'var(--ios-orange)' }} />
-          <span>
-            <b>Asignación histórica:</b> su docente está desactivado, así que muestra los registros de antes (por lo general de estudiantes ya
-            desactivados). Los datos actuales de los estudiantes activos están en la asignación vigente de este curso
-            {programacionSel?.curso ? ` (${programacionSel.curso.nivel}° ${programacionSel.curso.paralelo})` : ''}, en «Asignaciones vigentes».
-          </span>
-        </div>
+        <Aviso tipo="advertencia">
+          <b>Asignación histórica:</b> su docente está desactivado, así que muestra los registros de antes (por lo general de estudiantes ya
+          desactivados). Los datos actuales de los estudiantes activos están en la asignación vigente de este curso.
+        </Aviso>
       )}
 
-      {error && (
-        <div className="p-3 rounded-xl flex items-center gap-2 text-[12px] font-semibold" style={{ backgroundColor: 'var(--ios-red-light)', color: 'var(--ios-red)' }}>
-          <AlertCircle size={15} /> {error}
-        </div>
-      )}
+      {(asignaciones.error || error) && <Aviso>{asignaciones.error || error}</Aviso>}
 
-      {loading ? (
-        <div className="flex flex-col items-center justify-center h-48 gap-3">
-          <Loader2 size={28} className="animate-spin" style={{ color: 'var(--ios-blue)' }} />
-          <p className="text-[13px] font-medium" style={{ color: 'var(--ios-secondary)' }}>Cargando asistencia...</p>
-        </div>
-      ) : (
+      {loading || asignaciones.cargando ? <Cargando texto="Cargando asistencia…" alto="h-48" /> : (
         <>
           {estudiantes.length > 0 && <ResumenAsistenciaDia estudiantes={estudiantes} />}
+          {estudiantes.length > 0 && (
+            <div className="flex justify-end">
+              <Buscador valor={busqueda} onCambiar={setBusqueda} placeholder="Buscar estudiante…" etiqueta="Buscar estudiante" className="w-full sm:w-64" />
+            </div>
+          )}
 
           <div className="ios-card overflow-x-auto p-0">
             <table className="w-full text-left">
@@ -190,14 +174,14 @@ export default function DirectorAsistencia() {
                 </tr>
               </thead>
               <tbody>
-                {estudiantes.length === 0 ? (
+                {visibles.length === 0 ? (
                   <tr>
                     <td colSpan="5" className="px-4 py-10 text-center text-[12px]" style={{ color: 'var(--ios-secondary)' }}>
-                      No hay estudiantes registrados en este curso y fecha.
+                      {estudiantes.length ? `Ningún estudiante coincide con «${busqueda}».` : 'No hay estudiantes registrados en este curso y fecha.'}
                     </td>
                   </tr>
                 ) : (
-                  estudiantes.map((est, idx) => {
+                  visibles.map(({ est, n: idx }) => {
                     const enRiesgo = est.faltas > LIMITE_FALTAS;
                     return (
                       <tr

@@ -54,7 +54,7 @@ const getNotificaciones = async (req, res) => {
       prisma.notificacion.count({ where: { estadoEnvio: 'ENVIADO', enviadoEn: { gte: startToday } } }),
       prisma.estudiante.findMany({
         where: { emailTutor: { not: '' }, usuario: { activo: true } },
-        select: { id: true, emailTutor: true, usuario: { select: { nombre: true } } },
+        select: { id: true, emailTutor: true, usuario: { select: { nombre: true } }, curso: { select: { nivel: true, paralelo: true } } },
         orderBy: { usuario: { nombre: 'asc' } },
       }),
       cola.estadoCola(),
@@ -81,7 +81,9 @@ const getNotificaciones = async (req, res) => {
       configuracion: config.resumen(),
       motivosManuales: MOTIVOS_MANUALES,
       historial: historial.map(fila),
-      estudiantes: conCorreo.map((e) => ({ id: e.id, nombre: e.usuario.nombre, emailTutor: e.emailTutor })),
+      estudiantes: conCorreo.map((e) => ({
+        id: e.id, nombre: e.usuario.nombre, emailTutor: e.emailTutor, curso: e.curso ? `${e.curso.nivel}° ${e.curso.paralelo}` : '',
+      })),
     });
   } catch (error) {
     console.error('Error al cargar las notificaciones:', error.message);
