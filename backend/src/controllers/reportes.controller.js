@@ -210,6 +210,118 @@ const getReporteConsolidado = async (req, res) => {
   }
 };
 
+// ════════════════════════════════════════════════════════════════════
+// GET /api/reportes/curso?gestion=&cursoId=&materiaId=&periodo=1|2|3|anual
+// Reporte de UNA materia en UN curso (filtros obligatorios): una fila por estudiante.
+//   · Trimestre: SER, SABER, HACER, autoevaluación y total guardados (calificacionService).
+//   · Anual: T1, T2, T3 y nota anual = promedio de los 3 trimestres, redondeado
+//     (notaAnual); si falta o está pendiente alguno, la anual queda «pendiente».
+// Indicadores (solo de las filas mostradas):
+//   · Estudiantes: activos del curso + inactivos que tienen nota en esa materia.
+//   · Calificaciones pendientes: estudiantes sin nota completa en el período.
+//   · Promedio del curso: promedio de las notas COMPLETAS (las pendientes no cuentan).
+// ════════════════════════════════════════════════════════════════════
+const { notaAnual } = require('../services/calificacionService');
+
+const getReporteCursoMateria = async (req, res) => {
+  try {
+    const q = req.query;
+    const gestion = Number(q.gestion);
+    if (!Number.isInteger(gestion) || gestion < 2000 || gestion > 2100) throw new ErrorReporte('Elija una gestión válida');
+    if (!q.cursoId || !esIdConFormato(q.cursoId)) throw new ErrorReporte('Elija un curso');
+    if (!q.materiaId || !esIdConFormato(q.materiaId)) throw new ErrorReporte('Elija una materia');
+    const periodo = String(q.periodo || '');
+    if (!['1', '2', '3', 'anual'].includes(periodo)) throw new ErrorReporte('Elija un trimestre o «Anual»');
+    const anual = periodo === 'anual';
+    const trimestres = anual ? [1, 2, 3] : [Number(periodo)];
+
+    const config = await prisma.configuracion.findFirst({ select: { umbralAprobacion: true } });
+    const umbral = config?.umbralAprobacion || 51;
+
+    const asignaciones = await prisma.materiaProgramada.findMany({
+      where: { gestion, cursoId: q.cursoId, materiaId: q.materiaId },
+      select: { id: true, docente: { select: { usuario: { select: { nombre: true, activo: true } } } } },
+    });
+    const curso = await prisma.curso.findUnique({ where: { id: q.cursoId }, select: { nivel: true, paralelo: true } });
+    const materia = await prisma.materia.findUnique({ where: { id: q.materiaId }, select: { nombre: true } });
+    if (!curso || !materia) throw new ErrorReporte('Curso o materia inexistente');
+    const base = {
+      filtros: { gestion, curso: `${curso.nivel}° ${curso.paralelo}`, materia: materia.nombre, periodo },
+      docentes: [...new Set(asignaciones.filter((a) => a.docente.usuario.activo !== false).map((a) => a.docente.usuario.nombre))],
+      umbralAprobacion: umbral,
+    };
+    if (!asignaciones.length) {
+      return res.json({ ...base, asignada: false, resumen: null, filas: [] });
+    }
+    const ids = asignaciones.map((a) => a.id);
+
+    const [notas, estudiantes] = await Promise.all([
+      prisma.nota.findMany({
+        where: { materiaProgramadaId: { in: ids }, trimestre: { in: trimestres } },
+        select: { estudianteId: true, trimestre: true, ser: true, saber: true, hacer: true, autoevaluacion: true, total: true },
+      }),
+      prisma.estudiante.findMany({
+        where: {
+          cursoId: q.cursoId,
+          OR: [{ usuario: { activo: true }, gestion }, { notas: { some: { materiaProgramadaId: { in: ids } } } }],
+        },
+        select: { id: true, usuario: { select: { nombre: true, activo: true } } },
+        orderBy: { usuario: { nombre: 'asc' } },
+      }),
+    ]);
+    const notaDe = new Map(notas.map((n) => [`${n.estudianteId}:${n.trimestre}`, n]));
+
+    // Riesgo: última predicción (modelo vigente) de cada estudiante
+    let riesgoDe = new Map();
+    const prediccionesDisponibles = iaHabilitada();
+    if (prediccionesDisponibles && estudiantes.length) {
+      const ultimas = await prisma.prediccionRiesgo.findMany({
+        where: { id: { in: await idsUltimasPredicciones({ estudianteId: { in: estudiantes.map((e) => e.id) }, ...(anual ? {} : { trimestre: trimestres[0] }) }) } },
+        select: { estudianteId: true, nivelRiesgo: true },
+      });
+      riesgoDe = new Map(ultimas.map((p) => [p.estudianteId, p.nivelRiesgo]));
+    }
+
+    const filas = estudiantes.map((e) => {
+      const fila = { estudianteId: e.id, estudiante: e.usuario.nombre, activo: e.usuario.activo, riesgo: riesgoDe.get(e.id) ?? null };
+      if (anual) {
+        const t = [1, 2, 3].map((tr) => notaDe.get(`${e.id}:${tr}`)?.total ?? null);
+        Object.assign(fila, { t1: t[0], t2: t[1], t3: t[2] });
+        fila.nota = t.every((v) => v !== null) ? notaAnual(t) : null;
+      } else {
+        const n = notaDe.get(`${e.id}:${trimestres[0]}`);
+        Object.assign(fila, { ser: n?.ser ?? null, saber: n?.saber ?? null, hacer: n?.hacer ?? null, autoevaluacion: n?.autoevaluacion ?? null });
+        fila.nota = n?.total ?? null;
+      }
+      fila.pendiente = fila.nota === null;
+      fila.aprobado = fila.pendiente ? null : fila.nota >= umbral;
+      return fila;
+    });
+
+    const completas = filas.filter((f) => !f.pendiente);
+    const asistencia = await asistenciaMedia({ gestion, trimestre: anual ? null : trimestres[0], cursoId: q.cursoId, materiaId: q.materiaId });
+    const resumen = {
+      estudiantes: filas.length,
+      inactivos: filas.filter((f) => !f.activo).length,
+      pendientes: filas.length - completas.length,
+      conNota: completas.length,
+      promedio: completas.length ? redondear2(completas.reduce((s, f) => s + f.nota, 0) / completas.length) : null,
+      aprobados: completas.filter((f) => f.aprobado).length,
+      reprobados: completas.filter((f) => !f.aprobado).length,
+      asistenciaPromedio: asistencia.total ? redondear2((asistencia.asistio * 100) / asistencia.total) : null,
+      asistenciaRegistros: asistencia.total,
+      riesgoAlto: prediccionesDisponibles ? filas.filter((f) => f.riesgo === 'RIESGO_ALTO').length : null,
+      prediccionesDisponibles,
+    };
+    res.json({ ...base, asignada: true, resumen, filas });
+  } catch (error) {
+    if (error instanceof ErrorReporte) return res.status(400).json({ error: error.message });
+    console.error('Error al generar el reporte del curso:', error.message);
+    res.status(500).json({ error: 'No se pudo generar el reporte' });
+  }
+};
+
 module.exports = {
   getReporteConsolidado,
+  getReporteCursoMateria,
 };

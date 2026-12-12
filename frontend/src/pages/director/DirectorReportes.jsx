@@ -1,246 +1,163 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-  Loader2, FileText, BarChart3, Users, TrendingUp, CheckCircle2, XCircle, Clock3, CalendarCheck,
-  AlertTriangle, RefreshCw, School, Library,
+  FileText, BarChart3, Users, TrendingUp, CheckCircle2, XCircle, Clock3, CalendarCheck, AlertTriangle, Filter, Info,
 } from 'lucide-react';
-import { getCursos, getMaterias } from '../../services/academico.service';
-import { getReporteConsolidado } from '../../services/reportes.service';
+import { getProgramaciones } from '../../services/academico.service';
+import { getReporteCurso } from '../../services/reportes.service';
 import { getGestiones } from '../../services/notas.service';
-import { Aviso, CampoFiltro, Cargando } from '../../components/ui/Estados';
+import { Aviso, CampoFiltro, Cargando, EstadoVacio } from '../../components/ui/Estados';
+import Desplegable from '../../components/ui/Desplegable';
 import { nombreCurso } from '../../utils/texto';
 
+// Reporte del Director: SIEMPRE de una materia en un curso y un período (filtros
+// obligatorios). No carga nada hasta elegir los cuatro. Cálculo en el servidor
+// (GET /api/reportes/curso): los promedios usan solo notas completas.
+
 const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
-// Redondeo del sistema (0,5 sube) para mostrar enteros
 const entero = (v) => (v === null || v === undefined || Number.isNaN(Number(v)) ? null : Math.floor(Number(v) + 0.5));
-const nivelesDe = (m) => (m.niveles?.length ? m.niveles : [m.nivel]);
-
-const formatDate = (value) => {
-  if (!value) return '-';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Fecha inválida';
-  return new Intl.DateTimeFormat('es-BO', { dateStyle: 'short' }).format(date);
+const PERIODOS = [['1', '1.er trimestre'], ['2', '2.º trimestre'], ['3', '3.er trimestre'], ['anual', 'Anual (promedio de los 3)']];
+const RIESGO = {
+  SIN_RIESGO: { texto: 'Sin riesgo', color: 'var(--ios-green)' },
+  RIESGO_MEDIO: { texto: 'Medio', color: 'var(--ios-orange)' },
+  RIESGO_ALTO: { texto: 'Alto', color: 'var(--ios-red)' },
 };
 
-// Barra de aprobados / reprobados de una fila (curso o materia)
-const BarraAprobacion = ({ aprobados = 0, reprobados = 0 }) => {
-  const total = aprobados + reprobados;
-  if (!total) return <span className="text-[11px]" style={{ color: 'var(--ios-tertiary)' }}>Sin notas completas</span>;
-  const pct = Math.round((aprobados * 100) / total);
-  return (
-    <div className="flex items-center gap-2 min-w-[140px]" title={`${aprobados} aprobado(s) y ${reprobados} reprobado(s)`}>
-      <div className="flex-1 h-2 rounded-full overflow-hidden flex gap-[2px]" style={{ backgroundColor: 'var(--ios-separator-2)' }}>
-        {aprobados > 0 && <div style={{ width: `${pct}%`, backgroundColor: 'var(--ios-green)' }} />}
-        {reprobados > 0 && <div style={{ width: `${100 - pct}%`, backgroundColor: 'var(--ios-red)' }} />}
-      </div>
-      <span className="text-[11px] font-bold tabular-nums w-16 text-right" style={{ color: 'var(--ios-label)' }}>
-        {aprobados}<span style={{ color: 'var(--ios-tertiary)' }}> / {total}</span>
-      </span>
-    </div>
-  );
-};
-
-const PastillaNota = ({ r }) => {
-  if (r.pendiente) {
-    return <span className="text-[10.5px] font-bold px-2 py-1 rounded-full whitespace-nowrap" style={{ color: 'var(--ios-secondary)', backgroundColor: 'var(--ios-surface-2)' }}>Calificación pendiente</span>;
-  }
-  const color = r.aprobado ? 'var(--ios-green)' : 'var(--ios-red)';
-  return <span className="text-[10.5px] font-bold px-2 py-1 rounded-full" style={{ color, backgroundColor: tinte(color) }}>{r.aprobado ? 'Aprobado' : 'Reprobado'}</span>;
-};
+const Pastilla = ({ color, children }) => (
+  <span className="text-[10.5px] font-bold px-2 py-1 rounded-full whitespace-nowrap" style={{ color, backgroundColor: tinte(color) }}>{children}</span>
+);
 
 export default function DirectorReportes() {
-  const [cursos, setCursos] = useState([]);
-  const [materias, setMaterias] = useState([]);
-  const [gestiones, setGestiones] = useState([new Date().getFullYear()]);
-  const [reporte, setReporte] = useState(null);
-  const [filtros, setFiltros] = useState({
-    cursoId: '',
-    materiaId: '',
-    trimestre: '',
-    gestion: String(new Date().getFullYear()),
-  });
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [gestiones, setGestiones] = useState([]);
+  const [asignaciones, setAsignaciones] = useState([]); // de la gestión elegida
+  const [filtros, setFiltros] = useState({ gestion: '', cursoId: '', materiaId: '', periodo: '' });
+  const [resultado, setResultado] = useState({ clave: '', datos: null, error: '' });
+  const [errorCarga, setErrorCarga] = useState('');
 
+  // Gestiones con datos (no un año fijo): la actual por defecto
   useEffect(() => {
-    const cargar = async () => {
-      try {
-        const [cursosData, materiasData, g] = await Promise.all([
-          getCursos(),
-          getMaterias(),
-          getGestiones().catch(() => null),
-        ]);
-        setCursos((cursosData || []).sort((a, b) => a.nivel - b.nivel || a.paralelo.localeCompare(b.paralelo)));
-        setMaterias((materiasData || []).sort((a, b) => a.nombre.localeCompare(b.nombre)));
-        // Gestiones con datos (no una lista fija de años)
-        if (g?.gestiones?.length) setGestiones([...new Set([...g.gestiones, g.actual])].sort((a, b) => b - a));
-      } catch {
-        setError('No se pudieron cargar los cursos y materias');
-      }
-    };
-    cargar();
+    getGestiones()
+      .then((g) => {
+        const lista = [...new Set([...(g?.gestiones || []), g?.actual].filter(Boolean))].sort((a, b) => b - a);
+        setGestiones(lista);
+        setFiltros((f) => ({ ...f, gestion: String(g?.actual ?? lista[0] ?? '') }));
+      })
+      .catch(() => setErrorCarga('No se pudieron cargar las gestiones'));
   }, []);
 
-  const cargarReporte = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError('');
-      const params = {};
-      if (filtros.cursoId) params.cursoId = filtros.cursoId;
-      if (filtros.materiaId) params.materiaId = filtros.materiaId;
-      if (filtros.trimestre) params.trimestre = filtros.trimestre;
-      if (filtros.gestion) params.gestion = filtros.gestion;
-      const data = await getReporteConsolidado(params);
-      setReporte(data);
-    } catch (err) {
-      setError(err.response?.data?.error || 'No se pudo cargar el reporte');
-      setReporte(null);
-    } finally {
-      setLoading(false);
-    }
-  }, [filtros]);
-
+  // Cursos y materias ASIGNADOS en la gestión (solo combinaciones que existen)
   useEffect(() => {
-    // Recarga al cambiar los filtros (muestra «Cargando…» mientras tanto)
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    cargarReporte();
-  }, [cargarReporte]);
+    if (!filtros.gestion) return undefined;
+    let vigente = true;
+    getProgramaciones(null, Number(filtros.gestion))
+      .then((lista) => vigente && setAsignaciones(lista || []))
+      .catch(() => vigente && setErrorCarga('No se pudieron cargar los cursos y materias'));
+    return () => { vigente = false; };
+  }, [filtros.gestion]);
 
-  const [exportando, setExportando] = useState(false);
+  const cursos = useMemo(() => {
+    const mapa = new Map();
+    asignaciones.forEach((a) => a.curso && mapa.set(a.cursoId, { id: a.cursoId, ...a.curso }));
+    return [...mapa.values()].sort((a, b) => a.nivel - b.nivel || String(a.paralelo).localeCompare(String(b.paralelo)));
+  }, [asignaciones]);
+  const materias = useMemo(() => {
+    const mapa = new Map();
+    asignaciones.filter((a) => a.cursoId === filtros.cursoId).forEach((a) => a.materia && mapa.set(a.materiaId, { id: a.materiaId, nombre: a.materia.nombre }));
+    return [...mapa.values()].sort((a, b) => a.nombre.localeCompare(b.nombre));
+  }, [asignaciones, filtros.cursoId]);
 
-  // Exporta TODAS las notas del filtro (el servidor las envía con ?exportar=1)
-  const exportarCSV = async () => {
-    if (!reporte?.recientes?.length) return;
-    setExportando(true);
-    let todas;
-    try {
-      const params = { exportar: '1' };
-      if (filtros.cursoId) params.cursoId = filtros.cursoId;
-      if (filtros.materiaId) params.materiaId = filtros.materiaId;
-      if (filtros.trimestre) params.trimestre = filtros.trimestre;
-      if (filtros.gestion) params.gestion = filtros.gestion;
-      todas = (await getReporteConsolidado(params)).todas || [];
-    } catch (err) {
-      setError(err.response?.data?.error || 'No se pudo exportar el reporte');
-      setExportando(false);
-      return;
-    }
-    setExportando(false);
-    const filas = todas.map((r) => [
-      r.activo === false ? `${r.estudiante} (inactivo)` : r.estudiante,
-      r.curso,
-      r.materia,
-      r.trimestre,
-      r.ser ?? 'Pendiente',
-      r.saber ?? 'Pendiente',
-      r.hacer ?? 'Pendiente',
-      r.autoevaluacion ?? 'Pendiente',
-      r.total ?? '',
-      r.pendiente ? 'Calificación pendiente' : r.aprobado ? 'Aprobado' : 'Reprobado',
-      formatDate(r.creadoEn),
-    ]);
-    // Neutraliza fórmulas: una celda que empieza con = + - @ se ejecutaría en Excel
-    const celdaSegura = (valor) => {
-      const texto = String(valor ?? '');
-      return /^[=+\-@\t\r]/.test(texto) ? `'${texto}` : texto;
+  const completos = Boolean(filtros.gestion && filtros.cursoId && filtros.materiaId && filtros.periodo);
+
+  // Solo se consulta cuando están los cuatro filtros. «cargando» se deduce: el último
+  // resultado recibido no corresponde a los filtros actuales.
+  const clave = completos ? [filtros.gestion, filtros.cursoId, filtros.materiaId, filtros.periodo].join('|') : '';
+  useEffect(() => {
+    if (!clave) return undefined;
+    let vigente = true;
+    getReporteCurso({ gestion: filtros.gestion, cursoId: filtros.cursoId, materiaId: filtros.materiaId, periodo: filtros.periodo })
+      .then((d) => vigente && setResultado({ clave, datos: d, error: '' }))
+      .catch((e) => vigente && setResultado({ clave, datos: null, error: e.response?.data?.error || 'No se pudo cargar el reporte' }));
+    return () => { vigente = false; };
+  }, [clave]); // eslint-disable-line react-hooks/exhaustive-deps -- clave resume los filtros
+  const cargando = Boolean(clave) && resultado.clave !== clave;
+  const reporte = !cargando && clave ? resultado.datos : null;
+  const error = errorCarga || (!cargando && clave ? resultado.error : '');
+
+  const cambiar = (campo, valor) => setFiltros((f) => {
+    const nuevo = { ...f, [campo]: valor };
+    if (campo === 'gestion') { nuevo.cursoId = ''; nuevo.materiaId = ''; }
+    if (campo === 'cursoId') nuevo.materiaId = '';
+    return nuevo;
+  });
+
+  const anual = filtros.periodo === 'anual';
+  const r = reporte?.resumen;
+  const filas = completos ? (reporte?.filas || []) : [];
+  const umbral = reporte?.umbralAprobacion ?? 51;
+
+  const exportarCSV = () => {
+    const celda = (v) => {
+      const t = String(v ?? '');
+      return `"${(/^[=+\-@\t\r]/.test(t) ? `'${t}` : t).replace(/"/g, '""')}"`;
     };
-    const csv = [
-      ['Estudiante', 'Curso', 'Materia', 'Trimestre', 'SER (10)', 'SABER (45)', 'HACER (40)', 'AUTOEVALUACIÓN (5)', 'Total (100)', 'Estado', 'Fecha'],
-      ...filas,
-    ]
-      .map((fila) => fila.map((c) => `"${celdaSegura(c).replace(/"/g, '""')}"`).join(','))
-      .join('\n');
-    // Marca UTF-8 al inicio: sin ella Excel muestra mal las tildes
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
+    const cab = anual
+      ? ['Estudiante', 'T1', 'T2', 'T3', 'Nota anual', 'Estado', 'Riesgo (IA)']
+      : ['Estudiante', 'SER (10)', 'SABER (45)', 'HACER (40)', 'AUTOEVALUACIÓN (5)', 'Total (100)', 'Estado', 'Riesgo (IA)'];
+    const cuerpo = filas.map((f) => [
+      f.activo ? f.estudiante : `${f.estudiante} (inactivo)`,
+      ...(anual ? [f.t1, f.t2, f.t3] : [f.ser, f.saber, f.hacer, f.autoevaluacion]),
+      f.nota ?? 'Pendiente', f.pendiente ? 'Calificación pendiente' : f.aprobado ? 'Aprobado' : 'Reprobado',
+      RIESGO[f.riesgo]?.texto ?? '',
+    ]);
+    const csv = [cab, ...cuerpo].map((fila) => fila.map(celda).join(',')).join('\n');
+    const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8;' }));
     const a = document.createElement('a');
+    const f = reporte.filtros;
     a.href = url;
-    a.download = `reporte_notas_${filtros.gestion}_${filtros.trimestre ? `T${filtros.trimestre}` : 'todos_los_trimestres'}.csv`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+    a.download = `reporte_${f.curso.replace(/\W+/g, '')}_${f.materia.replace(/\W+/g, '_')}_${f.gestion}_${anual ? 'anual' : `T${f.periodo}`}.csv`;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
     URL.revokeObjectURL(url);
   };
 
-  // Filtros dependientes: al elegir un curso solo se ofrecen las materias de su grado
-  const cursoElegido = cursos.find((c) => c.id === filtros.cursoId);
-  const materiasDisponibles = cursoElegido ? materias.filter((m) => nivelesDe(m).includes(cursoElegido.nivel)) : materias;
-  const elegirCurso = (cursoId) => setFiltros((f) => {
-    const curso = cursos.find((c) => c.id === cursoId);
-    const materia = materias.find((m) => m.id === f.materiaId);
-    const sigueValida = !curso || !materia || nivelesDe(materia).includes(curso.nivel);
-    return { ...f, cursoId, materiaId: sigueValida ? f.materiaId : '' };
-  });
-  const hayFiltros = filtros.cursoId || filtros.materiaId || filtros.trimestre;
+  const indicadores = r ? [
+    { icon: Users, texto: 'Estudiantes', valor: r.estudiantes, detalle: r.inactivos ? `${r.inactivos} inactivo(s)` : 'del curso', color: 'var(--ios-blue)' },
+    { icon: Clock3, texto: 'Calificaciones pendientes', valor: r.pendientes, detalle: 'sin nota completa', color: 'var(--ios-secondary)' },
+    { icon: TrendingUp, texto: anual ? 'Promedio anual del curso' : 'Promedio del curso', valor: entero(r.promedio) ?? '—', detalle: `sobre 100 · ${r.conNota} nota(s) completa(s)`, color: 'var(--ios-blue)' },
+    { icon: CheckCircle2, texto: 'Aprobados', valor: r.aprobados, detalle: `con ${umbral} o más`, color: 'var(--ios-green)' },
+    { icon: XCircle, texto: 'Reprobados', valor: r.reprobados, detalle: `menos de ${umbral}`, color: 'var(--ios-red)' },
+    { icon: CalendarCheck, texto: 'Asistencia media', valor: r.asistenciaRegistros ? `${entero(r.asistenciaPromedio)}%` : '—', detalle: r.asistenciaRegistros ? 'de esta materia' : 'Sin registros', color: 'var(--ios-orange)' },
+    { icon: AlertTriangle, texto: 'Riesgo alto (IA)', valor: r.prediccionesDisponibles ? r.riesgoAlto : '—', detalle: 'orientativo', color: 'var(--ios-red)' },
+  ] : [];
 
-  const resumen = reporte?.resumen;
-  const porCurso = reporte?.porCurso || [];
-  const porMateria = reporte?.porMateria || [];
-  const recientes = reporte?.recientes || [];
-
-  const sinPrediccion = resumen?.prediccionesDisponibles === false;
-  const indicadores = [
-    { icon: Users, texto: 'Estudiantes con notas', valor: resumen?.totalEstudiantesConNotas ?? 0, color: 'var(--ios-blue)' },
-    { icon: TrendingUp, texto: 'Promedio general', valor: entero(resumen?.promedioNotas) ?? '—', detalle: 'sobre 100', color: 'var(--ios-blue)' },
-    { icon: CheckCircle2, texto: 'Notas aprobadas', valor: resumen?.aprobados ?? 0, detalle: 'por materia y trimestre', color: 'var(--ios-green)' },
-    { icon: XCircle, texto: 'Notas reprobadas', valor: resumen?.reprobados ?? 0, detalle: 'por materia y trimestre', color: 'var(--ios-red)' },
-    { icon: Clock3, texto: 'Calificaciones pendientes', valor: resumen?.notasPendientes ?? 0, color: 'var(--ios-secondary)' },
-    {
-      icon: CalendarCheck, texto: 'Asistencia media',
-      valor: resumen?.asistenciaRegistros ? `${entero(resumen.asistenciaPromedio) ?? 0}%` : '—',
-      detalle: resumen?.asistenciaRegistros === 0 ? 'Sin registros' : (filtros.trimestre ? `del ${{ 1: '1.er', 2: '2.º', 3: '3.er' }[filtros.trimestre]} trimestre` : 'de la gestión'),
-      color: 'var(--ios-orange)',
-    },
-    { icon: AlertTriangle, texto: 'Estudiantes en riesgo alto', valor: sinPrediccion ? '—' : (resumen?.riesgoAlto ?? 0), detalle: sinPrediccion ? 'Predicción no disponible' : 'Orientativo', color: 'var(--ios-red)' },
-    { icon: BarChart3, texto: 'Notas completas', valor: resumen?.totalNotas ?? 0, detalle: `Aprueba con ${resumen?.umbralAprobacion ?? 51}`, color: '#8B5CF6' },
-  ];
-
-  const cabeceraTabla = (titulos, centrar = () => true) => (
-    <thead>
-      <tr style={{ backgroundColor: 'var(--ios-bg)' }}>
-        {titulos.map((t, i) => (
-          <th key={t} className={`px-4 py-3 text-[10px] font-bold uppercase tracking-wider whitespace-nowrap ${centrar(i) ? 'text-center' : ''}`}
-            style={{ color: 'var(--ios-secondary)' }}>{t}</th>
-        ))}
-      </tr>
-    </thead>
-  );
+  const th = 'px-3 py-2.5 text-[10px] font-bold uppercase tracking-wider whitespace-nowrap';
 
   return (
     <div className="space-y-5">
-      {/* Encabezado */}
-      <div className="ios-card overflow-hidden">
+      {/* Encabezado y filtros obligatorios */}
+      <div className="ios-card">
         <div className="p-5 flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-start gap-3">
-            <span className="w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0"
-              style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-blue)' }}>
+            <span className="w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-blue)' }}>
               <BarChart3 size={20} />
             </span>
             <div>
-              <h2 className="text-[18px] font-extrabold leading-tight" style={{ color: 'var(--ios-label)' }}>Reporte consolidado</h2>
-              <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--ios-secondary)' }}>
-                Notas, aprobación y asistencia por curso, materia y trimestre
-              </p>
+              <h2 className="text-[18px] font-extrabold leading-tight" style={{ color: 'var(--ios-label)' }}>Reportes</h2>
+              <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--ios-secondary)' }}>Notas, aprobación y asistencia de una materia en un curso</p>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={cargarReporte} disabled={loading} className="ios-btn-ghost text-[12px] flex items-center gap-2">
-              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} /> Actualizar
-            </button>
-            <button type="button" onClick={exportarCSV} disabled={loading || exportando || !recientes.length} className="ios-btn-primary text-[12px] flex items-center gap-2"
-              title="Exporta a CSV todas las notas con los filtros elegidos">
-              {exportando ? <Loader2 size={14} className="animate-spin" /> : <FileText size={14} />} {exportando ? 'Exportando…' : 'Exportar notas (CSV)'}
-            </button>
-          </div>
+          <button type="button" onClick={exportarCSV} disabled={!completos || cargando || !filas.length} className="ios-btn-primary text-[12px] flex items-center gap-2"
+            title="Exporta a CSV la tabla del reporte">
+            <FileText size={14} /> Exportar (CSV)
+          </button>
         </div>
-        <div className="px-5 py-4 grid grid-cols-2 lg:grid-cols-4 gap-3 border-t" style={{ borderColor: 'var(--ios-separator-2)', backgroundColor: 'var(--ios-surface-2)' }}>
-          <CampoFiltro etiqueta="Gestión">
-            <select value={filtros.gestion} onChange={(e) => setFiltros((f) => ({ ...f, gestion: e.target.value }))} className="ios-input w-full text-[12px] py-2.5" aria-label="Gestión">
+        <div className="px-5 py-4 grid grid-cols-2 lg:grid-cols-4 gap-3 border-t rounded-b-[inherit]" style={{ borderColor: 'var(--ios-separator-2)', backgroundColor: 'var(--ios-surface-2)' }}>
+          <CampoFiltro etiqueta="Gestión *">
+            <select value={filtros.gestion} onChange={(e) => cambiar('gestion', e.target.value)} className="ios-input w-full text-[12px] py-2.5" aria-label="Gestión">
               {gestiones.map((g) => <option key={g} value={g}>{g}</option>)}
             </select>
           </CampoFiltro>
-          <CampoFiltro etiqueta="Curso">
-            <select value={filtros.cursoId} onChange={(e) => elegirCurso(e.target.value)} className="ios-input w-full text-[12px] py-2.5" aria-label="Curso">
-              <option value="">Todos los cursos</option>
+          <CampoFiltro etiqueta="Curso *">
+            <select value={filtros.cursoId} onChange={(e) => cambiar('cursoId', e.target.value)} className="ios-input w-full text-[12px] py-2.5" aria-label="Curso" disabled={!cursos.length}>
+              <option value="">{cursos.length ? 'Elegir curso…' : 'Sin cursos con asignaciones'}</option>
               {[...new Set(cursos.map((c) => c.nivel))].map((n) => (
                 <optgroup key={n} label={`${n}.º de secundaria`}>
                   {cursos.filter((c) => c.nivel === n).map((c) => <option key={c.id} value={c.id}>{nombreCurso(c)}</option>)}
@@ -248,128 +165,99 @@ export default function DirectorReportes() {
               ))}
             </select>
           </CampoFiltro>
-          <CampoFiltro etiqueta="Materia">
-            <select value={filtros.materiaId} onChange={(e) => setFiltros((f) => ({ ...f, materiaId: e.target.value }))} className="ios-input w-full text-[12px] py-2.5" aria-label="Materia">
-              <option value="">{cursoElegido ? `Todas las de ${cursoElegido.nivel}°` : 'Todas las materias'}</option>
-              {materiasDisponibles.map((m) => (
-                <option key={m.id} value={m.id}>{m.nombre}{cursoElegido ? '' : ` (${nivelesDe(m).map((n) => `${n}°`).join(', ')})`}</option>
-              ))}
+          <CampoFiltro etiqueta="Materia *">
+            <select value={filtros.materiaId} onChange={(e) => cambiar('materiaId', e.target.value)} className="ios-input w-full text-[12px] py-2.5" aria-label="Materia" disabled={!filtros.cursoId}>
+              <option value="">{filtros.cursoId ? 'Elegir materia…' : 'Primero elija el curso'}</option>
+              {materias.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
             </select>
           </CampoFiltro>
-          <CampoFiltro etiqueta="Trimestre">
-            <select value={filtros.trimestre} onChange={(e) => setFiltros((f) => ({ ...f, trimestre: e.target.value }))} className="ios-input w-full text-[12px] py-2.5" aria-label="Trimestre">
-              <option value="">Todos los trimestres</option>
-              <option value="1">1.er trimestre</option>
-              <option value="2">2.º trimestre</option>
-              <option value="3">3.er trimestre</option>
+          <CampoFiltro etiqueta="Trimestre *">
+            <select value={filtros.periodo} onChange={(e) => cambiar('periodo', e.target.value)} className="ios-input w-full text-[12px] py-2.5" aria-label="Trimestre">
+              <option value="">Elegir…</option>
+              {PERIODOS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
             </select>
           </CampoFiltro>
         </div>
-        {hayFiltros && (
-          <div className="px-5 pb-3 -mt-1 text-right" style={{ backgroundColor: 'var(--ios-surface-2)' }}>
-            <button type="button" className="text-[11.5px] font-bold" style={{ color: 'var(--ios-blue)' }}
-              onClick={() => setFiltros((f) => ({ ...f, cursoId: '', materiaId: '', trimestre: '' }))}>
-              Limpiar filtros
-            </button>
-          </div>
-        )}
       </div>
 
       {error && <Aviso>{error}</Aviso>}
 
-      {loading ? <Cargando texto="Cargando reporte…" alto="h-48" /> : !error && (
+      {!completos ? (
+        <EstadoVacio icono={Filter} titulo="Elija los filtros para ver el reporte" texto="Gestión, curso, materia y trimestre (o «Anual») son obligatorios." />
+      ) : cargando ? <Cargando texto="Cargando reporte…" alto="h-48" /> : reporte && !reporte.asignada ? (
+        <EstadoVacio icono={Filter} titulo="Esta materia no está asignada a este curso" texto={`Sin asignación de ${reporte.filtros.materia} en ${reporte.filtros.curso} para la gestión ${reporte.filtros.gestion}.`} />
+      ) : reporte && !error && (
         <>
+          <div className="text-[12px] font-semibold flex flex-wrap gap-x-3 gap-y-1" style={{ color: 'var(--ios-secondary)' }}>
+            <span style={{ color: 'var(--ios-label)' }}>{reporte.filtros.curso} · {reporte.filtros.materia} · {Object.fromEntries(PERIODOS)[filtros.periodo]} · {reporte.filtros.gestion}</span>
+            {reporte.docentes.length > 0 && <span>Docente: {reporte.docentes.join(', ')}</span>}
+          </div>
+
           {/* Indicadores */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
             {indicadores.map(({ icon: Icono, texto, valor, detalle, color }) => (
-              <div key={texto} className="ios-card p-4 flex items-center gap-3">
-                <span className="w-10 h-10 rounded-2xl flex items-center justify-center flex-shrink-0" style={{ color, backgroundColor: tinte(color) }}>
-                  <Icono size={19} />
-                </span>
-                <div className="min-w-0">
-                  <div className="text-[22px] font-extrabold leading-none" style={{ color: 'var(--ios-label)' }}>{valor}</div>
-                  <div className="text-[10px] font-semibold uppercase tracking-wide mt-1 truncate" style={{ color: 'var(--ios-tertiary)' }}>{texto}</div>
-                  {detalle && <div className="text-[10.5px] truncate" style={{ color: 'var(--ios-secondary)' }}>{detalle}</div>}
+              <div key={texto} className="ios-card p-3.5">
+                <div className="flex items-center gap-2">
+                  <span className="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0" style={{ color, backgroundColor: tinte(color) }}><Icono size={16} /></span>
+                  <div className="text-[20px] font-extrabold leading-none" style={{ color: 'var(--ios-label)' }}>{valor}</div>
                 </div>
+                <div className="text-[10px] font-semibold uppercase tracking-wide mt-2 leading-tight" style={{ color: 'var(--ios-tertiary)' }}>{texto}</div>
+                <div className="text-[10.5px] truncate" style={{ color: 'var(--ios-secondary)' }}>{detalle}</div>
               </div>
             ))}
           </div>
 
-          {/* Por curso y por materia */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-            {[
-              { titulo: 'Por curso', icon: School, filas: porCurso, columnas: ['Curso', 'Estudiantes', 'Promedio', 'Notas aprobadas', 'Riesgo alto'] },
-              { titulo: 'Por materia', icon: Library, filas: porMateria, columnas: ['Materia', 'Estudiantes', 'Promedio', 'Notas aprobadas', 'Riesgo alto'] },
-            ].map(({ titulo, icon: Icono, filas, columnas }) => (
-              <div key={titulo} className="ios-card overflow-x-auto p-0">
-                <div className="px-5 pt-4 pb-3 flex items-center gap-2">
-                  <Icono size={16} style={{ color: 'var(--ios-blue)' }} />
-                  <span className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>{titulo}</span>
-                </div>
-                <table className="w-full text-left">
-                  {cabeceraTabla(columnas, (i) => i > 0 && i !== 3)}
-                  <tbody>
-                    {filas.length === 0 ? (
-                      <tr><td colSpan={5} className="px-4 py-8 text-center text-[12px]" style={{ color: 'var(--ios-secondary)' }}>Sin datos con los filtros seleccionados.</td></tr>
-                    ) : filas.map((f) => {
-                      const promedio = f.notasRegistradas ? entero(f.promedio) : null;
-                      return (
-                        <tr key={f.id} style={{ borderTop: '1px solid var(--ios-separator-2)' }}>
-                          <td className="px-4 py-3 text-[12.5px] font-semibold" style={{ color: 'var(--ios-label)' }}>{f.label}</td>
-                          <td className="px-4 py-3 text-center text-[12px]" style={{ color: 'var(--ios-label)' }} title={`${f.notasRegistradas} nota(s) completa(s)`}>{f.estudiantes}</td>
-                          <td className="px-4 py-3 text-center text-[12.5px] font-bold"
-                            style={{ color: promedio === null ? 'var(--ios-tertiary)' : promedio >= (resumen?.umbralAprobacion ?? 51) ? 'var(--ios-green)' : 'var(--ios-red)' }}>
-                            {promedio ?? '—'}
-                          </td>
-                          <td className="px-4 py-3"><BarraAprobacion aprobados={f.aprobados} reprobados={f.reprobados} /></td>
-                          <td className="px-4 py-3 text-center text-[12px] font-semibold" style={{ color: f.riesgoAlto ? 'var(--ios-red)' : 'var(--ios-tertiary)' }}>
-                            {f.riesgoAlto ?? '—'}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            ))}
-          </div>
-
-          {/* Últimas notas registradas */}
+          {/* Tabla por estudiante */}
           <div className="ios-card overflow-x-auto p-0">
-            <div className="px-5 pt-4 pb-3">
-              <div className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>Últimas notas registradas</div>
-              <div className="text-[11px]" style={{ color: 'var(--ios-secondary)' }}>
-                Las {recientes.length} más recientes de {reporte?.totalNotasFiltro ?? recientes.length} con estos filtros · el CSV incluye todas
-              </div>
-            </div>
             <table className="w-full text-left">
-              {cabeceraTabla(['Estudiante', 'Curso', 'Materia', 'Trim.', 'Ser /10', 'Saber /45', 'Hacer /40', 'Autoev. /5', 'Total', 'Estado', 'Fecha'], (i) => i >= 3)}
+              <thead>
+                <tr style={{ backgroundColor: 'var(--ios-bg)', color: 'var(--ios-secondary)' }}>
+                  <th className={th}>Estudiante</th>
+                  {(anual ? ['T1', 'T2', 'T3', 'Anual'] : ['Ser /10', 'Saber /45', 'Hacer /40', 'Autoev. /5', 'Total']).map((t) => <th key={t} className={`${th} text-center`}>{t}</th>)}
+                  <th className={`${th} text-center`}>Estado</th>
+                  <th className={`${th} text-center`}>Riesgo (IA)</th>
+                </tr>
+              </thead>
               <tbody>
-                {recientes.length === 0 ? (
-                  <tr><td colSpan="11" className="px-4 py-10 text-center text-[12px]" style={{ color: 'var(--ios-secondary)' }}>No hay notas registradas con los filtros seleccionados.</td></tr>
-                ) : recientes.map((r) => (
-                  <tr key={r.id} style={{ borderTop: '1px solid var(--ios-separator-2)' }}>
-                    <td className="px-4 py-2.5 text-[12px] font-semibold" style={{ color: 'var(--ios-label)' }}>
-                      {r.estudiante}
-                      {r.activo === false && <span className="ios-badge ios-badge-neutral ml-1.5" title="Estudiante desactivado: su nota queda congelada">Inactivo</span>}
-                    </td>
-                    <td className="px-4 py-2.5 text-[12px] whitespace-nowrap" style={{ color: 'var(--ios-secondary)' }}>{r.curso}</td>
-                    <td className="px-4 py-2.5 text-[12px]" style={{ color: 'var(--ios-label)' }}>{r.materia}</td>
-                    <td className="px-4 py-2.5 text-center text-[12px]">{r.trimestre}</td>
-                    {[r.ser, r.saber, r.hacer, r.autoevaluacion].map((v, i) => (
-                      <td key={i} className="px-2 py-2.5 text-center text-[12px]" style={{ color: v === null || v === undefined ? 'var(--ios-tertiary)' : 'var(--ios-label)' }}>{v ?? 'Pend.'}</td>
-                    ))}
-                    <td className="px-4 py-2.5 text-center text-[13px] font-extrabold"
-                      style={{ color: r.total === null || r.total === undefined ? 'var(--ios-tertiary)' : r.aprobado ? 'var(--ios-green)' : 'var(--ios-red)' }}>
-                      {r.total ?? '—'}
-                    </td>
-                    <td className="px-4 py-2.5 text-center"><PastillaNota r={r} /></td>
-                    <td className="px-4 py-2.5 text-center text-[12px] whitespace-nowrap" style={{ color: 'var(--ios-secondary)' }}>{formatDate(r.creadoEn)}</td>
-                  </tr>
-                ))}
+                {filas.length === 0 ? (
+                  <tr><td colSpan={9} className="px-4 py-10 text-center text-[12px]" style={{ color: 'var(--ios-secondary)' }}>No hay estudiantes en este curso.</td></tr>
+                ) : filas.map((f) => {
+                  const valores = anual ? [f.t1, f.t2, f.t3] : [f.ser, f.saber, f.hacer, f.autoevaluacion];
+                  const colorNota = f.pendiente ? 'var(--ios-tertiary)' : f.aprobado ? 'var(--ios-green)' : 'var(--ios-red)';
+                  return (
+                    <tr key={f.estudianteId} style={{ borderTop: '1px solid var(--ios-separator-2)', opacity: f.activo ? 1 : 0.7 }}>
+                      <td className="px-3 py-2.5 text-[12px] font-semibold" style={{ color: 'var(--ios-label)' }}>
+                        {f.estudiante}
+                        {!f.activo && <span className="ios-badge ios-badge-neutral ml-1.5" title="Estudiante desactivado: su nota queda congelada">Inactivo</span>}
+                      </td>
+                      {valores.map((v, i) => (
+                        <td key={i} className="px-3 py-2.5 text-center text-[12px] tabular-nums"
+                          style={{ color: v === null ? 'var(--ios-tertiary)' : anual && v < umbral ? 'var(--ios-red)' : 'var(--ios-label)' }}>{v ?? 'Pend.'}</td>
+                      ))}
+                      <td className="px-3 py-2.5 text-center text-[13px] font-extrabold tabular-nums" style={{ color: colorNota }}>{f.nota ?? '—'}</td>
+                      <td className="px-3 py-2.5 text-center">
+                        {f.pendiente ? <Pastilla color="var(--ios-secondary)">Pendiente</Pastilla> : <Pastilla color={colorNota}>{f.aprobado ? 'Aprobado' : 'Reprobado'}</Pastilla>}
+                      </td>
+                      <td className="px-3 py-2.5 text-center">
+                        {RIESGO[f.riesgo] ? <Pastilla color={RIESGO[f.riesgo].color}>{RIESGO[f.riesgo].texto}</Pastilla> : <span className="text-[11px]" style={{ color: 'var(--ios-tertiary)' }}>—</span>}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
+
+          <Desplegable icono={Info} titulo="¿Cómo se calculan los indicadores?" resumen="Estudiantes, pendientes, promedio y nota anual">
+            <ul className="pt-3 space-y-1.5 text-[12px] leading-relaxed list-disc pl-5" style={{ color: 'var(--ios-secondary)' }}>
+              <li><strong style={{ color: 'var(--ios-label)' }}>Estudiantes:</strong> los activos del curso, más los desactivados que tienen nota en esta materia (su nota queda congelada).</li>
+              <li><strong style={{ color: 'var(--ios-label)' }}>Calificaciones pendientes:</strong> estudiantes sin nota completa en el período (falta alguna casilla, componente o la autoevaluación). En «Anual», basta que falte un trimestre.</li>
+              <li><strong style={{ color: 'var(--ios-label)' }}>Promedio del curso:</strong> promedio de las notas completas de esta tabla (las pendientes no cuentan), redondeado a entero. Es del curso, no de un estudiante.</li>
+              <li><strong style={{ color: 'var(--ios-label)' }}>Nota anual:</strong> promedio de T1, T2 y T3 redondeado (0,5 sube); solo si los tres están completos.</li>
+              <li><strong style={{ color: 'var(--ios-label)' }}>Asistencia media:</strong> clases con presente, atraso o licencia sobre las registradas en esta materia; solo la falta resta.</li>
+              <li><strong style={{ color: 'var(--ios-label)' }}>Riesgo (IA):</strong> última predicción del modelo para el estudiante. Es orientativa.</li>
+            </ul>
+          </Desplegable>
         </>
       )}
     </div>
