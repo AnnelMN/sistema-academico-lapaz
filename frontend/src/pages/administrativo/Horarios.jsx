@@ -10,6 +10,7 @@ import { DIAS_SEMANA } from '../../utils/horario';
 import {
   PERIODOS, RECREO, MAX_PERIODOS_BLOQUE, finDe, cruzaRecreo, seSolapan, ordinal, horasDe,
 } from '../../utils/periodos';
+import SelectorBuscable from '../../components/ui/SelectorBuscable';
 import CuadriculaSemanal from '../../components/horario/CuadriculaSemanal';
 import BarraCarga from '../../components/carga/BarraCarga';
 import AlertasCarga from '../../components/carga/AlertasCarga';
@@ -166,10 +167,22 @@ export default function Horarios() {
     ? (cargaElegido.excepcion ? cargaElegido.maximoMes : (cargaElegido.autorizadaMes ?? cargaElegido.maximoMes))
     : null;
   const proyeccionExcede = proyectadaMes !== null && (proyectadaMes > limiteProyeccion || proyectadaMes > cargaElegido.maximoMes);
-  const etiquetaDocente = (d) => {
-    const r = cargaDe(d.id);
-    return r ? `${d.usuario?.nombre} · ${r.programadaMes}/${r.autorizadaMes ?? '—'} h/mes` : d.usuario?.nombre;
-  };
+  // Opciones del selector de docente: primero quienes dictan la materia elegida
+  const materiaElegida = (editando || antigua)?.materia?.id || form.materiaId;
+  const nombreMateriaElegida = materias.find((m) => m.id === materiaElegida)?.nombre;
+  const opcionesDocentes = docentes
+    .map((d) => {
+      const r = cargaDe(d.id);
+      const dicta = (d.materiasIds || []).includes(materiaElegida);
+      return {
+        valor: d.id,
+        etiqueta: d.usuario?.nombre,
+        detalle: [r ? `${r.programadaMes}/${r.autorizadaMes ?? '—'} h/mes` : null, d.especialidad].filter(Boolean).join(' · '),
+        grupo: dicta ? `Dictan ${nombreMateriaElegida || 'la materia'}` : 'Otros docentes',
+        dicta,
+      };
+    })
+    .sort((a, b) => Number(b.dicta) - Number(a.dicta) || a.etiqueta.localeCompare(b.etiqueta));
 
   const guardar = async (e) => {
     e.preventDefault();
@@ -264,8 +277,12 @@ export default function Horarios() {
         <div className="px-5 py-4 flex flex-wrap gap-3 items-end border-t" style={{ borderColor: 'var(--ios-separator-2)', backgroundColor: 'var(--ios-surface-2)' }}>
           <div className="w-44">
             <label className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Curso y paralelo</label>
-            <select value={cursoId} onChange={(e) => setCursoId(e.target.value)} className="ios-input w-full text-[12px]" disabled={!cursos.length}>
-              {cursos.map((c) => <option key={c.id} value={c.id}>{nombreCurso(c)}</option>)}
+            <select value={cursoId} onChange={(e) => setCursoId(e.target.value)} className="ios-input w-full text-[12px] py-2.5" disabled={!cursos.length} aria-label="Curso y paralelo">
+              {[...new Set(cursos.map((c) => c.nivel))].sort((a, b) => a - b).map((n) => (
+                <optgroup key={n} label={`${n}.º de secundaria`}>
+                  {cursos.filter((c) => c.nivel === n).sort((a, b) => a.paralelo.localeCompare(b.paralelo)).map((c) => <option key={c.id} value={c.id}>{nombreCurso(c)}</option>)}
+                </optgroup>
+              ))}
             </select>
           </div>
           {horarioActual && (
@@ -458,10 +475,14 @@ export default function Horarios() {
                   {antigua ? (
                     <div className="ios-input text-[12px] font-semibold" style={{ color: 'var(--ios-label)' }}>{antigua.docente.nombre}</div>
                   ) : (
-                    <select id="docente-horario" value={form.docenteId} onChange={(e) => { setForm((f) => ({ ...f, docenteId: e.target.value })); setErrorForm(''); }} className="ios-input w-full text-[12px]">
-                      <option value="">Elegir docente…</option>
-                      {docentes.map((d) => <option key={d.id} value={d.id}>{etiquetaDocente(d)}</option>)}
-                    </select>
+                    <SelectorBuscable
+                      id="docente-horario"
+                      etiqueta="Docente"
+                      opciones={opcionesDocentes}
+                      valor={form.docenteId}
+                      onCambiar={(id) => { setForm((f) => ({ ...f, docenteId: id })); setErrorForm(''); }}
+                      placeholder="Buscar docente…"
+                    />
                   )}
                   {editando && <div className="text-[10.5px] mt-1" style={{ color: 'var(--ios-tertiary)' }}>Cambiarlo aplica a todos los períodos de la materia en el curso</div>}
                 </div>

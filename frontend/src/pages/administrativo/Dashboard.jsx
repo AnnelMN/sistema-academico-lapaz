@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   Loader2, School, Library, Users, CalendarDays, AlertCircle, CheckCircle2, ArrowRight, Clock,
 } from 'lucide-react';
-import { getCursos, getMaterias, getDocentes, getProgramaciones } from '../../services/academico.service';
+import { getCursos, getMaterias, getDocentes, getProgramaciones, getGestionesAcademicas } from '../../services/academico.service';
 import { useAuth } from '../../context/AuthContext';
 import BienvenidaPanel from '../../components/panel/BienvenidaPanel';
 
@@ -40,7 +40,12 @@ const AdminDashboard = () => {
 
   useEffect(() => {
     let vigente = true;
-    Promise.all([getCursos(), getMaterias(), getDocentes(), getProgramaciones()])
+    // Solo las asignaciones de la gestión actual (o de la más reciente con horarios)
+    const asignaciones = getGestionesAcademicas().then((g) => {
+      const gestion = g.gestiones?.includes(g.actual) ? g.actual : (g.gestiones?.[0] ?? g.actual);
+      return getProgramaciones(null, gestion);
+    });
+    Promise.all([getCursos(), getMaterias(), getDocentes(), asignaciones])
       .then(([cursos, materias, docentes, programaciones]) => {
         if (!vigente) return;
         setDatos({
@@ -51,7 +56,6 @@ const AdminDashboard = () => {
         });
       })
       .catch((err) => {
-        console.error('Error cargando dashboard administrativo:', err);
         if (vigente) setError(err.response?.data?.error || 'No se pudo cargar el panel administrativo');
       });
     return () => { vigente = false; };

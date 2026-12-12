@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
+import Buscador from '../../components/ui/Buscador';
+import { coincide } from '../../utils/texto';
 import {
   Plus, Minus, Search, Library, Clock, Edit2, X, Loader2, CheckCircle, AlertCircle, CalendarClock, Lock, BookOpen,
 } from 'lucide-react';
@@ -63,8 +65,7 @@ export default function Materias() {
   }, [aviso]);
 
   const filtradas = useMemo(() => {
-    const q = normalizar(busqueda);
-    return materias.filter((m) => (filtroNivel === null || nivelesDe(m).includes(filtroNivel)) && (!q || normalizar(m.nombre).includes(q)));
+    return materias.filter((m) => (filtroNivel === null || nivelesDe(m).includes(filtroNivel)) && coincide(busqueda, m.nombre));
   }, [materias, filtroNivel, busqueda]);
 
   const grupos = useMemo(() => {
@@ -211,17 +212,7 @@ export default function Materias() {
 
           {/* Buscador y filtro */}
           <div className="ios-card p-4 space-y-3">
-            <div className="relative">
-              <input
-                type="search"
-                value={busqueda}
-                onChange={(e) => setBusqueda(e.target.value)}
-                placeholder="Buscar materia: matemáticas, física…"
-                className="ios-input pl-10"
-                aria-label="Buscar materia"
-              />
-              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2" style={{ color: 'var(--ios-tertiary)' }} />
-            </div>
+            <Buscador valor={busqueda} onCambiar={setBusqueda} placeholder="Buscar materia: matemáticas, física…" etiqueta="Buscar materia" />
             <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filtrar por nivel">
               {[null, ...NIVELES].map((n) => {
                 const activo = filtroNivel === n;

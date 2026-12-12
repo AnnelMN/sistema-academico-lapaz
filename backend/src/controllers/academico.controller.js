@@ -82,21 +82,17 @@ const updateCurso = async (req, res) => {
 // DOCENTES
 const getDocentes = async (req, res) => {
   try {
-    // Obtenemos los docentes junto con sus datos de usuario
+    // Solo docentes activos (filtrado en la base de datos), por nombre, con las materias
+    // que dictan: los formularios proponen primero a quienes dictan la materia elegida
     const docentes = await prisma.docente.findMany({
+      where: { usuario: { activo: true } },
       include: {
-        usuario: {
-          select: {
-            nombre: true,
-            email: true,
-            activo: true
-          }
-        }
-      }
+        usuario: { select: { nombre: true, email: true, activo: true } },
+        especialidades: { select: { materiaId: true } },
+      },
+      orderBy: { usuario: { nombre: 'asc' } },
     });
-    // Filtramos solo los activos
-    const docentesActivos = docentes.filter(d => d.usuario.activo);
-    res.json(docentesActivos);
+    res.json(docentes.map(({ especialidades, ...d }) => ({ ...d, materiasIds: especialidades.map((e) => e.materiaId) })));
   } catch (error) {
     console.error('Error fetching docentes:', error);
     res.status(500).json({ error: 'Server error' });

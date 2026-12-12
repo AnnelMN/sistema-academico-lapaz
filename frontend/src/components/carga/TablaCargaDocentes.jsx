@@ -3,13 +3,23 @@ import { ChevronDown, Users } from 'lucide-react';
 import BarraCarga from './BarraCarga';
 import AlertasCarga from './AlertasCarga';
 import { ESTADOS_CARGA, tinte } from '../../utils/cargaHoraria';
+import Buscador from '../ui/Buscador';
+import Paginacion from '../ui/Paginacion';
+import usePaginacion from '../../hooks/usePaginacion';
+import { coincide } from '../../utils/texto';
 
 // Carga horaria de los docentes activos: programada, autorizada y disponible.
 // Se usa en Horarios (Administrativo) y en Ajustes → Carga horaria (Director).
 export default function TablaCargaDocentes({ docentes = [], parametros, titulo = 'Carga horaria de los docentes', abiertoInicial = false }) {
   const [abierto, setAbierto] = useState(abiertoInicial);
   const [expandido, setExpandido] = useState(null);
+  const [busqueda, setBusqueda] = useState('');
+  const [estado, setEstado] = useState('');
   const conAlerta = docentes.filter((d) => d.alertas.some((a) => a.nivel === 'peligro')).length;
+  // Con 70 docentes: buscador, filtro por estado y 15 por página
+  const filtrados = docentes.filter((d) => (!estado || d.estado === estado) && coincide(busqueda, d.nombre));
+  const paginacion = usePaginacion(filtrados, 15, `${busqueda}|${estado}`);
+  const estados = [...new Set(docentes.map((d) => d.estado))].filter((k) => ESTADOS_CARGA[k]);
 
   return (
     <div className="ios-card overflow-hidden">
@@ -38,7 +48,19 @@ export default function TablaCargaDocentes({ docentes = [], parametros, titulo =
       {abierto && (
         <div className="px-5 pb-5 space-y-2">
           {!docentes.length && <p className="text-[12px]" style={{ color: 'var(--ios-secondary)' }}>No hay docentes activos.</p>}
-          {docentes.map((d) => {
+          {docentes.length > 8 && (
+            <div className="flex flex-col sm:flex-row gap-2 pb-1">
+              <Buscador className="flex-1" valor={busqueda} onCambiar={setBusqueda} placeholder="Buscar docente…" etiqueta="Buscar docente" />
+              <select value={estado} onChange={(e) => setEstado(e.target.value)} className="ios-input sm:w-48 text-[12px] py-2.5" aria-label="Filtrar por estado de carga">
+                <option value="">Todos los estados</option>
+                {estados.map((k) => <option key={k} value={k}>{ESTADOS_CARGA[k].texto}</option>)}
+              </select>
+            </div>
+          )}
+          {docentes.length > 0 && !filtrados.length && (
+            <p className="text-[12px] py-2" style={{ color: 'var(--ios-secondary)' }}>Ningún docente coincide con la búsqueda.</p>
+          )}
+          {paginacion.visibles.map((d) => {
             const e = ESTADOS_CARGA[d.estado] || ESTADOS_CARGA.DENTRO;
             const ver = expandido === d.docenteId;
             return (
@@ -58,6 +80,7 @@ export default function TablaCargaDocentes({ docentes = [], parametros, titulo =
               </div>
             );
           })}
+          <Paginacion className="pt-2" pagina={paginacion.pagina} porPagina={paginacion.porPagina} total={paginacion.total} onCambiar={paginacion.setPagina} />
         </div>
       )}
     </div>
