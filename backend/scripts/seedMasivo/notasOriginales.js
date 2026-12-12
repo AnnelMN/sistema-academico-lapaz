@@ -100,6 +100,9 @@ async function cargar() {
     console.log(`   + asignación simulada: ${m.nombre} (docente ficticio de 3.º ${modelo.curso.paralelo})`);
   }
 
+  // 1b) Docentes ORIGINALES activos: reciben las materias simuladas de 3.º A que ya dictan en otro curso
+  await asignarDocentesOriginales(asignaciones, curso.id, manifiesto);
+
   // 2) Perfil de cada estudiante activo (datos para el generador determinista)
   const ids = materias.map((m) => m.id);
   const ests = activos.map((e, i) => {
@@ -175,6 +178,36 @@ async function cargar() {
     console.log(`   ⚠ ${nuevos.length} avisos encolados durante la carga: CANCELADOS (no se envían)`);
   } else console.log('   Avisos nuevos a tutores: 0');
   await estado();
+}
+
+// Pedido de la usuaria (2026-12-12): los docentes originales activos ven en su panel 3.º A
+// con las notas simuladas de SUS materias (las que ya dictan en otro curso). Solo se
+// traspasan asignaciones SIMULADAS (las borra --limpiar); el historial simulado de
+// esas materias (calificaciones y auditoría) pasa a nombre del docente original.
+async function asignarDocentesOriginales(asignaciones, cursoId, manifiesto) {
+  const originales = await prisma.materiaProgramada.findMany({
+    where: { gestion: GESTION, cursoId: { not: cursoId }, docente: { usuario: { activo: true, email: { not: { endsWith: `@${DOMINIO}` } } } } },
+    select: { materiaId: true, docenteId: true, docente: { select: { usuario: { select: { id: true, nombre: true } } } } },
+    orderBy: { id: 'asc' },
+  });
+  const porMateria = new Map();
+  for (const o of originales) if (!porMateria.has(o.materiaId)) porMateria.set(o.materiaId, o);
+  manifiesto.docentesOriginales = manifiesto.docentesOriginales || {};
+  for (const a of asignaciones.filter((x) => x.simulada)) {
+    const o = porMateria.get(a.materiaId);
+    if (!o || o.docente.usuario.id === a.docenteUsuarioId) continue;
+    const anterior = a.docenteUsuarioId;
+    await prisma.$transaction(async (tx) => {
+      await tx.materiaProgramada.update({ where: { id: a.id }, data: { docenteId: o.docenteId } });
+      await tx.calificacionCasilla.updateMany({ where: { casilla: { materiaProgramadaId: a.id }, registradoPorId: anterior }, data: { registradoPorId: o.docente.usuario.id } });
+      await tx.$executeRaw`UPDATE auditoria_cambios SET "usuarioId" = ${o.docente.usuario.id}
+        WHERE "materiaProgramadaId" = ${a.id} AND "usuarioId" = ${anterior} AND "valorNuevo"->>'origen' = ${ORIGEN}`;
+    });
+    a.docenteUsuarioId = o.docente.usuario.id;
+    manifiesto.docentesOriginales[a.id] = o.docenteId;
+    guardarManifiesto(manifiesto);
+    console.log(`   → ${a.codigo} de 3.º A asignada al docente original ${o.docente.usuario.nombre.split(' ')[0].slice(0, 3)}…`);
+  }
 }
 
 async function predicciones(ests, materiaProgramadaId, manifiesto) {
