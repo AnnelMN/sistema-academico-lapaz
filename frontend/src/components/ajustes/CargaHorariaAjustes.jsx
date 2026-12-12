@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import configuracionService from '../../services/configuracion.service';
 import TablaCargaDocentes from '../carga/TablaCargaDocentes';
+import Desplegable from '../ui/Desplegable';
 import { tinte } from '../../utils/cargaHoraria';
 
 // Ajustes del Director → Carga horaria docente (prisma/sql/017):
@@ -14,6 +15,7 @@ import { tinte } from '../../utils/cargaHoraria';
 // Los excesos nunca bloquean: el sistema solo avisa.
 
 const NIVELES = [1, 2, 3, 4, 5, 6];
+const MAX_SEMANA = 40; // 5 días × 8 períodos: lo máximo que cabe en la semana de un paralelo
 const etiqueta = 'block text-[10px] font-bold uppercase tracking-wider mb-1';
 const EXC_VACIA = { docenteId: '', horasMaximas: '', motivo: '', documento: '', desde: '', hasta: '' };
 
@@ -103,6 +105,14 @@ export default function CargaHorariaAjustes() {
     }
     return lista;
   }, [datos, curricular, norma]);
+  // Total de períodos por semana de UN paralelo de cada grado (lo que se está editando)
+  const totalesGrado = useMemo(() => {
+    const t = Object.fromEntries(NIVELES.map((n) => [n, 0]));
+    if (!datos) return t;
+    for (const m of datos.materias) for (const n of m.niveles) t[n] += Number(curricular[`${m.id}:${n}`]) || 0;
+    return t;
+  }, [datos, curricular]);
+  const gradosExcedidos = NIVELES.filter((n) => totalesGrado[n] > MAX_SEMANA);
   const curricularInvalida = cambiosCurricular.some((c) => !/^\d+$/.test(String(c.periodosSemana).trim()) || Number(c.periodosSemana) > 40);
   const usaValoresBase = datos?.materias.some((m) => m.niveles.some((n) => m.porNivel[n].base));
 
@@ -212,10 +222,12 @@ export default function CargaHorariaAjustes() {
       </div>
 
       {/* 1. Parámetros */}
-      <div className="ios-card p-5 space-y-4">
-        <Encabezado icono={ShieldCheck} titulo={`Límites de carga · ${gestion}`}>
+      <Desplegable icono={ShieldCheck} titulo={`Límites de carga · ${gestion}`}
+        resumen={`${p.horasReglamentarias} h/mes reglamentarias · máximo ${p.horasMaximas} h/mes · mes de ${semanas} semanas${p.vigenciaVerificada ? '' : ' · sin verificar'}`}>
+        <div className="space-y-4 pt-3">
+        <p className="text-[12px]" style={{ color: 'var(--ios-secondary)' }}>
           1 período (40 o 35 min) = 1 hora pedagógica · horas/mes = períodos por semana × {semanas} semanas (lunes a viernes).
-        </Encabezado>
+        </p>
 
         {!p.vigenciaVerificada && (
           <div className="p-3 rounded-xl flex items-start gap-2 text-[12px] font-semibold" style={{ color: 'var(--ios-orange)', backgroundColor: tinte('var(--ios-orange)') }}>
@@ -263,14 +275,32 @@ export default function CargaHorariaAjustes() {
             {guardando === 'param' ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Guardar límites
           </button>
         </div>
-      </div>
+        </div>
+      </Desplegable>
 
       {/* 2. Carga curricular */}
-      <div className="ios-card p-5 space-y-4">
-        <Encabezado icono={BookOpenCheck} titulo={`Carga curricular · ${gestion}`} color="var(--ios-green)">
-          Períodos por semana que recibe CADA PARALELO de un grado en la materia. No es la carga de un docente ni la suma de 1.º a 6.º:
+      <Desplegable icono={BookOpenCheck} titulo={`Carga curricular · ${gestion}`}
+        resumen="Períodos por semana que recibe cada paralelo, por materia y grado"
+        extra={gradosExcedidos.length > 0 && (
+          <span className="text-[11px] font-bold px-2.5 py-1 rounded-full" style={{ color: 'var(--ios-red)', backgroundColor: tinte('var(--ios-red)') }}>
+            Revisar unidades
+          </span>
+        )}>
+        <div className="space-y-4 pt-3">
+        <p className="text-[12px]" style={{ color: 'var(--ios-secondary)' }}>
+          Períodos por semana que recibe CADA PARALELO de un grado en la materia (no horas al mes). No es la carga de un docente ni la suma de 1.º a 6.º:
           un docente con tres paralelos de 3.º suma los períodos de los tres.
-        </Encabezado>
+        </p>
+        {gradosExcedidos.length > 0 && (
+          <div className="p-3 rounded-xl flex items-start gap-2 text-[12px] font-semibold" style={{ color: 'var(--ios-red)', backgroundColor: 'var(--ios-red-light)' }}>
+            <AlertTriangle size={15} className="flex-shrink-0 mt-0.5" />
+            <span>
+              {gradosExcedidos.map((n) => `${n}.º`).join(', ')} suma(n) más de {MAX_SEMANA} períodos por semana (una semana tiene {MAX_SEMANA}).
+              Probablemente se ingresaron horas al mes: divídalas entre {semanas} (p. ej., 20 h/mes = 5 períodos por semana).
+              Mientras tanto, todas las asignaciones aparecen con «faltan períodos».
+            </span>
+          </div>
+        )}
 
         {usaValoresBase && (
           <div className="p-3 rounded-xl flex items-start gap-2 text-[11.5px] font-semibold" style={{ color: 'var(--ios-secondary)', backgroundColor: 'var(--ios-bg)' }}>
@@ -308,6 +338,20 @@ export default function CargaHorariaAjustes() {
                 </tr>
               ))}
             </tbody>
+            <tfoot>
+              <tr style={{ borderTop: '2px solid var(--ios-separator)' }}>
+                <th scope="row" className="px-2 py-2 text-left text-[10.5px] font-bold uppercase tracking-wider" style={{ color: 'var(--ios-secondary)' }}>
+                  Total por paralelo (máx. {MAX_SEMANA})
+                </th>
+                {NIVELES.map((n) => (
+                  <td key={n} className="px-1 py-2 text-center text-[12px] font-extrabold tabular-nums"
+                    style={{ color: totalesGrado[n] > MAX_SEMANA ? 'var(--ios-red)' : 'var(--ios-label)' }}
+                    title={`${totalesGrado[n]} períodos por semana ≈ ${totalesGrado[n] * semanas} h/mes`}>
+                    {totalesGrado[n] || '—'}
+                  </td>
+                ))}
+              </tr>
+            </tfoot>
           </table>
         </div>
 
@@ -331,13 +375,17 @@ export default function CargaHorariaAjustes() {
         </div>
         {curricularInvalida && <p className="text-[11.5px] font-semibold" style={{ color: 'var(--ios-red)' }}>Cada valor debe ser un entero de 0 a 40.</p>}
         <Aviso aviso={avisos.curr} />
-      </div>
+        </div>
+      </Desplegable>
 
       {/* 3. Excepciones */}
-      <div className="ios-card p-5 space-y-4">
-        <Encabezado icono={ShieldCheck} titulo={`Excepciones autorizadas · ${gestion}`} color="#8B5CF6">
-          Máximo de horas al mes autorizado para un docente, con su motivo y respaldo. Mientras esté vigente, su exceso se muestra como autorizado.
-        </Encabezado>
+      <Desplegable icono={ShieldCheck} titulo={`Excepciones autorizadas · ${gestion}`}
+        resumen={`${vigentes.length} vigente(s) de ${datos.excepciones.length} registrada(s) · máximo de horas autorizado a un docente concreto`}>
+        <div className="space-y-4 pt-3">
+        <p className="text-[12px]" style={{ color: 'var(--ios-secondary)' }}>
+          Permite a UN docente superar el límite de la gestión (por ejemplo, por cubrir una licencia), con motivo, respaldo y fechas.
+          Mientras esté vigente, su exceso se muestra como autorizado. No se borran: se anulan y quedan en el historial.
+        </p>
 
         {datos.excepciones.length > 0 ? (
           <ul className="space-y-2">
@@ -424,10 +472,11 @@ export default function CargaHorariaAjustes() {
         {vigentes.length > 0 && (
           <p className="text-[11px]" style={{ color: 'var(--ios-tertiary)' }}>{vigentes.length} excepción(es) vigente(s) hoy.</p>
         )}
-      </div>
+        </div>
+      </Desplegable>
 
       {/* 4. Resumen de docentes */}
-      <TablaCargaDocentes docentes={datos.docentes} parametros={datos.parametros} titulo={`Carga de los docentes · ${gestion}`} abiertoInicial />
+      <TablaCargaDocentes docentes={datos.docentes} parametros={datos.parametros} titulo={`Carga de los docentes · ${gestion}`} abiertoInicial detallada />
     </div>
   );
 }

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarClock, School, Users, UserX, Eye } from 'lucide-react';
+import { CalendarClock, School, Users, UserX, Eye, ListOrdered } from 'lucide-react';
 import { getProgramaciones, getHorarioCurso, getGestionesAcademicas } from '../../services/academico.service';
 import SelectorBuscable from '../../components/ui/SelectorBuscable';
+import Desplegable from '../../components/ui/Desplegable';
 import { Aviso, CampoFiltro, Cargando, EstadoVacio } from '../../components/ui/Estados';
 import { DIAS_SEMANA } from '../../utils/horario';
 import { itemsDeAsignaciones, ordinal, finDe, horasDe } from '../../utils/periodos';
@@ -200,45 +201,55 @@ export default function DirectorHorarios() {
             <CuadriculaSemanal items={items} jornada={jornadaCurso} />
           </div>
 
-          {/* Lista del curso */}
-          <div className="ios-card overflow-x-auto p-0">
-            <div className="px-5 pt-4 pb-2 text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>Detalle de clases</div>
-            <table className="w-full text-left">
-              <thead>
-                <tr style={{ backgroundColor: 'var(--ios-bg)' }}>
-                  {['Día y hora', 'Materia', porDocente ? 'Curso' : 'Docente'].map((t) => (
-                    <th key={t} className="px-5 py-2.5 text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--ios-secondary)' }}>{t}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {[...items].sort((x, y) => ordenItem(x).localeCompare(ordenItem(y))).map((i) => (
-                  <tr key={i.id} style={{ borderTop: '1px solid var(--ios-separator-2)', opacity: i.inactivo ? 0.6 : 1 }}>
-                    <td className="px-5 py-2.5 text-[12px] font-semibold whitespace-nowrap" style={{ color: 'var(--ios-label)' }}>
-                      {i.dia} · {ordinal(i.periodoInicio)}{i.cantidad > 1 ? `–${ordinal(finDe(i.periodoInicio, i.cantidad))}` : ''} período
-                      <span className="block text-[10.5px] font-medium" style={{ color: 'var(--ios-tertiary)' }}>{horasDe(i.periodoInicio, i.cantidad)}</span>
-                    </td>
-                    <td className="px-5 py-2.5 text-[12px]" style={{ color: 'var(--ios-label)' }}>{i.titulo}</td>
-                    <td className="px-5 py-2.5 text-[12px]" style={{ color: 'var(--ios-label)' }}>
-                      {i.detalle}
-                    </td>
-                  </tr>
-                ))}
-                {sinPeriodos.map((p) => (
-                  <tr key={p.id} style={{ borderTop: '1px solid var(--ios-separator-2)', opacity: 0.75 }}>
-                    <td className="px-5 py-2.5 text-[12px] whitespace-nowrap" style={{ color: 'var(--ios-tertiary)' }}>
-                      Horario anterior: {p.horario || 'sin horario'}
-                    </td>
-                    <td className="px-5 py-2.5 text-[12px]" style={{ color: 'var(--ios-label)' }}>{p.materia?.nombre}</td>
-                    <td className="px-5 py-2.5 text-[12px]" style={{ color: 'var(--ios-label)' }}>
-                      {porDocente ? nombreCurso(p.curso) : (p.docente?.usuario?.nombre || 'Sin docente')}
-                      <span className="ios-badge ios-badge-neutral ml-2" title="Registrada con el horario anterior: el Administrativo puede asignarle períodos">Sin períodos</span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          {/* Detalle: compacto y cerrado (la cuadrícula ya muestra lo mismo); destaca las materias sin períodos */}
+          <Desplegable icono={ListOrdered} titulo="Detalle de clases"
+            resumen={`${items.length} bloque(s) en el horario${sinPeriodos.length ? ` · ${sinPeriodos.length} materia(s) sin períodos asignados` : ''}`}
+            extra={sinPeriodos.length > 0 && (
+              <span className="text-[11px] font-bold px-2.5 py-1 rounded-full" style={{ color: 'var(--ios-orange)', backgroundColor: tinte('var(--ios-orange)') }}>
+                {sinPeriodos.length} sin períodos
+              </span>
+            )}>
+            <div className="pt-3 space-y-3">
+              {sinPeriodos.length > 0 && (
+                <div className="p-3 rounded-xl text-[12px]" style={{ backgroundColor: tinte('var(--ios-orange)', 9) }}>
+                  <div className="font-bold mb-1" style={{ color: 'var(--ios-orange)' }}>Asignadas sin períodos en el horario (no aparecen en la cuadrícula)</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {sinPeriodos.map((p) => (
+                      <span key={p.id} className="px-2 py-1 rounded-lg text-[11.5px]" style={{ backgroundColor: 'var(--ios-surface)', color: 'var(--ios-label)' }}
+                        title="El Administrativo puede asignarle períodos en Horarios">
+                        <strong>{p.materia?.nombre}</strong> · {porDocente ? nombreCurso(p.curso) : (p.docente?.usuario?.nombre?.split(' ').slice(0, 2).join(' ') || 'Sin docente')}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3">
+                {DIAS_SEMANA.map((dia) => {
+                  const delDia = items.filter((i) => i.dia === dia).sort((x, y) => ordenItem(x).localeCompare(ordenItem(y)));
+                  return (
+                    <div key={dia}>
+                      <div className="text-[10.5px] font-bold uppercase tracking-wider mb-1" style={{ color: 'var(--ios-secondary)' }}>{dia}</div>
+                      {delDia.length === 0 ? (
+                        <div className="text-[11.5px]" style={{ color: 'var(--ios-tertiary)' }}>Sin clases</div>
+                      ) : (
+                        <ul className="space-y-1">
+                          {delDia.map((i) => (
+                            <li key={i.id} className="text-[11.5px] leading-tight" style={{ opacity: i.inactivo ? 0.6 : 1 }}>
+                              <span className="font-bold tabular-nums" style={{ color: 'var(--ios-blue)' }}>
+                                {ordinal(i.periodoInicio)}{i.cantidad > 1 ? `–${ordinal(finDe(i.periodoInicio, i.cantidad))}` : ''}
+                              </span>{' '}
+                              <span style={{ color: 'var(--ios-label)' }}>{i.titulo}</span>
+                              <span className="block text-[10.5px]" style={{ color: 'var(--ios-secondary)' }}>{i.detalle} · {horasDe(i.periodoInicio, i.cantidad)}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </Desplegable>
         </>
       )}
     </div>

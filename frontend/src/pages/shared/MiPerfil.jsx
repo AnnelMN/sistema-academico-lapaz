@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import Desplegable from '../../components/ui/Desplegable';
 import {
   Loader2, Mail, Lock, Phone, User, KeyRound, Bell, ShieldCheck, CheckCircle, AlertCircle, Info,
   BookOpen, QrCode, Clock, ListChecks, Ban, Eye, EyeOff, ChevronRight,
@@ -71,6 +72,9 @@ const Fila = ({ etiqueta: e, children }) => (
 // ── Información del rol (solo lectura) ───────────────────────────────
 function InfoRol({ perfil }) {
   const { info, rol } = perfil;
+  // Director: «Mis funciones y permisos» se explica en el manual de usuario (los
+  // permisos reales los sigue validando el servidor)
+  if (rol === 'DIRECTOR') return null;
   const trimestre = info.trimestreActivo
     ? `${NOMBRE_TRIMESTRE[info.trimestreActivo.trimestre]} ${info.trimestreActivo.gestion} (${fechaCorta(info.trimestreActivo.fechaInicio)} – ${fechaCorta(info.trimestreActivo.fechaFin)})`
     : 'Ninguno hoy (descanso o vacaciones)';
@@ -263,8 +267,8 @@ export default function MiPerfil() {
 
           {perfil.puedeEditarDatos && (<>
           {/* Datos personales */}
-          <Tarjeta icon={User} titulo="Datos personales" descripcion="Opcionales. Solo los ve usted y la Dirección.">
-            <form onSubmit={guardarDatos} className="space-y-3">
+          <Desplegable icono={User} titulo="Datos personales" resumen="Opcionales. Solo los ve usted y la Dirección.">
+            <form onSubmit={guardarDatos} className="space-y-3 pt-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className={etiqueta} style={{ color: 'var(--ios-secondary)' }} htmlFor="perfil-genero">Género</label>
@@ -288,10 +292,11 @@ export default function MiPerfil() {
                 </button>
               </div>
             </form>
-          </Tarjeta>
+          </Desplegable>
 
           {/* Correo de inicio de sesión */}
-          <Tarjeta icon={Mail} titulo="Correo de inicio de sesión" descripcion="Para cambiarlo se envía un código al correo nuevo.">
+          <Desplegable icono={Mail} titulo="Correo de inicio de sesión" resumen="Para cambiarlo se envía un código al correo nuevo.">
+            <div className="space-y-3.5 pt-3">
             <Fila etiqueta="Correo actual">{perfil.email}</Fila>
             {perfil.envioCorreos === 'desactivado' && !pendiente ? (
               <p className="text-[12px]" style={{ color: 'var(--ios-secondary)' }}>El envío de correos está desactivado en el servidor: por ahora el cambio de correo lo hace la Dirección.</p>
@@ -332,7 +337,8 @@ export default function MiPerfil() {
                 </div>
               </form>
             )}
-          </Tarjeta>
+            </div>
+          </Desplegable>
 
           </>)}
 
@@ -371,7 +377,8 @@ export default function MiPerfil() {
 
           {/* Preferencias */}
           {perfil.puedeEditarDatos && (
-          <Tarjeta icon={Bell} titulo="Preferencias de notificaciones" color="var(--ios-orange)">
+          <Desplegable icono={Bell} titulo="Preferencias de notificaciones" resumen="Avisos por correo sobre su cuenta">
+            <div className="space-y-3.5 pt-3">
             <label className="flex items-start gap-3 cursor-pointer">
               <input type="checkbox" className="mt-1 w-4 h-4 accent-blue-600" checked={perfil.preferencias.avisosSeguridad}
                 disabled={ocupado === 'preferencias'} onChange={(e) => cambiarPreferencia(e.target.checked)} />
@@ -383,7 +390,8 @@ export default function MiPerfil() {
               </span>
             </label>
             <Aviso aviso={avisos.preferencias} />
-          </Tarjeta>
+            </div>
+          </Desplegable>
           )}
 
           {/* Seguridad */}

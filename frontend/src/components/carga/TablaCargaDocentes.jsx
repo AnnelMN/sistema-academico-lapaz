@@ -8,9 +8,53 @@ import Paginacion from '../ui/Paginacion';
 import usePaginacion from '../../hooks/usePaginacion';
 import { coincide } from '../../utils/texto';
 
+// Cifra con su etiqueta (vista detallada del Director)
+const Cifra = ({ etiqueta, valor, color = 'var(--ios-label)', titulo }) => (
+  <span className="flex flex-col min-w-[86px]" title={titulo}>
+    <span className="text-[9.5px] font-bold uppercase tracking-wider" style={{ color: 'var(--ios-tertiary)' }}>{etiqueta}</span>
+    <span className="text-[13px] font-extrabold tabular-nums" style={{ color }}>{valor}</span>
+  </span>
+);
+
+// Barra simple: asignada sobre autorizada (si no hay autorizada, sobre el límite)
+function BarraSimple({ d }) {
+  const base = d.autorizadaMes || d.maximoMes || 1;
+  const pct = Math.round((d.programadaMes * 100) / base);
+  const color = pct > 100 ? 'var(--ios-red)' : pct === 100 ? 'var(--ios-blue)' : 'var(--ios-green)';
+  return (
+    <div className="flex items-center gap-2">
+      <div className="flex-1 h-2 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--ios-separator-2)' }}>
+        <div className="h-full rounded-full" style={{ width: `${Math.min(100, pct)}%`, backgroundColor: color }} />
+      </div>
+      <span className="text-[11px] font-bold tabular-nums w-[118px] text-right" style={{ color }}>
+        {pct}% {d.autorizadaMes ? 'de lo autorizado' : 'del límite'}
+      </span>
+    </div>
+  );
+}
+
+// Fila de la vista detallada: separa claramente asignada, autorizada y límite (o excepción)
+function FilaDetallada({ d }) {
+  const exceso = d.autorizadaMes !== null && d.programadaMes > d.autorizadaMes ? d.programadaMes - d.autorizadaMes : 0;
+  return (
+    <>
+      <div className="flex flex-wrap gap-x-5 gap-y-2">
+        <Cifra etiqueta="Asignada (horario)" valor={`${d.programadaMes} h/mes`} titulo={`${d.programadaSemana} períodos por semana en su horario × ${d.semanasPorMes || 4} semanas`} />
+        <Cifra etiqueta="Autorizada" valor={d.autorizadaMes === null ? 'Sin registrar' : `${d.autorizadaMes} h/mes`}
+          color={d.autorizadaMes === null ? 'var(--ios-secondary)' : 'var(--ios-label)'} titulo="Suma de sus designaciones vigentes (ítem, interino, contrato…)" />
+        {d.excepcion
+          ? <Cifra etiqueta="Excepción autorizada" valor={`hasta ${d.maximoMes} h/mes`} color="#8B5CF6" titulo="Máximo autorizado por el Director para este docente" />
+          : <Cifra etiqueta="Límite de la gestión" valor={`${d.maximoMes} h/mes`} color="var(--ios-secondary)" titulo="Máximo de horas al mes configurado en «Límites de carga»" />}
+        {exceso > 0 && <Cifra etiqueta="Excede lo autorizado" valor={`+${exceso} h/mes`} color="var(--ios-red)" />}
+      </div>
+      <BarraSimple d={d} />
+    </>
+  );
+}
+
 // Carga horaria de los docentes activos: programada, autorizada y disponible.
-// Se usa en Horarios (Administrativo) y en Ajustes → Carga horaria (Director).
-export default function TablaCargaDocentes({ docentes = [], parametros, titulo = 'Carga horaria de los docentes', abiertoInicial = false }) {
+// Se usa en Horarios (Administrativo) y en Ajustes → Carga horaria (Director, con `detallada`).
+export default function TablaCargaDocentes({ docentes = [], parametros, titulo = 'Carga horaria de los docentes', abiertoInicial = false, detallada = false }) {
   const [abierto, setAbierto] = useState(abiertoInicial);
   const [expandido, setExpandido] = useState(null);
   const [busqueda, setBusqueda] = useState('');
@@ -38,7 +82,7 @@ export default function TablaCargaDocentes({ docentes = [], parametros, titulo =
         <span className="flex items-center gap-2">
           {conAlerta > 0 && (
             <span className="text-[11px] font-bold px-2.5 py-1 rounded-full" style={{ color: 'var(--ios-red)', backgroundColor: tinte('var(--ios-red)') }}>
-              {conAlerta} con exceso
+              {conAlerta} {detallada ? 'exceden lo autorizado' : 'con exceso'}
             </span>
           )}
           <ChevronDown size={16} className={`transition-transform ${abierto ? 'rotate-180' : ''}`} style={{ color: 'var(--ios-secondary)' }} />
@@ -47,6 +91,13 @@ export default function TablaCargaDocentes({ docentes = [], parametros, titulo =
 
       {abierto && (
         <div className="px-5 pb-5 space-y-2">
+          {detallada && (
+            <div className="p-3 rounded-xl text-[11px] leading-relaxed grid grid-cols-1 sm:grid-cols-3 gap-2" style={{ backgroundColor: 'var(--ios-surface-2)', color: 'var(--ios-secondary)' }}>
+              <span><strong style={{ color: 'var(--ios-label)' }}>Asignada:</strong> períodos de sus clases en el horario × {parametros?.semanasPorMes ?? 4} semanas.</span>
+              <span><strong style={{ color: 'var(--ios-label)' }}>Autorizada:</strong> horas de sus designaciones (ítem, interino, contrato).</span>
+              <span><strong style={{ color: 'var(--ios-label)' }}>Límite / excepción:</strong> máximo de la gestión ({parametros?.horasMaximas ?? '—'} h) o el autorizado por excepción.</span>
+            </div>
+          )}
           {!docentes.length && <p className="text-[12px]" style={{ color: 'var(--ios-secondary)' }}>No hay docentes activos.</p>}
           {docentes.length > 8 && (
             <div className="flex flex-col sm:flex-row gap-2 pb-1">
@@ -75,7 +126,12 @@ export default function TablaCargaDocentes({ docentes = [], parametros, titulo =
                   </span>
                   <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full" style={{ color: e.color, backgroundColor: tinte(e.color) }}>{e.texto}</span>
                 </button>
-                <BarraCarga r={d} compacta />
+                {detallada ? <FilaDetallada d={{ ...d, semanasPorMes: parametros?.semanasPorMes }} /> : <BarraCarga r={d} compacta />}
+                {detallada && !ver && d.alertas.length > 0 && (
+                  <button type="button" className="text-[11px] font-semibold" style={{ color: 'var(--ios-blue)' }} onClick={() => setExpandido(d.docenteId)}>
+                    Ver {d.alertas.length} observación(es)
+                  </button>
+                )}
                 {ver && <AlertasCarga alertas={d.alertas} />}
               </div>
             );

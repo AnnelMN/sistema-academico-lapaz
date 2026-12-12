@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Mail, Send, Bell, CheckCircle, Clock, AlertCircle, Info, Loader2, AlertTriangle, CalendarX,
-  ChevronDown, ChevronRight, XCircle, RefreshCw, Gauge, CalendarClock, Ban, RotateCcw, PlugZap,
+  ChevronDown, ChevronRight, XCircle, RefreshCw, Gauge, CalendarClock, Ban, RotateCcw,
   FileX, TrendingDown, ClipboardList, Undo2, FlaskConical, Hourglass, ShieldCheck,
 } from 'lucide-react';
 import notificacionesService from '../../services/notificaciones.service';
 import Buscador from '../../components/ui/Buscador';
 import Paginacion from '../../components/ui/Paginacion';
 import SelectorBuscable from '../../components/ui/SelectorBuscable';
+import Desplegable from '../../components/ui/Desplegable';
 import usePaginacion from '../../hooks/usePaginacion';
 import { coincide } from '../../utils/texto';
 
@@ -40,12 +41,6 @@ const ESTADO_CONFIG = {
   CANCELADO: { label: 'Cancelado', icon: Ban, color: 'var(--ios-secondary)' },
 };
 
-const MODOS = {
-  desactivado: { label: 'Desactivado', color: 'var(--ios-secondary)', texto: 'No se envía ningún aviso automático ni manual (solo el correo de prueba).' },
-  prueba: { label: 'Modo prueba', color: 'var(--ios-orange)', texto: 'Los avisos se generan, pero TODOS van solo al destinatario de prueba; ningún tutor recibe correos.' },
-  redirigido: { label: 'Destinatario fijo', color: 'var(--ios-blue)', texto: 'Los avisos se envían completos (sin la marca [PRUEBA]), pero TODOS van solo a la cuenta configurada; ningún tutor recibe correos.' },
-  real: { label: 'Envío real', color: 'var(--ios-green)', texto: 'Los avisos se envían a los tutores registrados.' },
-};
 
 const formatDate = (value) => {
   if (!value) return '—';
@@ -107,7 +102,6 @@ export default function Notificaciones() {
   const [abierta, setAbierta] = useState(null);
   const [recargando, setRecargando] = useState(false);
   const [accion, setAccion] = useState(null); // 'verificar' | 'prueba' | id de una fila
-  const [avisoCorreo, setAvisoCorreo] = useState(null);
   const [avisoFila, setAvisoFila] = useState(null);
 
   const aplicar = (result) => {
@@ -218,7 +212,6 @@ export default function Notificaciones() {
   const kpis = data.kpis || { enviadasHoy: 0, limiteDiario: 450, disponibles: 0, pendientes: 0, reprogramadas: 0, fallidas: 0, padresRegistrados: 0 };
   const conf = data.configuracion;
   const largo = form.mensaje.length;
-  const modoInfo = MODOS[modo] || MODOS.desactivado;
 
   return (
     <div className="space-y-5">
@@ -376,41 +369,13 @@ export default function Notificaciones() {
         </div>
 
         <div className="xl:col-span-2 space-y-4">
-          {/* Estado del correo */}
-          <div className="ios-card p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>Correo del sistema</span>
-              <Pildora color={modoInfo.color}>{modoInfo.label}</Pildora>
-            </div>
-            <p className="text-[11.5px] leading-relaxed" style={{ color: 'var(--ios-secondary)' }}>{modoInfo.texto}</p>
-            {conf && (
-              <div className="space-y-1">
-                <Dato etiqueta="Remitente">{conf.remitente}</Dato>
-                <Dato etiqueta="Conexión">{conf.transporte === 'gmail_api' ? 'API de Gmail (HTTPS)' : 'Gmail SMTP seguro'}</Dato>
-                <Dato etiqueta="Credenciales">{conf.credencialesCompletas ? 'Configuradas en el servidor' : 'Faltan en el servidor'}</Dato>
-                {conf.destinatarioPrueba && <Dato etiqueta="Destinatario de prueba">{conf.destinatarioPrueba}</Dato>}
-                <Dato etiqueta="Resumen diario">desde las {conf.horaResumen} (hora de La Paz)</Dato>
-              </div>
-            )}
-            {conf?.problemas?.length > 0 && (
-              <Aviso aviso={{ type: 'error', text: conf.problemas.join(' · ') }} />
-            )}
-            {data.cola?.suspendidoHasta && (
-              <Aviso aviso={{ type: 'error', text: `Envíos en pausa hasta ${formatDate(data.cola.suspendidoHasta)}: ${data.cola.motivoSuspension}. Se reanudan solos.` }} />
-            )}
-            <Aviso aviso={avisoCorreo} />
-            <div className="grid grid-cols-2 gap-2">
-              <button type="button" disabled={Boolean(accion)} className="ios-btn-ghost text-[12px] flex items-center justify-center gap-1.5"
-                onClick={() => ejecutar('verificar', notificacionesService.verificarConexion, setAvisoCorreo)}>
-                {accion === 'verificar' ? <Loader2 size={14} className="animate-spin" /> : <PlugZap size={14} />} Probar conexión
-              </button>
-              <button type="button" disabled={Boolean(accion) || !conf?.destinatarioPrueba} className="ios-btn-ghost text-[12px] flex items-center justify-center gap-1.5"
-                title={conf?.destinatarioPrueba ? `Se envía solo a ${conf.destinatarioPrueba}` : 'Configure EMAIL_DESTINATARIO_PRUEBA en el servidor'}
-                onClick={() => ejecutar('prueba', notificacionesService.enviarPrueba, setAvisoCorreo)}>
-                {accion === 'prueba' ? <Loader2 size={14} className="animate-spin" /> : <FlaskConical size={14} />} Correo de prueba
-              </button>
-            </div>
-          </div>
+          {/* Solo si hay un problema con el envío (la configuración del correo no se muestra) */}
+          {conf?.problemas?.length > 0 && (
+            <Aviso aviso={{ type: 'error', text: conf.problemas.join(' · ') }} />
+          )}
+          {data.cola?.suspendidoHasta && (
+            <Aviso aviso={{ type: 'error', text: `Envíos en pausa hasta ${formatDate(data.cola.suspendidoHasta)}: ${data.cola.motivoSuspension}. Se reanudan solos.` }} />
+          )}
 
           {/* Envío manual */}
           <form onSubmit={handleEnviar} className="ios-card p-5 space-y-3.5">
@@ -437,9 +402,7 @@ export default function Notificaciones() {
               />
               {estudianteSeleccionado && (
                 <div className="text-[11px] flex items-center gap-1.5 mt-1.5" style={{ color: 'var(--ios-secondary)' }}>
-                  <Mail size={11} /> {['prueba', 'redirigido'].includes(modo) ? 'Tutor' : 'Se enviará a'} <strong style={{ color: 'var(--ios-label)' }}>{estudianteSeleccionado.emailTutor}</strong>
-                  {modo === 'prueba' && <span>(en modo prueba va al destinatario de prueba)</span>}
-                  {modo === 'redirigido' && <span>(va a la cuenta fija configurada, no al tutor)</span>}
+                  <Mail size={11} /> Tutor <strong style={{ color: 'var(--ios-label)' }}>{estudianteSeleccionado.emailTutor}</strong>
                 </div>
               )}
             </div>
@@ -489,11 +452,7 @@ export default function Notificaciones() {
             </button>
           </form>
 
-          <div className="ios-card p-5">
-            <div className="flex items-center gap-2 mb-2">
-              <Info size={15} style={{ color: 'var(--ios-blue)' }} />
-              <span className="text-[13px] font-bold" style={{ color: 'var(--ios-label)' }}>Avisos automáticos</span>
-            </div>
+          <Desplegable titulo="Avisos automáticos" icono={Info} resumen="Cuándo el sistema avisa al tutor y límites de envío">
             <ul className="space-y-2 text-[11.5px] leading-relaxed" style={{ color: 'var(--ios-secondary)' }}>
               <li className="flex gap-2"><CalendarX size={13} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--ios-orange)' }} /> <span><strong>Faltas</strong> (no licencias ni atrasos): un resumen diario por estudiante desde las {conf?.horaResumen || '14:00'}; si la falta se corrige antes, no se envía, y si ya se envió, se manda una corrección.</span></li>
               <li className="flex gap-2"><FileX size={13} className="flex-shrink-0 mt-0.5" style={{ color: '#B45309' }} /> <span>Actividades marcadas <strong>NP</strong> (no presentó) por el docente.</span></li>
@@ -503,7 +462,7 @@ export default function Notificaciones() {
               <li className="flex gap-2"><ClipboardList size={13} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--ios-blue)' }} /> <span><strong>Seguimiento</strong> a mitad y al cierre de cada trimestre.</span></li>
               <li className="flex gap-2"><Hourglass size={13} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--ios-blue)' }} /> <span>Máximo {kpis.limiteDiario} correos en 24 h: el resto espera en cola y sale solo cuando hay cuota.</span></li>
             </ul>
-          </div>
+          </Desplegable>
         </div>
       </div>
     </div>
