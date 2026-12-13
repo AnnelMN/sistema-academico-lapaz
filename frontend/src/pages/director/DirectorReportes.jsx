@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  FileText, BarChart3, Users, TrendingUp, CheckCircle2, XCircle, Clock3, CalendarCheck, AlertTriangle, Filter, Info,
+  FileText, Printer, Loader2, BarChart3, Users, TrendingUp, CheckCircle2, XCircle, Clock3, CalendarCheck, AlertTriangle, Filter, Info,
 } from 'lucide-react';
 import { getProgramaciones } from '../../services/academico.service';
 import { getReporteCurso } from '../../services/reportes.service';
-import { getGestiones } from '../../services/notas.service';
+import { getGestiones, getDatosCentralizador } from '../../services/notas.service';
+import { flushSync } from 'react-dom';
+import CentralizadorImprimible, { CentralizadorAnualImprimible } from '../../components/notas/CentralizadorImprimible';
+import { imprimirDocumentoOficial } from '../../utils/impresionOficial';
 import { Aviso, CampoFiltro, Cargando, EstadoVacio } from '../../components/ui/Estados';
 import Desplegable from '../../components/ui/Desplegable';
 import { nombreCurso } from '../../utils/texto';
@@ -94,6 +97,30 @@ export default function DirectorReportes() {
   const filas = completos ? (reporte?.filas || []) : [];
   const umbral = reporte?.umbralAprobacion ?? 51;
 
+  // Imprimir / PDF: centralizador (trimestral o anual) con la apariencia del registro
+  // oficial. Como el registro, solo estudiantes activos; notas tal como las calculó el servidor.
+  const [impresion, setImpresion] = useState(null); // { datos, filas, anual, trimestre }
+  const [preparando, setPreparando] = useState(false);
+  const imprimirPDF = async () => {
+    const asignacion = asignaciones.find((a) => a.cursoId === filtros.cursoId && a.materiaId === filtros.materiaId && a.docente?.usuario?.activo !== false)
+      || asignaciones.find((a) => a.cursoId === filtros.cursoId && a.materiaId === filtros.materiaId);
+    if (!asignacion) return;
+    setPreparando(true);
+    try {
+      const datosInst = await getDatosCentralizador(asignacion.id);
+      const activos = filas.filter((f) => f.activo);
+      const filasImp = activos.map((f, i) => (anual
+        ? { n: i + 1, nombre: f.estudiante, t1: f.t1, t2: f.t2, t3: f.t3, anual: f.nota, pendiente: f.pendiente }
+        : { n: i + 1, nombre: f.estudiante, ser: f.ser, saber: f.saber, hacer: f.hacer, autoevaluacion: f.autoevaluacion, total: f.nota, completa: !f.pendiente, pendiente: f.pendiente }));
+      flushSync(() => setImpresion({ datos: datosInst, filas: filasImp, anual, trimestre: Number(filtros.periodo) || null }));
+      await imprimirDocumentoOficial();
+    } catch (e) {
+      setErrorCarga(e.response?.data?.error || 'No se pudo preparar el centralizador para imprimir');
+    } finally {
+      setPreparando(false);
+    }
+  };
+
   const exportarCSV = () => {
     const celda = (v) => {
       const t = String(v ?? '');
@@ -144,10 +171,16 @@ export default function DirectorReportes() {
               <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--ios-secondary)' }}>Notas, aprobación y asistencia de una materia en un curso</p>
             </div>
           </div>
-          <button type="button" onClick={exportarCSV} disabled={!completos || cargando || !filas.length} className="ios-btn-primary text-[12px] flex items-center gap-2"
-            title="Exporta a CSV la tabla del reporte">
-            <FileText size={14} /> Exportar (CSV)
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" onClick={exportarCSV} disabled={!completos || cargando || !filas.length} className="ios-btn-ghost text-[12px] flex items-center gap-2"
+              title="Exporta a CSV la tabla del reporte">
+              <FileText size={14} /> Exportar (CSV)
+            </button>
+            <button type="button" onClick={imprimirPDF} disabled={!completos || cargando || !filas.length || preparando} className="ios-btn-primary text-[12px] flex items-center gap-2"
+              title={anual ? 'Centralizador anual con el formato del registro oficial' : 'Centralizador del trimestre con el formato del registro oficial'}>
+              {preparando ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />} Imprimir / PDF
+            </button>
+          </div>
         </div>
         <div className="px-5 py-4 grid grid-cols-2 lg:grid-cols-4 gap-3 border-t rounded-b-[inherit]" style={{ borderColor: 'var(--ios-separator-2)', backgroundColor: 'var(--ios-surface-2)' }}>
           <CampoFiltro etiqueta="Gestión *">
@@ -260,6 +293,9 @@ export default function DirectorReportes() {
           </Desplegable>
         </>
       )}
+      {impresion && (impresion.anual
+        ? <CentralizadorAnualImprimible datos={impresion.datos} filas={impresion.filas} umbral={umbral} />
+        : <CentralizadorImprimible datos={impresion.datos} filas={impresion.filas} trimestre={impresion.trimestre} umbral={umbral} />)}
     </div>
   );
 }

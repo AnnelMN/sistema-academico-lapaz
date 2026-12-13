@@ -90,3 +90,9 @@ export const confirmarImportacion = async (materiaProgramadaId, archivo, { huell
   });
   return response.data;
 };
+
+// Encabezado institucional del centralizador trimestral imprimible (solo lectura)
+export const getDatosCentralizador = async (materiaProgramadaId) => {
+  const response = await api.get('/api/notas/datos-centralizador', { params: { materiaProgramadaId } });
+  return response.data;
+};

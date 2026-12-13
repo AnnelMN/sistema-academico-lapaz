@@ -11,7 +11,10 @@ import EscalaNotas from '../../components/notas/EscalaNotas';
 import SelectorProgramacion from '../../components/ui/SelectorProgramacion';
 import SelectorTrimestre from '../../components/notas/SelectorTrimestre';
 import useAsignaciones from '../../hooks/useAsignaciones';
-import { getPlanilla } from '../../services/notas.service';
+import { getPlanilla, getDatosCentralizador } from '../../services/notas.service';
+import { flushSync } from 'react-dom';
+import CentralizadorImprimible from '../../components/notas/CentralizadorImprimible';
+import { imprimirDocumentoOficial } from '../../utils/impresionOficial';
 
 const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 
@@ -107,6 +110,24 @@ export default function ReportesProfesor() {
     };
   }, [filas]);
 
+  // Imprimir / PDF: centralizador trimestral con el formato del registro oficial
+  // (no la pantalla). Solo se dibuja mientras se imprime.
+  const [impresion, setImpresion] = useState(null); // datos institucionales
+  const [preparando, setPreparando] = useState(false);
+  const imprimirCentralizador = async () => {
+    if (!planilla || !materiaId) return;
+    setPreparando(true);
+    try {
+      const datosInst = await getDatosCentralizador(materiaId);
+      flushSync(() => setImpresion(datosInst));
+      await imprimirDocumentoOficial();
+    } catch (err) {
+      setError(err.response?.data?.error || 'No se pudo preparar el centralizador para imprimir');
+    } finally {
+      setPreparando(false);
+    }
+  };
+
   const exportarCSV = () => {
     if (!filas.length || !materia) return;
     const encabezado = ['N°', 'Estudiante', 'SER (10)', 'SABER (45)', 'HACER (40)', 'AUTOEVALUACIÓN (5)', 'Total (100)', 'Estado', 'Asistencia (%)', 'Faltas', 'Clases'];
@@ -189,8 +210,9 @@ export default function ReportesProfesor() {
                   <button type="button" onClick={exportarCSV} disabled={!filas.length} className="ios-btn-ghost text-[12px] flex items-center gap-2">
                     <FileText size={14} /> Exportar CSV
                   </button>
-                  <button type="button" onClick={() => window.print()} disabled={!planilla} className="ios-btn-primary text-[12px] flex items-center gap-2">
-                    <Printer size={14} /> Imprimir / PDF
+                  <button type="button" onClick={imprimirCentralizador} disabled={!planilla || preparando} className="ios-btn-primary text-[12px] flex items-center gap-2"
+                    title="Imprime el centralizador del trimestre con el formato del registro oficial">
+                    {preparando ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />} Imprimir / PDF
                   </button>
                 </div>
               </div>
@@ -306,6 +328,9 @@ export default function ReportesProfesor() {
           </>
         )}
       </div>
+      {impresion && planilla && (
+        <CentralizadorImprimible datos={impresion} filas={filas} trimestre={trimestre} umbral={planilla.umbralAprobacion ?? 51} />
+      )}
     </SidebarLayout>
   );
 }

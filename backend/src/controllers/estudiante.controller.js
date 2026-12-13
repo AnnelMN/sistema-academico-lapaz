@@ -265,3 +265,32 @@ exports.getMiQR = async (req, res) => {
     res.status(500).json({ error: 'No se pudo generar tu código QR' });
   }
 };
+
+// 6. Datos del encabezado del boletín imprimible (solo los del propio estudiante).
+//    GET /api/estudiante/datos-boletin
+exports.getDatosBoletin = async (req, res) => {
+  try {
+    const { datosCaratula, anioEscolaridad } = require('../lib/caratulaRegistro');
+    const [estudiante, director, activo] = await Promise.all([
+      prisma.estudiante.findUnique({
+        where: { usuarioId: req.user.id },
+        select: { usuario: { select: { nombre: true } }, curso: { select: { nivel: true, paralelo: true } } },
+      }),
+      prisma.usuario.findFirst({ where: { rol: 'DIRECTOR', activo: true }, select: { nombre: true }, orderBy: { creadoEn: 'asc' } }),
+      periodoActivo(),
+    ]);
+    if (!estudiante) return res.status(404).json({ error: 'Perfil de estudiante no encontrado' });
+    const caratula = datosCaratula();
+    res.json({
+      unidadEducativa: caratula.nombreUE,
+      estudiante: estudiante.usuario.nombre.toUpperCase(),
+      director: (director?.nombre || '').toUpperCase(),
+      anio: anioEscolaridad(estudiante.curso.nivel),
+      paralelo: estudiante.curso.paralelo,
+      gestion: activo?.gestion ?? Number(hoyLaPaz().slice(0, 4)),
+    });
+  } catch (error) {
+    console.error('Error al obtener los datos del boletín:', error?.message);
+    res.status(500).json({ error: 'No se pudieron obtener los datos del boletín' });
+  }
+};

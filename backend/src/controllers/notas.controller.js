@@ -553,3 +553,35 @@ exports.guardarCalificaciones = async (req, res) => {
     responderError(res, error, 'guardarCalificaciones');
   }
 };
+
+// ── Datos institucionales para imprimir el centralizador trimestral (PDF) ──
+// GET /api/notas/datos-centralizador?materiaProgramadaId=  (solo lectura; mismo acceso que la planilla)
+// Encabezado igual al del registro oficial: datos fijos leídos de la CARÁTULA de la plantilla.
+const { datosCaratula, anioEscolaridad } = require('../lib/caratulaRegistro');
+
+exports.getDatosCentralizador = async (req, res) => {
+  try {
+    const { materiaProgramadaId } = req.query;
+    await prepararAcceso(req.user, materiaProgramadaId, { paraEscribir: false });
+    const [mp, director] = await Promise.all([
+      prisma.materiaProgramada.findUnique({
+        where: { id: materiaProgramadaId },
+        select: { gestion: true, materia: { select: { nombre: true } }, curso: { select: { nivel: true, paralelo: true } }, docente: { select: { usuario: { select: { nombre: true } } } } },
+      }),
+      prisma.usuario.findFirst({ where: { rol: 'DIRECTOR', activo: true }, select: { nombre: true }, orderBy: { creadoEn: 'asc' } }),
+    ]);
+    res.json({
+      ...datosCaratula(),
+      director: (director?.nombre || '').toUpperCase(),
+      docente: (mp.docente?.usuario?.nombre || '').toUpperCase(),
+      area: (mp.materia?.nombre || '').toUpperCase(),
+      anio: anioEscolaridad(mp.curso.nivel),
+      paralelo: mp.curso.paralelo,
+      gestion: mp.gestion,
+    });
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.message });
+    console.error('Error al obtener los datos del centralizador:', error?.message);
+    res.status(500).json({ error: 'No se pudieron obtener los datos del centralizador' });
+  }
+};

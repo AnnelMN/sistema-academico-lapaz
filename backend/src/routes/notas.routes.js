@@ -9,6 +9,7 @@ router.get('/mis-materias', authMiddleware(['PROFESOR', 'DIRECTOR']), notasContr
 router.get('/gestiones', authMiddleware(['PROFESOR', 'DIRECTOR']), notasController.getGestiones);
 router.get('/periodo-actual', authMiddleware(['PROFESOR', 'DIRECTOR']), notasController.getPeriodoActual);
 router.get('/planilla', authMiddleware(['PROFESOR', 'DIRECTOR']), notasController.getPlanilla);
+router.get('/datos-centralizador', authMiddleware(['PROFESOR', 'DIRECTOR']), notasController.getDatosCentralizador);
 // Registro oficial (.xlsm) de la materia: mismo acceso que la planilla
 router.get('/registro-excel', authMiddleware(['PROFESOR', 'DIRECTOR']), notasController.exportarRegistro);
 

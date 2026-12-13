@@ -1,6 +1,11 @@
 import api from './api';
 
 const estudianteService = {
+  // Encabezado del boletín imprimible (solo los datos del propio estudiante)
+  getDatosBoletin: async () => {
+    const response = await api.get('/api/estudiante/datos-boletin');
+    return response.data;
+  },
   // { gestion, trimestre, trimestreActivo, umbralAprobacion, materias: [...] }
   // Sin trimestre: el servidor usa el trimestre activo
   getMisNotas: async (trimestre = null) => {
