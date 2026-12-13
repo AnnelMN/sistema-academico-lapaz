@@ -112,7 +112,8 @@ function InfoRol({ perfil }) {
   }
   if (rol === 'ESTUDIANTE') {
     return (
-      <Tarjeta icon={BookOpen} titulo="Mi información académica" descripcion="Registrada por la institución (solo lectura).">
+      <Desplegable icono={BookOpen} titulo="Mi información académica" resumen="Registrada por la institución (solo lectura).">
+        <div className="space-y-3.5 pt-3">
         <Fila etiqueta="Curso">{info.curso} · gestión {info.gestion}</Fila>
         <Fila etiqueta="Trimestre activo">{trimestre}</Fila>
         <div className="pt-1">
@@ -132,7 +133,8 @@ function InfoRol({ perfil }) {
           <Link to="/estudiante/horario" className="ios-btn-ghost text-[12px] flex items-center justify-center gap-1.5"><Clock size={14} /> Mi horario</Link>
           <Link to="/estudiante/qr" className="ios-btn-ghost text-[12px] flex items-center justify-center gap-1.5"><QrCode size={14} /> Mi código QR</Link>
         </div>
-      </Tarjeta>
+        </div>
+      </Desplegable>
     );
   }
   return (

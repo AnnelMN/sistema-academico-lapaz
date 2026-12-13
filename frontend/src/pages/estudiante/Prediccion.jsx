@@ -75,7 +75,7 @@ const Prediccion = () => {
 
   if (prediccionNoDisponible(prediccion)) {
     return (
-      <div className="space-y-5 max-w-4xl">
+      <div className="space-y-4">
         {encabezado}
         <PrediccionNoDisponible />
       </div>
@@ -92,42 +92,52 @@ const Prediccion = () => {
   const asistencia = sinEvaluar || prediccion.porcentajeAsistencia === null || prediccion.porcentajeAsistencia === undefined ? null : Math.round(prediccion.porcentajeAsistencia);
 
   return (
-    <div className="space-y-5 max-w-4xl">
+    <div className="space-y-4">
       {encabezado}
 
-      {/* Resultado */}
-      <div className="ios-card overflow-hidden">
-        <div className="h-1.5" style={{ backgroundColor: color }} />
-        <div className="p-6 flex flex-col md:flex-row gap-6 items-start md:items-center">
-          <span className="w-16 h-16 rounded-3xl flex items-center justify-center flex-shrink-0" style={{ color, backgroundColor: tinte(color, 14) }}>
-            <Icono size={30} />
-          </span>
-          <div className="flex-1">
-            <div className="text-[10px] font-bold uppercase tracking-widest mb-1" style={{ color: 'var(--ios-secondary)' }}>
-              Mi nivel de riesgo · orientativo
+      {/* Resultado + confianza: ocupan todo el ancho (2/3 y 1/3 en pantallas grandes) */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className={`ios-card overflow-hidden ${confianza !== null ? 'lg:col-span-2' : 'lg:col-span-3'}`}>
+          <div className="h-1.5" style={{ backgroundColor: color }} />
+          <div className="p-5 sm:p-6 flex flex-col sm:flex-row gap-4 sm:gap-5 items-start sm:items-center">
+            <span className="w-14 h-14 rounded-3xl flex items-center justify-center flex-shrink-0" style={{ color, backgroundColor: tinte(color, 14) }}>
+              <Icono size={28} />
+            </span>
+            <div className="flex-1 min-w-0">
+              <div className="text-[10px] font-bold uppercase tracking-widest mb-1" style={{ color: 'var(--ios-secondary)' }}>
+                Mi nivel de riesgo · orientativo
+              </div>
+              <h3 className="text-[24px] sm:text-[26px] font-extrabold mb-2 leading-none" style={{ color }}>
+                {cfg?.label || 'Aún no evaluado'}
+              </h3>
+              <p className="text-[13px] leading-relaxed" style={{ color: 'var(--ios-label)' }}>
+                {MENSAJE[nivel] || MENSAJE.SIN_EVALUAR}
+              </p>
             </div>
-            <h3 className="text-[26px] font-extrabold mb-2 leading-none" style={{ color }}>
-              {cfg?.label || 'Aún no evaluado'}
-            </h3>
-            <p className="text-[13px] leading-relaxed max-w-2xl" style={{ color: 'var(--ios-label)' }}>
-              {MENSAJE[nivel] || MENSAJE.SIN_EVALUAR}
-            </p>
           </div>
-          {confianza !== null && (
-            <div className="flex items-center gap-3 rounded-2xl p-4" style={{ backgroundColor: 'var(--ios-bg)' }}>
-              <div className="relative">
-                <Anillo valor={confianza} color={color} tamano={64} />
-                <span className="absolute inset-0 flex items-center justify-center text-[13px] font-extrabold" style={{ color: 'var(--ios-label)' }}>
-                  {confianza}%
-                </span>
-              </div>
-              <div className="max-w-[120px]">
-                <div className="text-[11px] font-bold" style={{ color: 'var(--ios-label)' }}>Confianza del modelo</div>
-                <div className="text-[10.5px] leading-snug mt-0.5" style={{ color: 'var(--ios-tertiary)' }}>Qué tan seguro está de esta categoría</div>
-              </div>
-            </div>
-          )}
         </div>
+
+        {confianza !== null && (
+          <div className="ios-card p-5 flex items-center gap-4">
+            <div className="relative flex-shrink-0">
+              <Anillo valor={confianza} color={color} tamano={72} />
+              <span className="absolute inset-0 flex items-center justify-center text-[14px] font-extrabold" style={{ color: 'var(--ios-label)' }}>
+                {confianza}%
+              </span>
+            </div>
+            <div className="min-w-0">
+              <div className="text-[13px] font-bold" style={{ color: 'var(--ios-label)' }}>Confianza del modelo</div>
+              <div className="text-[11.5px] leading-snug mt-0.5" style={{ color: 'var(--ios-tertiary)' }}>
+                Qué tan seguro está de esta categoría (no es la probabilidad de reprobar).
+              </div>
+              {prediccion.trimestre && (
+                <div className="flex items-center gap-1.5 text-[11.5px] mt-2" style={{ color: 'var(--ios-secondary)' }}>
+                  <CalendarRange size={13} /> Trimestre analizado: <strong style={{ color: 'var(--ios-label)' }}>{prediccion.trimestre}</strong>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {!sinEvaluar && (
@@ -154,11 +164,6 @@ const Prediccion = () => {
                   </div>
                 </div>
               ))}
-              {prediccion.trimestre && (
-                <div className="flex items-center gap-2 text-[12px]" style={{ color: 'var(--ios-secondary)' }}>
-                  <CalendarRange size={14} /> Trimestre analizado: <strong style={{ color: 'var(--ios-label)' }}>{prediccion.trimestre}</strong>
-                </div>
-              )}
             </div>
             <div className="mt-5 p-3 rounded-xl text-[11px] leading-relaxed flex gap-2" style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-label)' }}>
               <Info size={14} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--ios-blue)' }} />

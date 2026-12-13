@@ -6,18 +6,24 @@ import { ChevronDown } from 'lucide-react';
  * titulo: texto principal · resumen: una línea opcional que se ve aun cerrada
  * icono: componente de lucide-react · extra: contenido a la derecha del título (p. ej. una pastilla)
  * tarjeta: false para usarla dentro de otra tarjeta (sin fondo ni sombra propios)
+ * abierto + onCambiar (opcionales): estado controlado por el padre, p. ej. para que
+ * siga abierta aunque el contenido se vuelva a cargar
  */
 export default function Desplegable({
   titulo, resumen, icono: Icono, extra, children, abiertoInicial = false, tarjeta = true, className = '',
+  abierto: abiertoControlado, onCambiar,
 }) {
-  const [abierto, setAbierto] = useState(abiertoInicial);
+  const [abiertoPropio, setAbiertoPropio] = useState(abiertoInicial);
+  const controlado = typeof abiertoControlado === 'boolean';
+  const abierto = controlado ? abiertoControlado : abiertoPropio;
+  const alternar = () => (controlado ? onCambiar?.(!abierto) : setAbiertoPropio((a) => !a));
   const idContenido = useId();
   return (
     <section className={`${tarjeta ? 'ios-card' : 'rounded-2xl'} overflow-hidden ${className}`}
       style={tarjeta ? undefined : { border: '1px solid var(--ios-separator-2)' }}>
       <button
         type="button"
-        onClick={() => setAbierto((a) => !a)}
+        onClick={alternar}
         aria-expanded={abierto}
         aria-controls={idContenido}
         className="w-full flex items-center gap-3 px-5 py-4 text-left transition-colors hover:brightness-[0.98]"

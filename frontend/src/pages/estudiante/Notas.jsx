@@ -1,8 +1,12 @@
 import { Fragment, useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   Download, AlertTriangle, CheckCircle, Info, ChevronDown, ChevronRight, Loader2, BookOpen, TrendingUp, GraduationCap, Clock3,
 } from 'lucide-react';
 import estudianteService from '../../services/estudiante.service';
+import Desplegable from '../../components/ui/Desplegable';
+import BoletinEstudianteImprimible from '../../components/notas/BoletinEstudianteImprimible';
+import { imprimirDocumentoOficial } from '../../utils/impresionOficial';
 import PrediccionNoDisponible from '../../components/PrediccionNoDisponible';
 import { prediccionNoDisponible } from '../../constants/ia';
 import EscalaNotas from '../../components/notas/EscalaNotas';
@@ -10,6 +14,8 @@ import { COLOR_DIMENSION } from '../../constants/coloresNotas';
 
 // Mis notas: SER 10 · SABER 45 · HACER 40 · AUTOEVALUACIÓN 5 = 100 (aprueba con 51).
 // Muestra el detalle de mis casillas, los totales de cada trimestre y la nota anual.
+// Exportar PDF imprime SOLO el boletín oficial (1.º, 2.º y 3.º trimestre por materia,
+// formato del centralizador del registro .xlsm); la pantalla nunca se imprime.
 
 const ETIQUETA_TRIMESTRE = { 1: '1.er', 2: '2.º', 3: '3.er' };
 const DIMENSIONES = [
@@ -86,6 +92,48 @@ const Notas = () => {
   const [prediccion, setPrediccion] = useState(null);
   const [error, setError] = useState('');
   const [abierta, setAbierta] = useState(null);
+  // Secciones desplegables (cerradas por defecto; siguen abiertas al cambiar de trimestre)
+  const [verDetalle, setVerDetalle] = useState(false);
+  const [verResumen, setVerResumen] = useState(false);
+  // Exportar PDF: boletín con la apariencia del registro oficial (no la pantalla)
+  const [boletin, setBoletin] = useState(null);
+  const [preparando, setPreparando] = useState(false);
+  const [errorPDF, setErrorPDF] = useState('');
+  const exportarPDF = async () => {
+    if (!datos?.materias) return;
+    setPreparando(true);
+    setErrorPDF('');
+    try {
+      const encabezado = boletin || await estudianteService.getDatosBoletin();
+      flushSync(() => setBoletin(encabezado));
+      await imprimirDocumentoOficial();
+    } catch {
+      setErrorPDF('No se pudo preparar el boletín para imprimir. Inténtalo de nuevo.');
+    } finally {
+      setPreparando(false);
+    }
+  };
+
+  // Ctrl+P también imprime solo el boletín (si ya está preparado), nunca la pantalla
+  useEffect(() => {
+    if (!boletin) return undefined;
+    const html = document.documentElement;
+    const antes = () => html.classList.add('imprimiendo-oficial');
+    const despues = () => html.classList.remove('imprimiendo-oficial');
+    window.addEventListener('beforeprint', antes);
+    window.addEventListener('afterprint', despues);
+    return () => {
+      window.removeEventListener('beforeprint', antes);
+      window.removeEventListener('afterprint', despues);
+      despues();
+    };
+  }, [boletin]);
+
+  useEffect(() => {
+    let vigente = true;
+    estudianteService.getDatosBoletin().then((d) => vigente && setBoletin(d)).catch(() => {});
+    return () => { vigente = false; };
+  }, []);
 
   useEffect(() => {
     let vigente = true;
@@ -135,9 +183,9 @@ const Notas = () => {
   ];
 
   return (
-    <div className="space-y-5 print:space-y-3">
+    <div className="space-y-5 print:hidden">
       {/* Encabezado */}
-      <div className="ios-card overflow-hidden print:hidden">
+      <div className="ios-card overflow-hidden">
         <div className="p-5 flex flex-wrap justify-between items-start gap-4">
           <div className="flex items-start gap-3">
             <span className="w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0"
@@ -162,18 +210,22 @@ const Notas = () => {
                 <option key={t} value={t}>{ETIQUETA_TRIMESTRE[t]} trimestre{datos.trimestreActivo === t ? ' (actual)' : ''}</option>
               ))}
             </select>
-            <button onClick={() => window.print()} className="ios-btn-ghost text-[13px] flex items-center gap-1.5">
-              <Download size={14} /> Exportar PDF
+            <button onClick={exportarPDF} disabled={preparando} className="ios-btn-ghost text-[13px] flex items-center gap-1.5"
+              title="Boletín de calificaciones con el formato del registro oficial">
+              <Download size={14} /> {preparando ? 'Preparando…' : 'Exportar PDF'}
             </button>
           </div>
         </div>
+        {errorPDF && (
+          <div role="alert" className="mx-5 mb-3 p-3 rounded-xl text-[12px] font-semibold" style={{ backgroundColor: 'var(--ios-red-light)', color: 'var(--ios-red)' }}>{errorPDF}</div>
+        )}
         <div className="px-5 pb-4">
           <EscalaNotas umbral={datos.umbralAprobacion} />
         </div>
       </div>
 
       {materias.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 print:hidden">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           {resumenTrim.map(({ icon: Icono, etiqueta, valor, color }) => (
             <div key={etiqueta} className="ios-card px-4 py-3 flex items-center gap-3">
               <span className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ color, backgroundColor: tinte(color) }}>
@@ -188,14 +240,15 @@ const Notas = () => {
         </div>
       )}
 
-      {/* Encabezado de impresión */}
-      <div className="hidden print:block text-center mb-6">
-        <h1 className="text-xl font-bold">Boletín de Calificaciones</h1>
-        <p className="text-sm">Gestión {datos.gestion} — {ETIQUETA_TRIMESTRE[datos.trimestre]} trimestre</p>
-      </div>
-
-      {/* Notas del trimestre */}
-      <div className="ios-card overflow-x-auto print:shadow-none print:border print:border-gray-300">
+      {/* Detalle de calificaciones por materia (desplegable) */}
+      <Desplegable
+        icono={BookOpen}
+        titulo="Detalle de calificaciones por materia"
+        resumen={`SER, SABER, HACER y autoevaluación · ${ETIQUETA_TRIMESTRE[datos.trimestre]} trimestre`}
+        abierto={verDetalle}
+        onCambiar={setVerDetalle}
+      >
+      <div className="overflow-x-auto -mx-5 mt-2">
         <table className="ios-table">
           <thead>
             <tr>
@@ -222,13 +275,13 @@ const Notas = () => {
               return (
                 <Fragment key={m.materiaProgramadaId}>
                   <tr
-                    className="cursor-pointer print:cursor-auto"
+                    className="cursor-pointer"
                     onClick={() => setAbierta(abiertaAqui ? null : m.materiaProgramadaId)}
                     style={abiertaAqui ? { backgroundColor: 'var(--ios-blue-light)' } : undefined}
                   >
                     <td className="font-semibold">
                       <span className="inline-flex items-center gap-1">
-                        <span className="print:hidden" style={{ color: 'var(--ios-blue)' }}>{abiertaAqui ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</span>
+                        <span style={{ color: 'var(--ios-blue)' }}>{abiertaAqui ? <ChevronDown size={15} /> : <ChevronRight size={15} />}</span>
                         {m.materia}
                       </span>
                       {m.docente && <div className="text-[11px] font-normal" style={{ color: 'var(--ios-tertiary)' }}>{m.docente}</div>}
@@ -257,7 +310,7 @@ const Notas = () => {
                     )}
                   </tr>
                   {abiertaAqui && (
-                    <tr className="print:hidden">
+                    <tr>
                       <td colSpan={7} style={{ backgroundColor: 'var(--ios-bg)' }}>
                         <DetalleCasillas materia={m} />
                       </td>
@@ -269,24 +322,25 @@ const Notas = () => {
           </tbody>
         </table>
       </div>
-      <div className="flex gap-2.5 p-3.5 rounded-2xl text-[11.5px] leading-relaxed print:hidden" style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-label)' }}>
+      <div className="flex gap-2.5 p-3.5 mt-3 rounded-2xl text-[11.5px] leading-relaxed" style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-label)' }}>
         <Info size={15} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--ios-blue)' }} />
         <p>
           <strong>Toca una materia</strong> para ver el detalle de tus casillas. Cada dimensión es el promedio de sus casillas, redondeado.
           Mientras falte calificar alguna casilla o la autoevaluación, verás «Calificación pendiente».
         </p>
       </div>
+      </Desplegable>
 
-      {/* Resumen anual */}
+      {/* Resumen anual (desplegable) */}
       {materias.length > 0 && (
-        <div className="ios-card overflow-x-auto print:shadow-none print:border print:border-gray-300">
-          <div className="px-5 pt-5 pb-1 flex items-center gap-2">
-            <span className="w-7 h-7 rounded-lg flex items-center justify-center print:hidden"
-              style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-blue)' }}>
-              <GraduationCap size={15} />
-            </span>
-            <span className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>Resumen de la gestión {datos.gestion}</span>
-          </div>
+        <Desplegable
+          icono={GraduationCap}
+          titulo={`Resumen de la gestión ${datos.gestion}`}
+          resumen="1.er, 2.º y 3.er trimestre y nota anual por materia"
+          abierto={verResumen}
+          onCambiar={setVerResumen}
+        >
+        <div className="overflow-x-auto -mx-5 mt-2">
           <table className="ios-table">
             <thead>
               <tr>
@@ -323,16 +377,13 @@ const Notas = () => {
             </tbody>
           </table>
         </div>
+        </Desplegable>
       )}
 
       {/* Bloque IA */}
-      {prediccionNoDisponible(prediccion) && (
-        <div className="print:hidden">
-          <PrediccionNoDisponible compacto />
-        </div>
-      )}
+      {prediccionNoDisponible(prediccion) && <PrediccionNoDisponible compacto />}
       {prediccion && !prediccionNoDisponible(prediccion) && prediccion.nivelRiesgo !== 'SIN_EVALUAR' && (
-        <div className="ios-card p-5 flex items-start gap-4 print:hidden">
+        <div className="ios-card p-5 flex items-start gap-4">
           <div
             className="w-10 h-10 rounded-2xl flex items-center justify-center flex-shrink-0"
             style={{
@@ -370,6 +421,9 @@ const Notas = () => {
             </div>
           </div>
         </div>
+      )}
+      {boletin && (
+        <BoletinEstudianteImprimible datos={boletin} materias={materias} umbral={datos.umbralAprobacion ?? 51} />
       )}
     </div>
   );

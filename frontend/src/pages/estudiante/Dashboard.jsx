@@ -7,6 +7,7 @@ import {
   CalendarCheck, BrainCircuit, QrCode, Clock, ArrowRight,
 } from 'lucide-react';
 import PrediccionNoDisponible from '../../components/PrediccionNoDisponible';
+import Desplegable from '../../components/ui/Desplegable';
 import BienvenidaPanel from '../../components/panel/BienvenidaPanel';
 import Anillo from '../../components/panel/Anillo';
 import { prediccionNoDisponible } from '../../constants/ia';
@@ -198,18 +199,16 @@ const EstudianteDashboard = () => {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
-        {/* Notas del trimestre */}
-        <div className="ios-card p-5 lg:col-span-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
-            <div className="flex items-center gap-2">
-              <span className="w-7 h-7 rounded-lg flex items-center justify-center"
-                style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-blue)' }}>
-                <BookOpen size={15} />
-              </span>
-              <span className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>
-                Mis notas · Trimestre {trimestreNotas ?? '—'}
-              </span>
-            </div>
+        {/* Notas del trimestre (desplegable, cerrado por defecto) */}
+        <Desplegable
+          className="lg:col-span-3 self-start"
+          icono={BookOpen}
+          titulo={`Mis notas · Trimestre ${trimestreNotas ?? '—'}`}
+          resumen={notas.length === 0
+            ? 'No hay notas registradas aún'
+            : `${notas.length} materia${notas.length === 1 ? '' : 's'} con nota${pendientes > 0 ? ` · ${pendientes} pendiente${pendientes === 1 ? '' : 's'}` : ''}`}
+        >
+          <div className="flex justify-end pt-3 pb-3">
             <Link to="/estudiante/notas" className="text-[12px] font-bold flex items-center gap-1" style={{ color: 'var(--ios-blue)' }}>
               Ver detalle <ArrowRight size={13} />
             </Link>
@@ -251,7 +250,7 @@ const EstudianteDashboard = () => {
               })}
             </div>
           )}
-        </div>
+        </Desplegable>
 
         <div className="lg:col-span-2 space-y-4">
           {/* Recomendación */}
