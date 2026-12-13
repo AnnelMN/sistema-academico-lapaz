@@ -16,8 +16,24 @@ function clasesVigentes(items) {
   return items.filter((i) => !i.inactivo || !activos.some((a) => a.dia === i.dia && seSolapan(a, i)));
 }
 
+// Materias sin día y hora: solo el nombre (el docente, al pasar el mouse)
+function ListaSinHorario({ materias }) {
+  return (
+    <ul className="flex flex-wrap gap-1.5">
+      {materias.map((p) => (
+        <li key={p.id} className="px-2.5 py-1 rounded-full text-[11.5px] font-semibold"
+          style={{ backgroundColor: 'var(--ios-surface)', color: 'var(--ios-label)' }}
+          title={p.docente?.usuario?.nombre ? `Prof. ${p.docente.usuario.nombre}` : undefined}>
+          {p.materia.nombre}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 const Horario = () => {
   const [programaciones, setProgramaciones] = useState([]);
+  const [verSinPeriodos, setVerSinPeriodos] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -92,12 +108,23 @@ const Horario = () => {
       </div>
 
       {sinPeriodos.length > 0 && (
-        <div className="p-4 rounded-2xl flex gap-3 text-[12.5px] leading-relaxed" style={{ backgroundColor: 'var(--ios-orange-light)', color: 'var(--ios-label)' }}>
-          <Info size={17} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--ios-orange)' }} />
-          <div>
-            <strong>{sinPeriodos.length === 1 ? 'Una materia de tu curso aún no tiene' : `${sinPeriodos.length} materias de tu curso aún no tienen`} día y hora asignados</strong>
-            {' '}en el horario por períodos: {sinPeriodos.map((p) => `${p.materia.nombre}${p.docente?.usuario?.nombre ? ` (Prof. ${p.docente.usuario.nombre.split(' ').slice(0, 2).join(' ')})` : ''}`).join(', ')}.
-            {' '}Aparecerán aquí cuando la Unidad Educativa registre sus períodos. Tus notas y asistencia de esas materias no se ven afectadas.
+        <div className="p-4 rounded-2xl flex gap-3 text-[12.5px] leading-relaxed" style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-label)' }} role="note">
+          <Info size={17} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--ios-blue)' }} />
+          <div className="min-w-0 space-y-2">
+            <p>
+              <strong>{sinPeriodos.length === 1 ? 'Una materia todavía no tiene horario' : `${sinPeriodos.length} materias todavía no tienen horario`}.</strong>
+              {' '}{sinPeriodos.length === 1 ? 'Aparecerá' : 'Aparecerán'} en tu semana cuando la Unidad Educativa les asigne día y hora. Tus notas y tu asistencia no cambian.
+            </p>
+            {sinPeriodos.length <= 3 ? (
+              <ListaSinHorario materias={sinPeriodos} />
+            ) : (
+              <>
+                <button type="button" className="text-[12px] font-bold" style={{ color: 'var(--ios-blue)' }} aria-expanded={verSinPeriodos} onClick={() => setVerSinPeriodos((v) => !v)}>
+                  {verSinPeriodos ? 'Ocultar materias' : 'Ver cuáles son'}
+                </button>
+                {verSinPeriodos && <ListaSinHorario materias={sinPeriodos} />}
+              </>
+            )}
           </div>
         </div>
       )}
