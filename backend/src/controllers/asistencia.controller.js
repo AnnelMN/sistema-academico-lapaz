@@ -13,6 +13,7 @@ const { recalcularNotas } = require('../services/calificacionService');
 const { accionDe, registrarCambios } = require('../services/auditoriaService');
 const qrAsistencia = require('../services/qrAsistenciaService');
 const { esDiaHabil: esFechaHabil, soloLectivas, periodosLectivos } = require('../lib/fechasLectivas');
+const { inscritosEn } = require('../lib/inscripciones');
 
 // Códigos del registro oficial: P = PRESENTE, F = AUSENTE (falta), A = ATRASO, L = JUSTIFICADO (licencia)
 const ESTADOS_VALIDOS = new Set(['PRESENTE', 'AUSENTE', 'ATRASO', 'JUSTIFICADO']);
@@ -74,7 +75,7 @@ exports.getEstudiantesConAsistencia = async (req, res) => {
     // el Director ve también a los desactivados (historial), marcados con activo: false.
     const esDirector = req.user.rol === 'DIRECTOR';
     const estudiantes = await prisma.estudiante.findMany({
-      where: { cursoId: programacion.cursoId, ...(esDirector ? {} : { usuario: { activo: true } }) },
+      where: { ...inscritosEn(programacion.cursoId, programacion.gestion), ...(esDirector ? {} : { usuario: { activo: true } }) },
       include: {
         usuario: { select: { nombre: true, activo: true } },
         asistencias: {
@@ -222,7 +223,8 @@ exports.registrarAsistencia = async (req, res) => {
     }
     const pertenencia = await verificarEstudiantesEnCurso(
       registros.map(r => r.estudianteId),
-      acceso.programacion.cursoId
+      acceso.programacion.cursoId,
+      { gestion: acceso.programacion.gestion }
     );
     if (pertenencia.error) {
       return res.status(pertenencia.status).json({ error: pertenencia.error });
@@ -336,7 +338,7 @@ exports.getHistorialAsistencia = async (req, res) => {
 
       // El docente solo consulta a estudiantes activos; el Director, también el historial de los desactivados
       const pertenencia = await verificarEstudiantesEnCurso([estudianteId], acceso.programacion.cursoId, {
-        soloActivos: req.user.rol !== 'DIRECTOR',
+        soloActivos: req.user.rol !== 'DIRECTOR', gestion: acceso.programacion.gestion,
       });
       if (pertenencia.error) {
         return res.status(pertenencia.status).json({ error: pertenencia.error });
@@ -390,9 +392,10 @@ exports.registrarAsistenciaQR = async (req, res) => {
     });
     if (!qrAsistencia.esFormatoValido(codigo)) return respuestaInvalido();
 
+    // Inscritos en la gestión de la materia (018)
     const candidatos = await prisma.estudiante.findMany({
-      where: { usuario: { activo: true } },
-      select: { id: true, cursoId: true },
+      where: { usuario: { activo: true }, inscripciones: { some: { gestion: acceso.programacion.gestion } } },
+      select: { id: true, inscripciones: { where: { gestion: acceso.programacion.gestion }, select: { cursoId: true } } },
     });
     const estudianteId = qrAsistencia.identificar(codigo, candidatos.map((c) => c.id));
     if (!estudianteId) {
@@ -401,7 +404,7 @@ exports.registrarAsistenciaQR = async (req, res) => {
     }
 
     // 4. Debe estar inscrito en el curso de esta materia (sin revelar datos de otros cursos)
-    const cursoDelEstudiante = candidatos.find((c) => c.id === estudianteId).cursoId;
+    const cursoDelEstudiante = candidatos.find((c) => c.id === estudianteId).inscripciones[0]?.cursoId;
     if (cursoDelEstudiante !== acceso.programacion.cursoId) {
       return res.status(403).json({
         resultado: 'NO_INSCRITO',
@@ -434,7 +437,7 @@ exports.registrarAsistenciaQR = async (req, res) => {
     // 7. Resumen de la sesión (hoy, esta materia)
     const [estudiante, inscritos, registrados] = await Promise.all([
       prisma.estudiante.findUnique({ where: { id: estudianteId }, select: { usuario: { select: { nombre: true } } } }),
-      prisma.estudiante.count({ where: { cursoId: acceso.programacion.cursoId, usuario: { activo: true } } }),
+      prisma.estudiante.count({ where: { ...inscritosEn(acceso.programacion.cursoId, acceso.programacion.gestion), usuario: { activo: true } } }),
       prisma.asistencia.count({ where: { materiaProgramadaId, fecha: fechaDate, estudiante: { usuario: { activo: true } } } }),
     ]);
 

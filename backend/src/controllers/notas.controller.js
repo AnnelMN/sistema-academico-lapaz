@@ -501,7 +501,7 @@ exports.guardarCalificaciones = async (req, res) => {
         where: { materiaProgramadaId, trimestre },
         select: { id: true, esAsistencia: true, dimension: true },
       }),
-      verificarEstudiantesEnCurso(afectados, programacion.cursoId),
+      verificarEstudiantesEnCurso(afectados, programacion.cursoId, { gestion: programacion.gestion }),
     ]);
     const casillasPorId = new Map(casillas.map((c) => [c.id, c]));
 

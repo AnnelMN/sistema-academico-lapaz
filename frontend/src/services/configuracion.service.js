@@ -15,7 +15,17 @@ const copiarCargaCurricular = async (desde, hacia) => (await api.post('/api/conf
 const crearExcepcionCarga = async (datos) => (await api.post('/api/configuracion/carga-horaria/excepciones', datos)).data;
 const anularExcepcionCarga = async (id) => (await api.patch(`/api/configuracion/carga-horaria/excepciones/${encodeURIComponent(id)}/anular`)).data;
 
+// Gestiones académicas (018): listado, cierre, nueva gestión, activación y reinscripción
+const getGestiones = async () => (await api.get('/api/configuracion/gestiones')).data;
+const getCierreGestion = async (anio) => (await api.get(`/api/configuracion/gestiones/${encodeURIComponent(anio)}/cierre`)).data;
+const finalizarGestion = async (anio) => (await api.post(`/api/configuracion/gestiones/${encodeURIComponent(anio)}/finalizar`, { confirmar: true })).data;
+const getNuevaGestion = async () => (await api.get('/api/configuracion/gestiones/nueva')).data;
+const crearGestion = async (datos) => (await api.post('/api/configuracion/gestiones', { ...datos, confirmar: true })).data;
+const activarGestion = async (anio) => (await api.post(`/api/configuracion/gestiones/${encodeURIComponent(anio)}/activar`, { confirmar: true })).data;
+const reinscribirEstudiante = async (estudianteId, cursoId) => (await api.post('/api/configuracion/gestiones/reinscripciones', { estudianteId, cursoId })).data;
+
 export default {
   getPeriodos, revisarPeriodos, guardarPeriodos,
+  getGestiones, getCierreGestion, finalizarGestion, getNuevaGestion, crearGestion, activarGestion, reinscribirEstudiante,
   getCargaHoraria, guardarParametrosCarga, guardarCargaCurricular, copiarCargaCurricular, crearExcepcionCarga, anularExcepcionCarga,
 };

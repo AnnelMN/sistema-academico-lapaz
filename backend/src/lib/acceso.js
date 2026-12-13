@@ -46,11 +46,12 @@ async function verificarAccesoProgramacion(user, materiaProgramadaId) {
   return { programacion, docente };
 }
 
-// Verifica que todos los estudiantes indicados pertenezcan al curso dado y,
+// Verifica que todos los estudiantes indicados pertenezcan al curso dado (con
+// `gestion`: inscritos en ese curso EN esa gestión, 018) y,
 // salvo que se indique soloActivos: false, que estén ACTIVOS. Un estudiante
 // desactivado no recibe notas ni asistencia nuevas; su historial se conserva
 // (solo el Director lo consulta).
-async function verificarEstudiantesEnCurso(estudianteIds, cursoId, { soloActivos = true } = {}) {
+async function verificarEstudiantesEnCurso(estudianteIds, cursoId, { soloActivos = true, gestion } = {}) {
   const ids = [...new Set(estudianteIds)];
 
   if (ids.length === 0 || !ids.every(esIdValido)) {
@@ -58,7 +59,11 @@ async function verificarEstudiantesEnCurso(estudianteIds, cursoId, { soloActivos
   }
 
   const enCurso = await prisma.estudiante.count({
-    where: { id: { in: ids }, cursoId, ...(soloActivos ? { usuario: { activo: true } } : {}) },
+    where: {
+      id: { in: ids },
+      ...(gestion ? { inscripciones: { some: { cursoId, gestion } } } : { cursoId }),
+      ...(soloActivos ? { usuario: { activo: true } } : {}),
+    },
   });
 
   if (enCurso !== ids.length) {

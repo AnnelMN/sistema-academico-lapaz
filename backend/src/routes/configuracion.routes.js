@@ -11,6 +11,15 @@ router.get('/periodos', c.getPeriodos);
 router.post('/periodos/revisar', c.revisarPeriodos);
 router.put('/periodos', c.guardarPeriodos);
 
+// Gestiones académicas anuales (018): crear, activar, finalizar, promoción y reinscripción
+router.get('/gestiones', c.getGestiones);
+router.get('/gestiones/nueva', c.getNueva);
+router.post('/gestiones', c.crear);
+router.post('/gestiones/reinscripciones', c.reinscribir);
+router.get('/gestiones/:anio/cierre', c.getCierre);
+router.post('/gestiones/:anio/finalizar', c.finalizar);
+router.post('/gestiones/:anio/activar', c.activar);
+
 // Carga horaria docente: parámetros, carga curricular y excepciones (017)
 router.get('/carga-horaria', cargaHoraria.getAjustes);
 router.put('/carga-horaria/parametros', cargaHoraria.putParametros);

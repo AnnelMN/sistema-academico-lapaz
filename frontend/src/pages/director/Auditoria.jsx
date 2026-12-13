@@ -19,6 +19,7 @@ const ENTIDADES = {
   PERIODO_TRIMESTRAL: 'Trimestre',
   CUENTA_USUARIO: 'Cuenta de usuario',
   CARGA_HORARIA: 'Carga horaria',
+  GESTION_ACADEMICA: 'Gestión académica',
 };
 // Cambios de acceso a una cuenta (nunca se registran contraseñas, códigos ni enlaces)
 const EVENTOS = {
@@ -43,6 +44,9 @@ const ESTADOS = {
   // Carga horaria (017)
   PARAMETROS: 'parámetros de la gestión', CURRICULAR: 'carga curricular', COPIA_CURRICULAR: 'copia de carga curricular',
   EXCEPCION: 'excepción de carga', CARGA_AUTORIZADA: 'carga autorizada del docente',
+  // Gestiones académicas (018)
+  ACTIVA: 'activa', PLANIFICADA: 'planificada', FINALIZADA: 'finalizada',
+  FINALIZAR: 'finalizar gestión', ACTIVAR: 'activar gestión', REINSCRIBIR: 'reinscripción', CREAR: 'crear gestión',
 };
 const CAMPOS = {
   valor: 'valor', estado: 'estado', dimension: 'dimensión', trimestre: 'trimestre', nombre: 'nombre',
@@ -53,6 +57,8 @@ const CAMPOS = {
   designaciones: 'designaciones', totalMes: 'total h/mes', horasMaximas: 'máximo h/mes', horasReglamentarias: 'reglamentarias h/mes',
   semanasPorMes: 'semanas/mes', normaReferencia: 'norma', vigenciaVerificada: 'vigencia verificada', documento: 'documento',
   desde: 'desde', hasta: 'hasta', anulada: 'anulada', filas: 'filas',
+  anio: 'gestión', gestionOrigen: 'desde la gestión', curso: 'curso', resultado: 'resultado', promovidos: 'promovidos', egresados: 'egresados',
+  asignaciones: 'asignaciones', bloques: 'bloques', jornadas: 'jornadas', pendientesReinscripcion: 'pendientes de reinscripción',
 };
 
 const fechaHora = (v) => new Intl.DateTimeFormat('es-BO', {

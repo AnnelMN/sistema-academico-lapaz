@@ -1,6 +1,7 @@
 const prisma = require('../lib/prisma');
 const { iaHabilitada, PREDICCION_NO_DISPONIBLE, filtroModeloVigente } = require('../services/iaService');
-const { periodoActivo, hoyLaPaz } = require('../services/periodoService');
+const { periodoActivo } = require('../services/periodoService');
+const { gestionVigente } = require('../lib/gestionVigente');
 const { DIMENSIONES, cargarContexto, calcularDesdeContexto, valorAsistencia, notaAnual } = require('../services/calificacionService');
 const QRCode = require('qrcode');
 const qrAsistencia = require('../services/qrAsistenciaService');
@@ -17,16 +18,64 @@ const getEstudiantePerfil = async (usuarioId) => {
   return estudiante;
 };
 
+// Gestión que consulta el estudiante (018). Con ?gestion=AAAA, solo una en la que
+// estuvo inscrito (su historial); por defecto, la vigente si está inscrito en ella
+// o, si no (egresado o pendiente de reinscripción), su última inscripción.
+// Devuelve { gestion, cursoId, curso, estado } o { status, error }.
+async function inscripcionConsultada(req, estudiante) {
+  const inscripciones = await prisma.inscripcion.findMany({
+    where: { estudianteId: estudiante.id },
+    orderBy: { gestion: 'desc' },
+    select: { gestion: true, cursoId: true, estado: true, curso: { select: { nivel: true, paralelo: true } } },
+  });
+  const pedida = req.query?.gestion;
+  if (pedida !== undefined && pedida !== '') {
+    const ins = inscripciones.find((i) => i.gestion === Number(pedida));
+    return ins || { status: 404, error: 'No estuviste inscrito en esa gestión' };
+  }
+  const vigente = await gestionVigente();
+  return inscripciones.find((i) => i.gestion === vigente.anio) || inscripciones[0]
+    || { gestion: estudiante.gestion, cursoId: estudiante.cursoId, estado: 'CURSANDO', curso: null };
+}
+
+// Gestiones en las que estuvo inscrito el estudiante (selector de historial).
+//    GET /api/estudiante/gestiones → { vigente, gestiones: [{ gestion, curso, estado }] }
+exports.getMisGestiones = async (req, res) => {
+  try {
+    const estudiante = await getEstudiantePerfil(req.user.id);
+    const [inscripciones, vigente, actual] = await Promise.all([
+      prisma.inscripcion.findMany({
+        where: { estudianteId: estudiante.id },
+        orderBy: { gestion: 'desc' },
+        select: { gestion: true, estado: true, curso: { select: { nivel: true, paralelo: true } } },
+      }),
+      gestionVigente(),
+      inscripcionConsultada({ query: {} }, estudiante),
+    ]);
+    res.json({
+      vigente: vigente.anio,
+      predeterminada: actual.gestion,
+      gestiones: inscripciones.map((i) => ({ gestion: i.gestion, curso: `${i.curso.nivel}° ${i.curso.paralelo}`, estado: i.estado })),
+    });
+  } catch (error) {
+    console.error('Error en getMisGestiones:', error?.message);
+    res.status(500).json({ error: 'Error al obtener tus gestiones' });
+  }
+};
+
 // 1. Mis notas por materia: las 4 dimensiones del trimestre, el detalle de MIS
 //    casillas (nunca las notas de compañeros), los totales de cada trimestre y la
-//    nota anual. GET /api/estudiante/notas?trimestre=1|2|3 (por defecto, el activo)
+//    nota anual. GET /api/estudiante/notas?trimestre=1|2|3&gestion=AAAA (por defecto,
+//    el trimestre activo de la gestión vigente)
 exports.getMisNotas = async (req, res) => {
   try {
     const estudiante = await getEstudiantePerfil(req.user.id);
-    const activo = await periodoActivo();
-    const gestion = activo?.gestion ?? Number(hoyLaPaz().slice(0, 4));
+    const [activo, inscripcion] = await Promise.all([periodoActivo(), inscripcionConsultada(req, estudiante)]);
+    if (inscripcion.error) return res.status(inscripcion.status).json({ error: inscripcion.error });
+    const gestion = inscripcion.gestion;
+    const enCurso = activo && activo.gestion === gestion;
 
-    let trimestre = activo?.trimestre ?? 1;
+    let trimestre = enCurso ? activo.trimestre : 1;
     if (req.query.trimestre !== undefined) {
       trimestre = Number(req.query.trimestre);
       if (![1, 2, 3].includes(trimestre)) {
@@ -35,7 +84,7 @@ exports.getMisNotas = async (req, res) => {
     }
 
     const programaciones = await prisma.materiaProgramada.findMany({
-      where: { cursoId: estudiante.cursoId, gestion },
+      where: { cursoId: inscripcion.cursoId, gestion },
       select: {
         id: true,
         cursoId: true,
@@ -118,7 +167,8 @@ exports.getMisNotas = async (req, res) => {
     res.json({
       gestion,
       trimestre,
-      trimestreActivo: activo?.trimestre ?? null,
+      trimestreActivo: enCurso ? activo.trimestre : null,
+      estadoInscripcion: inscripcion.estado,
       umbralAprobacion: config?.umbralAprobacion || 51,
       materias,
     });
@@ -132,11 +182,13 @@ exports.getMisNotas = async (req, res) => {
 exports.getMiHorario = async (req, res) => {
   try {
     const estudiante = await getEstudiantePerfil(req.user.id);
-    // Mismo criterio que «Mis notas»: la gestión en curso
-    const gestion = (await periodoActivo())?.gestion ?? Number(hoyLaPaz().slice(0, 4));
+    // Mismo criterio que «Mis notas»: la gestión vigente (o la pedida, de su historial)
+    const inscripcion = await inscripcionConsultada(req, estudiante);
+    if (inscripcion.error) return res.status(inscripcion.status).json({ error: inscripcion.error });
+    const gestion = inscripcion.gestion;
 
     const todas = await prisma.materiaProgramada.findMany({
-      where: { cursoId: estudiante.cursoId, gestion },
+      where: { cursoId: inscripcion.cursoId, gestion },
       include: {
         materia: true,
         // Solo el nombre del docente: nunca devolver el objeto usuario completo
@@ -170,7 +222,9 @@ exports.getMiAsistencia = async (req, res) => {
 
     // Solo la gestión en curso, igual que sus notas y su horario (antes se sumaban
     // las asistencias de todas las gestiones)
-    const gestion = (await periodoActivo())?.gestion ?? Number(hoyLaPaz().slice(0, 4));
+    const inscripcion = await inscripcionConsultada(req, estudiante);
+    if (inscripcion.error) return res.status(inscripcion.status).json({ error: inscripcion.error });
+    const gestion = inscripcion.gestion;
     const asistencias = await prisma.asistencia.findMany({
       where: { estudianteId: estudiante.id, materiaProgramada: { gestion } },
       select: { fecha: true, estado: true, materiaProgramada: { select: { materia: { select: { nombre: true } } } } },
@@ -220,9 +274,12 @@ exports.getMiPrediccion = async (req, res) => {
     }
 
     const estudiante = await getEstudiantePerfil(req.user.id);
+    const inscripcion = await inscripcionConsultada(req, estudiante);
+    if (inscripcion.error) return res.status(inscripcion.status).json({ error: inscripcion.error });
 
     const prediccion = await prisma.prediccionRiesgo.findFirst({
-      where: { estudianteId: estudiante.id, ...filtroModeloVigente() },   // solo del modelo vigente
+      // solo del modelo vigente y de la gestión consultada (018)
+      where: { estudianteId: estudiante.id, gestion: inscripcion.gestion, ...filtroModeloVigente() },
       orderBy: { generadoEn: 'desc' }
     });
 
@@ -271,23 +328,26 @@ exports.getMiQR = async (req, res) => {
 exports.getDatosBoletin = async (req, res) => {
   try {
     const { datosCaratula, anioEscolaridad } = require('../lib/caratulaRegistro');
-    const [estudiante, director, activo] = await Promise.all([
+    const [estudiante, director] = await Promise.all([
       prisma.estudiante.findUnique({
         where: { usuarioId: req.user.id },
-        select: { usuario: { select: { nombre: true } }, curso: { select: { nivel: true, paralelo: true } } },
+        select: { id: true, cursoId: true, gestion: true, usuario: { select: { nombre: true } }, curso: { select: { nivel: true, paralelo: true } } },
       }),
       prisma.usuario.findFirst({ where: { rol: 'DIRECTOR', activo: true }, select: { nombre: true }, orderBy: { creadoEn: 'asc' } }),
-      periodoActivo(),
     ]);
     if (!estudiante) return res.status(404).json({ error: 'Perfil de estudiante no encontrado' });
+    // Curso y gestión del boletín: los de la gestión consultada (018)
+    const inscripcion = await inscripcionConsultada(req, estudiante);
+    if (inscripcion.error) return res.status(inscripcion.status).json({ error: inscripcion.error });
+    const curso = inscripcion.curso || estudiante.curso;
     const caratula = datosCaratula();
     res.json({
       unidadEducativa: caratula.nombreUE,
       estudiante: estudiante.usuario.nombre.toUpperCase(),
       director: (director?.nombre || '').toUpperCase(),
-      anio: anioEscolaridad(estudiante.curso.nivel),
-      paralelo: estudiante.curso.paralelo,
-      gestion: activo?.gestion ?? Number(hoyLaPaz().slice(0, 4)),
+      anio: anioEscolaridad(curso.nivel),
+      paralelo: curso.paralelo,
+      gestion: inscripcion.gestion,
     });
   } catch (error) {
     console.error('Error al obtener los datos del boletín:', error?.message);

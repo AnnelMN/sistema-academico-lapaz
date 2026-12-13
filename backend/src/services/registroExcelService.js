@@ -313,7 +313,8 @@ async function generarRegistroMateria(materiaProgramadaId) {
   if (!mp) throw new ErrorRegistro(404, 'Programación no encontrada');
 
   const estudiantes = await prisma.estudiante.findMany({
-    where: { cursoId: mp.cursoId, usuario: { activo: true } },
+    // Inscritos en el curso EN la gestión de la materia (018)
+    where: { inscripciones: { some: { cursoId: mp.cursoId, gestion: mp.gestion } }, usuario: { activo: true } },
     select: { id: true, usuario: { select: { nombre: true, genero: true } } },
     orderBy: { usuario: { nombre: 'asc' } },
   });

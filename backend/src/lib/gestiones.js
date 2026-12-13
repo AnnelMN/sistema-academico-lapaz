@@ -19,7 +19,7 @@ async function gestionesConAsignaciones(db, where = {}) {
   const filas = await db.materiaProgramada.findMany({
     where, distinct: ['gestion'], select: { gestion: true }, orderBy: { gestion: 'desc' },
   });
-  return { gestiones: filas.map((f) => f.gestion), actual: gestionActual() };
+  return { gestiones: filas.map((f) => f.gestion), actual: await gestionActual() };
 }
 
 module.exports = { leerGestionOpcional, gestionesConAsignaciones };

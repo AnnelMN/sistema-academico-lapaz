@@ -7,6 +7,7 @@ const { esFechaLectiva, periodosLectivos } = require('../../lib/fechasLectivas')
 const { encolar } = require('./colaCorreos');
 const { descifrar } = require('../../lib/cifrado');
 const { origenesPermitidos } = require('../../config/entorno');
+const { estadoGestion } = require('../../lib/gestionVigente');
 
 // Dirección pública del sistema (la primera de FRONTEND_URL) para los enlaces de los correos
 const urlFrontend = () => String(origenesPermitidos()[0] || 'http://localhost:5173').replace(/\/+$/, '');
@@ -75,8 +76,12 @@ async function contextoCacheado(mp, trimestre, db) {
 }
 
 async function datosSeguimiento(db, estudiante, gestion, trimestre) {
+  // Curso del estudiante EN esa gestión (018); si no tiene inscripción, el actual
+  const inscripcion = db.inscripcion
+    ? await db.inscripcion.findUnique({ where: { estudianteId_gestion: { estudianteId: estudiante.id, gestion } }, select: { cursoId: true } })
+    : null;
   const programaciones = await db.materiaProgramada.findMany({
-    where: { cursoId: estudiante.cursoId, gestion },
+    where: { cursoId: inscripcion?.cursoId ?? estudiante.cursoId, gestion },
     select: { id: true, cursoId: true, gestion: true, materia: { select: { nombre: true } }, docente: { select: { usuario: { select: { activo: true } } } } },
     orderBy: { materia: { nombre: 'asc' } },
   });
@@ -114,6 +119,11 @@ async function prepararEnvio(n, db = prisma) {
   const base = { destino: estudiante.emailTutor.trim().toLowerCase(), estudiante: estudiante.usuario.nombre };
   const datos = { ...(n.datos || {}) };
   if (datos.manual) return { ...base, datos };
+  // Transición de gestión (018): un aviso académico de una gestión ya finalizada no se envía
+  const gestionAviso = Number.isInteger(n.gestion) ? n.gestion : (Number.isInteger(datos.gestion) ? datos.gestion : null);
+  if (gestionAviso && (await estadoGestion(gestionAviso, db)) === 'FINALIZADA') {
+    return { cancelar: `La gestión ${gestionAviso} está finalizada` };
+  }
 
   switch (n.tipo) {
     case 'INASISTENCIA': {
@@ -337,13 +347,16 @@ function momentoSeguimiento(hoy, periodo) {
 async function generarSeguimientos(db, hoy, despuesDeHora) {
   if (!despuesDeHora) return 0;
   const gestion = Number(hoy.slice(0, 4));
+  // Solo en una gestión ACTIVA (018): nunca durante la transición entre gestiones
+  if ((await estadoGestion(gestion, db)) !== 'ACTIVA') return 0;
   const periodos = await db.periodoTrimestral.findMany({ where: { gestion } });
   let creadas = 0;
   for (const p of periodos) {
     const tipo = momentoSeguimiento(hoy, p);
     if (!tipo) continue;
     const estudiantes = await db.estudiante.findMany({
-      where: { usuario: { activo: true }, curso: { horarios: { some: { gestion } } } },
+      // Inscritos y cursando esa gestión (no egresados ni reprobados pendientes)
+      where: { usuario: { activo: true }, inscripciones: { some: { gestion, estado: 'CURSANDO', curso: { horarios: { some: { gestion } } } } } },
       select: { id: true, emailTutor: true, usuario: { select: { nombre: true, activo: true } } },
     });
     for (const e of estudiantes) {

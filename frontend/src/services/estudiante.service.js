@@ -2,14 +2,22 @@ import api from './api';
 
 const estudianteService = {
   // Encabezado del boletín imprimible (solo los datos del propio estudiante)
-  getDatosBoletin: async () => {
-    const response = await api.get('/api/estudiante/datos-boletin');
+  getDatosBoletin: async (gestion = null) => {
+    const response = await api.get('/api/estudiante/datos-boletin', { params: gestion ? { gestion } : {} });
+    return response.data;
+  },
+  // Gestiones en las que estuvo inscrito: { vigente, predeterminada, gestiones: [{ gestion, curso, estado }] }
+  getMisGestiones: async () => {
+    const response = await api.get('/api/estudiante/gestiones');
     return response.data;
   },
   // { gestion, trimestre, trimestreActivo, umbralAprobacion, materias: [...] }
-  // Sin trimestre: el servidor usa el trimestre activo
-  getMisNotas: async (trimestre = null) => {
-    const response = await api.get('/api/estudiante/notas', { params: trimestre ? { trimestre } : {} });
+  // Sin trimestre: el servidor usa el trimestre activo; sin gestión, la vigente
+  getMisNotas: async (trimestre = null, gestion = null) => {
+    const params = {};
+    if (trimestre) params.trimestre = trimestre;
+    if (gestion) params.gestion = gestion;
+    const response = await api.get('/api/estudiante/notas', { params });
     return response.data;
   },
 
@@ -23,8 +31,8 @@ const estudianteService = {
     return response.data;
   },
 
-  getMiPrediccion: async () => {
-    const response = await api.get('/api/estudiante/prediccion');
+  getMiPrediccion: async (gestion = null) => {
+    const response = await api.get('/api/estudiante/prediccion', { params: gestion ? { gestion } : {} });
     return response.data;
   },
 

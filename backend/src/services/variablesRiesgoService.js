@@ -60,11 +60,19 @@ function resumirVariables({ nivel, trimestre, notasPorMateria, asistencias, gest
  * materia que originó el cambio (materiaProgramadaId).
  */
 async function calcularVariablesRiesgo({ estudianteId, materiaProgramadaId, trimestre }, cliente = prisma) {
-  const [estudiante, origen] = await Promise.all([
+  const [actual, origen] = await Promise.all([
     cliente.estudiante.findUnique({ where: { id: estudianteId }, select: { cursoId: true, curso: { select: { nivel: true } } } }),
     cliente.materiaProgramada.findUnique({ where: { id: materiaProgramadaId }, select: { gestion: true } }),
   ]);
-  if (!estudiante || !origen) return null;
+  if (!actual || !origen) return null;
+  // Curso del estudiante EN la gestión de la materia (018); sin inscripción, el actual
+  const inscripcion = cliente.inscripcion
+    ? await cliente.inscripcion.findUnique({
+      where: { estudianteId_gestion: { estudianteId, gestion: origen.gestion } },
+      select: { cursoId: true, curso: { select: { nivel: true } } },
+    })
+    : null;
+  const estudiante = inscripcion || actual;
 
   // Todas las materias del curso del estudiante en esa gestión
   const materias = await cliente.materiaProgramada.findMany({

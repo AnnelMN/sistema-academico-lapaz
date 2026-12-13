@@ -224,7 +224,7 @@ async function predicciones(ests, materiaProgramadaId, manifiesto) {
       const pred = await ia.predecirRiesgo(variables);
       if (!pred) continue;
       const fila = await prisma.prediccionRiesgo.create({
-        data: { estudianteId: e.id, nivelRiesgo: pred.nivel_riesgo, trimestre: t, probabilidad: pred.probabilidad, promedioNotas: variables.promedio_notas, porcentajeAsistencia: variables.porcentaje_asistencia, generadoEn: new Date() },
+        data: { estudianteId: e.id, nivelRiesgo: pred.nivel_riesgo, trimestre: t, gestion: variables.gestion, probabilidad: pred.probabilidad, promedioNotas: variables.promedio_notas, porcentajeAsistencia: variables.porcentaje_asistencia, generadoEn: new Date() },
       });
       manifiesto.predicciones.push(fila.id);
       manifiesto.prediccionesHechas = [...hechas.add(`${e.id}:${t}`)];

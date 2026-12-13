@@ -3,11 +3,13 @@ const { recalcularNotas } = require('../services/calificacionService');
 const { evaluarRiesgoEnSegundoPlano } = require('../services/riesgoService');
 const { periodoActivo } = require('../services/periodoService');
 const { ErrorPeriodos, listarPeriodos, guardarPeriodos, validarPeriodos, impactoCambio } = require('../services/periodosAdminService');
+const gestiones = require('../services/gestionAcademicaService');
+const { inscritosEn } = require('../lib/inscripciones');
 
 // Ajustes del Director: gestión de trimestres (ver services/periodosAdminService.js)
 
 const responderError = (res, error, contexto) => {
-  if (error instanceof ErrorPeriodos) return res.status(error.status).json({ error: error.message, ...error.extra });
+  if (error instanceof ErrorPeriodos || error instanceof gestiones.ErrorGestion) return res.status(error.status).json({ error: error.message, ...error.extra });
   console.error(`Error en ${contexto}:`, error.message);
   return res.status(500).json({ error: 'No se pudo completar la operación' });
 };
@@ -29,7 +31,7 @@ async function sincronizarTrasCambio(gestion) {
     if (activo && activo.gestion === gestion) {
       const cursos = await prisma.materiaProgramada.findMany({ where: { gestion }, select: { id: true, cursoId: true }, distinct: ['cursoId'] });
       for (const c of cursos) {
-        const estudiantes = await prisma.estudiante.findMany({ where: { cursoId: c.cursoId, usuario: { activo: true } }, select: { id: true } });
+        const estudiantes = await prisma.estudiante.findMany({ where: { ...inscritosEn(c.cursoId, gestion), usuario: { activo: true } }, select: { id: true } });
         evaluarRiesgoEnSegundoPlano(estudiantes.map((e) => e.id), { materiaProgramadaId: c.id, trimestre: activo.trimestre, origen: 'notas' });
       }
     }
@@ -78,3 +80,51 @@ exports.guardarPeriodos = async (req, res) => {
     responderError(res, error, 'guardarPeriodos');
   }
 };
+
+// ════════════════════════════════════════════════════════════════════
+// Gestiones académicas (018): ver services/gestionAcademicaService.js.
+// Solo el DIRECTOR (router.use(authMiddleware(['DIRECTOR']))). Finalizar, crear y
+// activar exigen { confirmar: true }. Ningún paso envía correos.
+// ════════════════════════════════════════════════════════════════════
+const anioDe = (req) => {
+  const anio = Number(req.params.anio);
+  if (!Number.isInteger(anio) || anio < 2000 || anio > 2100) throw new gestiones.ErrorGestion(400, 'Gestión no válida');
+  return anio;
+};
+const responderGestion = (fn, contexto) => async (req, res) => {
+  try {
+    res.set('Cache-Control', 'no-store');
+    res.json(await fn(req));
+  } catch (error) {
+    responderError(res, error, contexto);
+  }
+};
+
+// GET /api/configuracion/gestiones
+exports.getGestiones = responderGestion(() => gestiones.listarGestiones(prisma), 'getGestiones');
+// GET /api/configuracion/gestiones/:anio/cierre — resultado de cada estudiante (sin guardar)
+exports.getCierre = responderGestion((req) => gestiones.evaluarCierre(prisma, anioDe(req)), 'getCierre');
+// POST /api/configuracion/gestiones/:anio/finalizar — { confirmar: true }
+exports.finalizar = responderGestion(async (req) => {
+  const r = await gestiones.finalizarGestion(prisma, anioDe(req), { confirmar: req.body?.confirmar === true, usuarioId: req.user.id });
+  return { ok: true, ...r, mensaje: `Gestión ${r.anio} finalizada. Sus registros quedan como historial de solo lectura.` };
+}, 'finalizarGestion');
+// GET /api/configuracion/gestiones/nueva — vista previa (trimestres sugeridos y promoción)
+exports.getNueva = responderGestion(() => gestiones.prepararNuevaGestion(prisma), 'prepararNuevaGestion');
+// POST /api/configuracion/gestiones — { anio, trimestres, destinos, confirmar: true }
+exports.crear = responderGestion(async (req) => {
+  const r = await gestiones.crearGestion(prisma, {
+    anio: req.body?.anio, trimestres: req.body?.trimestres, destinos: req.body?.destinos ?? {}, confirmar: req.body?.confirmar === true, usuarioId: req.user.id,
+  });
+  return { ok: true, ...r, mensaje: `Gestión ${r.anio} creada (planificada). Revise asignaciones y horarios y actívela cuando corresponda.` };
+}, 'crearGestion');
+// POST /api/configuracion/gestiones/:anio/activar — { confirmar: true }
+exports.activar = responderGestion(async (req) => {
+  const r = await gestiones.activarGestion(prisma, anioDe(req), { confirmar: req.body?.confirmar === true, usuarioId: req.user.id });
+  return { ok: true, ...r, mensaje: `Gestión ${r.anio} activa.` };
+}, 'activarGestion');
+// POST /api/configuracion/gestiones/reinscripciones — { estudianteId, cursoId }
+exports.reinscribir = responderGestion(async (req) => {
+  const r = await gestiones.reinscribir(prisma, { estudianteId: req.body?.estudianteId, cursoId: req.body?.cursoId, usuarioId: req.user.id });
+  return { ok: true, ...r, mensaje: `Reinscrito en ${r.curso} (gestión ${r.gestion}).` };
+}, 'reinscribir');

@@ -146,7 +146,9 @@ async function cargarContexto(materiaProgramadaId, trimestre, cliente = prisma, 
     // Todos los del curso (también los desactivados, para que el Director vea su
     // historial); los cálculos y la planilla del docente usan solo los activos.
     cliente.estudiante.findMany({
-      where: { cursoId: programacion.cursoId },
+      // Inscritos en el curso EN la gestión de la materia (018): con la promoción
+      // anual, el curso actual del estudiante puede ser otro
+      where: { inscripciones: { some: { cursoId: programacion.cursoId, gestion: programacion.gestion } } },
       select: { id: true, usuario: { select: { nombre: true, activo: true } } },
       orderBy: { usuario: { nombre: 'asc' } },
     }),

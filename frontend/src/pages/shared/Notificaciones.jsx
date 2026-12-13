@@ -103,6 +103,7 @@ export default function Notificaciones() {
   const [recargando, setRecargando] = useState(false);
   const [accion, setAccion] = useState(null); // 'verificar' | 'prueba' | id de una fila
   const [avisoFila, setAvisoFila] = useState(null);
+  const [gestionHistorial, setGestionHistorial] = useState(null); // null = la vigente
 
   const aplicar = (result) => {
     setData(result);
@@ -129,7 +130,15 @@ export default function Notificaciones() {
     cargar();
   }, []);
 
-  const refrescar = async () => aplicar(await notificacionesService.getNotificaciones());
+  const refrescar = async () => aplicar(await notificacionesService.getNotificaciones(gestionHistorial));
+  const cambiarGestion = async (g) => {
+    setGestionHistorial(g);
+    try {
+      aplicar(await notificacionesService.getNotificaciones(g));
+    } catch (err) {
+      setError(err.response?.data?.error || 'No se pudieron cargar las notificaciones');
+    }
+  };
   const estudianteSeleccionado = data.estudiantes.find((est) => est.id === form.estudianteId);
   const modo = data.configuracion?.modo || 'desactivado';
 
@@ -254,7 +263,14 @@ export default function Notificaciones() {
         {/* Historial */}
         <div className="xl:col-span-3 ios-card overflow-hidden">
           <div className="px-5 pt-4 pb-3 flex flex-wrap items-baseline justify-between gap-2">
-            <div className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>Historial</div>
+            <div className="flex items-center gap-2">
+              <div className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>Historial</div>
+              {data.gestiones?.length > 1 && (
+                <select value={data.gestion} onChange={(e) => cambiarGestion(Number(e.target.value))} className="ios-input text-[12px] py-1" aria-label="Gestión del historial">
+                  {data.gestiones.map((g) => <option key={g} value={g}>Gestión {g}</option>)}
+                </select>
+              )}
+            </div>
             <span className="text-[11px]" style={{ color: 'var(--ios-tertiary)' }}>
               {historialFiltrado.length} de {data.historial.length} registros (los más recientes)
             </span>

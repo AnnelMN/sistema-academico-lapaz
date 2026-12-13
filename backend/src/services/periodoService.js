@@ -1,4 +1,5 @@
 const prisma = require('../lib/prisma');
+const { estadoGestion } = require('../lib/gestionVigente');
 
 // Los trimestres se definen por FECHAS (tabla periodos_trimestrales, configurada
 // por el Director). El trimestre activo es el que contiene la fecha de hoy en
@@ -46,7 +47,14 @@ async function periodoDeFecha(texto, cliente = prisma) {
 }
 
 // Periodo activo hoy, o null si hoy no cae en ningún trimestre (vacaciones/descanso)
-const periodoActivo = (cliente = prisma) => periodoDeFecha(hoyLaPaz(), cliente);
+// o si su gestión no está ACTIVA (finalizada = solo lectura; planificada = aún no
+// empieza). Todo registro de notas y asistencia exige un periodo activo, así que
+// una gestión finalizada ya no admite cambios aunque su 3.er trimestre siga en fecha.
+async function periodoActivo(cliente = prisma) {
+  const periodo = await periodoDeFecha(hoyLaPaz(), cliente);
+  if (!periodo) return null;
+  return (await estadoGestion(periodo.gestion, cliente)) === 'ACTIVA' ? periodo : null;
+}
 
 // Rango de fechas de un trimestre para filtrar asistencias, o null si no está configurado
 async function rangoDeTrimestre(gestion, trimestre, cliente = prisma) {

@@ -2,6 +2,7 @@ const prisma = require('../lib/prisma');
 const { hoyLaPaz, esFechaISOValida } = require('./periodoService');
 const { registrarCambios } = require('./auditoriaService');
 const { esDiaHabil } = require('../lib/fechasLectivas');
+const { leerGestiones, anioCalendario } = require('../lib/gestionVigente');
 
 // ════════════════════════════════════════════════════════════════════
 // Gestión de trimestres (solo DIRECTOR). Las fechas de periodos_trimestrales son
@@ -12,7 +13,8 @@ const { esDiaHabil } = require('../lib/fechasLectivas');
 //
 // Reglas:
 //   · Tres trimestres por gestión, dentro de ese año, en orden y SIN superponerse.
-//   · Las gestiones pasadas son de solo lectura (historial).
+//   · Cada gestión académica (018) tiene sus propios trimestres. Solo se editan los
+//     de una gestión ACTIVA o PLANIFICADA; una FINALIZADA es de solo lectura.
 //   · Nunca se borra nada: notas, casillas y asistencias se conservan. Si el cambio
 //     deja asistencias fuera de todo trimestre o las pasa a otro, se avisa antes y
 //     hay que confirmar.
@@ -28,7 +30,19 @@ class ErrorPeriodos extends Error {
 }
 
 const aISO = (f) => new Date(f).toISOString().slice(0, 10);
-const gestionActual = () => Number(hoyLaPaz().slice(0, 4));
+
+// Gestión vigente y estado de cada gestión (tabla gestiones_academicas). Sin la
+// tabla poblada (BD simulada de las pruebas) se usa el año calendario, como antes.
+async function estadoGestiones(db) {
+  const filas = await leerGestiones(db);
+  if (!filas.length) {
+    const actual = anioCalendario();
+    return { filas, actual, editable: (g) => g >= actual, estado: (g) => (g >= actual ? 'ACTIVA' : 'FINALIZADA') };
+  }
+  const vigente = filas.find((f) => f.estado === 'ACTIVA') || filas.find((f) => f.estado === 'PLANIFICADA') || filas[0];
+  const estado = (g) => filas.find((f) => f.anio === g)?.estado ?? null;
+  return { filas, actual: vigente.anio, estado, editable: (g) => ['ACTIVA', 'PLANIFICADA'].includes(estado(g)) };
+}
 const NOMBRE = { 1: 'Primer trimestre', 2: 'Segundo trimestre', 3: 'Tercer trimestre' };
 
 // ¿Tiene el rango al menos un día de lunes a viernes?
@@ -101,9 +115,12 @@ async function impactoCambio(db, gestion, nuevos) {
 
 // Lista de gestiones con sus trimestres (para la pantalla)
 async function listarPeriodos(db = prisma) {
-  const periodos = await db.periodoTrimestral.findMany({ orderBy: [{ gestion: 'desc' }, { trimestre: 'asc' }] });
-  const actual = gestionActual();
-  const gestiones = new Map();
+  const [periodos, info] = await Promise.all([
+    db.periodoTrimestral.findMany({ orderBy: [{ gestion: 'desc' }, { trimestre: 'asc' }] }),
+    estadoGestiones(db),
+  ]);
+  const actual = info.actual;
+  const gestiones = new Map(info.filas.map((f) => [f.anio, []]));
   for (const p of periodos) {
     if (!gestiones.has(p.gestion)) gestiones.set(p.gestion, []);
     gestiones.get(p.gestion).push({ trimestre: p.trimestre, fechaInicio: aISO(p.fechaInicio), fechaFin: aISO(p.fechaFin), actualizadoEn: p.actualizadoEn });
@@ -115,9 +132,11 @@ async function listarPeriodos(db = prisma) {
     gestionActual: actual,
     gestiones: [...gestiones].sort((a, b) => b[0] - a[0]).map(([gestion, lista]) => ({
       gestion,
-      editable: gestion >= actual,
+      estado: info.estado(gestion),
+      editable: info.editable(gestion),
       trimestres: lista,
-      activo: lista.find((p) => hoy >= p.fechaInicio && hoy <= p.fechaFin)?.trimestre ?? null,
+      // Solo una gestión ACTIVA tiene trimestre en curso
+      activo: info.estado(gestion) === 'ACTIVA' ? (lista.find((p) => hoy >= p.fechaInicio && hoy <= p.fechaFin)?.trimestre ?? null) : null,
     })),
   };
 }
@@ -128,7 +147,12 @@ async function listarPeriodos(db = prisma) {
  * Devuelve { periodos, impacto, recalcular: [ { materiaProgramadaId, trimestre } ] }.
  */
 async function guardarPeriodos({ gestion, trimestres, confirmar = false, usuarioId }, db = prisma) {
-  if (gestion < gestionActual()) throw new ErrorPeriodos(403, `La gestión ${gestion} ya terminó: sus trimestres se conservan como historial y no se pueden modificar`);
+  const info = await estadoGestiones(db);
+  if (!info.editable(gestion)) {
+    throw new ErrorPeriodos(403, info.estado(gestion) === null
+      ? `La gestión ${gestion} no existe: créela en Ajustes → Gestiones académicas`
+      : `La gestión ${gestion} está finalizada: sus trimestres se conservan como historial y no se pueden modificar`);
+  }
   const nuevos = validarPeriodos(gestion, trimestres);
   const impacto = await impactoCambio(db, gestion, nuevos);
   if (impacto.hayCambios && !confirmar) {

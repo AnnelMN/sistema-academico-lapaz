@@ -5,7 +5,8 @@ const prisma = require('../lib/prisma');
 const { cifrar, descifrar, obtenerClave } = require('../lib/cifrado');
 const { esContrasenaRobusta, MENSAJE_CONTRASENA, COSTO_BCRYPT, normalizarEmail } = require('../lib/validaciones');
 const { registrarEventoCuenta } = require('./auditoriaService');
-const { periodoActivo, hoyLaPaz } = require('./periodoService');
+const { periodoActivo } = require('./periodoService');
+const { anioVigente } = require('../lib/gestionVigente');
 const config = require('../config/correo');
 
 // ════════════════════════════════════════════════════════════════════
@@ -86,7 +87,7 @@ const SIN_PERMISO = {
 };
 
 async function infoRol(u, db) {
-  const gestion = Number(hoyLaPaz().slice(0, 4));
+  const gestion = await anioVigente(db);
   const activo = await periodoActivo(db);
   const trimestreActivo = activo ? { gestion: activo.gestion, trimestre: activo.trimestre, fechaInicio: activo.fechaInicio, fechaFin: activo.fechaFin } : null;
 
@@ -103,7 +104,7 @@ async function infoRol(u, db) {
       }),
     ]);
     const conteos = await db.estudiante.groupBy({
-      by: ['cursoId'], where: { cursoId: { in: [...new Set(asignaciones.map((a) => a.curso.id))] }, usuario: { activo: true } }, _count: { _all: true },
+      by: ['cursoId'], where: { cursoId: { in: [...new Set(asignaciones.map((a) => a.curso.id))] }, gestion, usuario: { activo: true } }, _count: { _all: true },
     });
     const porCurso = new Map(conteos.map((c) => [c.cursoId, c._count._all]));
     return {
@@ -116,9 +117,10 @@ async function infoRol(u, db) {
     };
   }
   if (u.rol === 'ESTUDIANTE' && u.estudiante) {
-    const est = await db.estudiante.findUnique({ where: { id: u.estudiante.id }, select: { cursoId: true, curso: { select: { nivel: true, paralelo: true } } } });
+    // Su curso y gestión: los de su última inscripción (018)
+    const est = await db.estudiante.findUnique({ where: { id: u.estudiante.id }, select: { cursoId: true, gestion: true, curso: { select: { nivel: true, paralelo: true } } } });
     const materias = await db.materiaProgramada.findMany({
-      where: { cursoId: est.cursoId, gestion },
+      where: { cursoId: est.cursoId, gestion: est.gestion ?? gestion },
       select: {
         materia: { select: { nombre: true } }, docente: { select: { usuario: { select: { nombre: true, activo: true } } } },
         bloques: { select: { id: true }, take: 1 },
@@ -131,7 +133,7 @@ async function infoRol(u, db) {
     return {
       trimestreActivo,
       curso: `${est.curso.nivel}° ${est.curso.paralelo}`,
-      gestion,
+      gestion: est.gestion ?? gestion,
       materias: vigentes.map((m) => ({ materia: m.materia.nombre, docente: m.docente?.usuario?.activo ? m.docente.usuario.nombre : 'Docente por asignar' })),
     };
   }

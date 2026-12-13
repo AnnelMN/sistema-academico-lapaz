@@ -2,6 +2,7 @@ const prisma = require('../../lib/prisma');
 const config = require('../../config/correo');
 const { ErrorCorreo, enviarMensaje } = require('./transporte');
 const { armarCorreo, resumenHistorial } = require('./plantillas');
+const { anioVigente } = require('../../lib/gestionVigente');
 
 // ════════════════════════════════════════════════════════════════════
 // Cola PERSISTENTE de correos (tabla notificaciones) con límite diario.
@@ -289,10 +290,12 @@ async function encolar({ tipo, estudianteId = null, emailDestino, datos = {}, cl
   if (config.modo() === 'desactivado' && tipo !== 'PRUEBA') return { creada: false, motivo: 'desactivado' };
   if (!config.esEmailValido(emailDestino)) return { creada: false, motivo: 'correo no válido' };
   const { asunto } = armarCorreo({ tipo, estudiante, datos });
+  // Gestión del aviso (018): la de sus datos o, si no la indica, la vigente
+  const gestion = Number.isInteger(datos?.gestion) ? datos.gestion : await anioVigente(db);
   try {
     const notificacion = await db.notificacion.create({
       data: {
-        tipo, estudianteId, emailDestino: emailDestino.trim().toLowerCase(), estadoEnvio: 'PENDIENTE',
+        tipo, estudianteId, gestion, emailDestino: emailDestino.trim().toLowerCase(), estadoEnvio: 'PENDIENTE',
         clave, datos, asunto, mensaje: resumenHistorial(tipo, datos) || null, programadoPara,
       },
     });

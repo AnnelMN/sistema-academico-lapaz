@@ -178,8 +178,10 @@ test('estudiantes del curso: solo activos, ordenados y solo con id y nombre', as
   assert.equal(r.status, 200);
   assert.deepEqual(r.body.curso, { id: 'c1', nivel: 3, paralelo: 'A' });
   assert.deepEqual(r.body.estudiantes, [{ id: 'e1', nombre: 'Ana Mamani' }, { id: 'e2', nombre: 'Zoe Quispe' }]);
-  // La consulta pide solo activos y solo el nombre (nunca correos, tutor, notas ni asistencia)
-  assert.deepEqual(consultas[0].where, { cursoId: 'c1', usuario: { activo: true } });
+  // La consulta pide solo activos de la gestión vigente (BD simulada sin tabla de
+  // gestiones: el año calendario) y solo el nombre (nunca correos, tutor, notas ni asistencia)
+  const { anioCalendario } = require('../src/lib/gestionVigente');
+  assert.deepEqual(consultas[0].where, { cursoId: 'c1', gestion: anioCalendario(), usuario: { activo: true } });
   assert.deepEqual(consultas[0].select, { id: true, usuario: { select: { nombre: true } } });
   assert.equal((await listarEstudiantesCurso(db, 'no-existe')).status, 404);
   assert.equal((await listarEstudiantesCurso(db, '')).status, 400);

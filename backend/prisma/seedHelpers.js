@@ -14,6 +14,13 @@ const PERIODOS_2026 = [
 
 // Crea los periodos si no existen (no sobrescribe fechas que el Director haya cambiado)
 async function asegurarPeriodos(db, gestion = 2026, periodos = PERIODOS_2026) {
+  // La gestión académica debe existir (018). Si no hay ninguna activa, queda activa.
+  const hayActiva = await db.gestionAcademica.findFirst({ where: { estado: 'ACTIVA' }, select: { anio: true } });
+  await db.gestionAcademica.upsert({
+    where: { anio: gestion },
+    update: {},
+    create: { anio: gestion, estado: hayActiva ? 'PLANIFICADA' : 'ACTIVA', ...(hayActiva ? {} : { activadaEn: new Date() }) },
+  });
   for (const p of periodos) {
     await db.periodoTrimestral.upsert({
       where: { gestion_trimestre: { gestion, trimestre: p.trimestre } },

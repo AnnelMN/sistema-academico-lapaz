@@ -2,8 +2,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { CalendarRange, Loader2, AlertCircle, CheckCircle, Info, Lock, AlertTriangle, Save } from 'lucide-react';
 import configuracionService from '../../services/configuracion.service';
 
-// Gestión de trimestres (Ajustes del Director). Las fechas definen el trimestre
-// activo de todo el sistema: notas, asistencia, reportes, correos y predicción.
+// Gestión de trimestres (Ajustes del Director → Gestiones académicas). Las fechas
+// definen el trimestre activo de todo el sistema: notas, asistencia, reportes,
+// correos y predicción. Cada gestión académica tiene sus propios tres trimestres.
+// Incrustado en Gestiones académicas: `gestionInicial` fija la gestión mostrada (el
+// padre la cambia con `key`) y se oculta el selector propio.
 
 const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 const NOMBRES = { 1: 'Primer trimestre', 2: 'Segundo trimestre', 3: 'Tercer trimestre' };
@@ -41,7 +44,7 @@ function LineaAnual({ gestion, trimestres, hoy }) {
   );
 }
 
-export default function GestionTrimestres() {
+export default function GestionTrimestres({ gestionInicial = null, incrustado = false, onGuardado }) {
   const [datos, setDatos] = useState(null);
   const [gestion, setGestion] = useState(null);
   const [borrador, setBorrador] = useState([]);
@@ -59,9 +62,10 @@ export default function GestionTrimestres() {
 
   useEffect(() => {
     configuracionService.getPeriodos()
-      .then((d) => { setDatos(d); elegir(d, d.gestionActual); })
+      .then((d) => { setDatos(d); elegir(d, gestionInicial ?? d.gestionActual); })
       .catch((e) => setAviso({ tipo: 'error', texto: e.response?.data?.error || 'No se pudieron cargar los trimestres' }))
       .finally(() => setCargando(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- la gestión inicial solo se lee al montar (el padre usa `key`)
   }, []);
 
   const actual = useMemo(() => datos?.gestiones.find((g) => g.gestion === gestion), [datos, gestion]);
@@ -89,6 +93,7 @@ export default function GestionTrimestres() {
       setDatos(r);
       elegir(r, gestion);
       setAviso({ tipo: 'exito', texto: r.mensaje });
+      onGuardado?.();
     } catch (e) {
       if (e.response?.status === 409 && e.response.data?.impacto) setImpacto(e.response.data.impacto);
       else setAviso({ tipo: 'error', texto: e.response?.data?.error || 'No se pudieron guardar las fechas' });
@@ -105,6 +110,12 @@ export default function GestionTrimestres() {
   return (
     <div className="space-y-4">
       <div className="ios-card p-5 space-y-4">
+        {incrustado ? (
+          <div className="flex items-center gap-2">
+            <CalendarRange size={16} style={{ color: 'var(--ios-blue)' }} />
+            <h3 className="text-[14px] font-extrabold" style={{ color: 'var(--ios-label)' }}>Trimestres de la gestión {gestion}</h3>
+          </div>
+        ) : (
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="flex items-start gap-3">
             <span className="w-10 h-10 rounded-2xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-blue)' }}>
@@ -124,12 +135,13 @@ export default function GestionTrimestres() {
             </select>
           </div>
         </div>
+        )}
 
         <LineaAnual gestion={gestion} trimestres={borrador} hoy={datos.hoy} />
 
         {!editable && (
           <div className="p-3 rounded-xl flex items-center gap-2 text-[12px] font-semibold" style={{ color: 'var(--ios-secondary)', backgroundColor: 'var(--ios-bg)' }}>
-            <Lock size={14} /> La gestión {gestion} ya terminó: sus trimestres se conservan como historial y no se pueden modificar.
+            <Lock size={14} /> La gestión {gestion} está finalizada: sus trimestres se conservan como historial y no se pueden modificar.
           </div>
         )}
 

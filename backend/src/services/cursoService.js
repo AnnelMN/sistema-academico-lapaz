@@ -10,6 +10,7 @@
 //   enlazados. El NIVEL solo se puede cambiar si el curso no tiene estudiantes (activos o
 //   no) ni materias programadas; el paralelo siempre se puede cambiar.
 
+const { anioVigente } = require('../lib/gestionVigente');
 const NIVELES = [1, 2, 3, 4, 5, 6];
 const PARALELOS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
@@ -56,10 +57,12 @@ const CONTEOS = {
 
 async function conConteos(db, cursos) {
   if (!cursos.length) return [];
-  // Conteo de estudiantes activos por curso en una sola consulta
+  // Conteo de estudiantes activos por curso en una sola consulta, solo los de la
+  // gestión vigente (018): no cuenta egresados ni reprobados pendientes de reinscripción
+  const gestion = await anioVigente(db);
   const activos = await db.estudiante.groupBy({
     by: ['cursoId'],
-    where: { cursoId: { in: cursos.map((c) => c.id) }, usuario: { activo: true } },
+    where: { cursoId: { in: cursos.map((c) => c.id) }, gestion, usuario: { activo: true } },
     _count: { _all: true },
   });
   const porCurso = new Map(activos.map((a) => [a.cursoId, a._count._all]));
@@ -153,7 +156,7 @@ async function listarEstudiantesCurso(db, id) {
   const curso = await db.curso.findUnique({ where: { id }, select: { id: true, nivel: true, paralelo: true } });
   if (!curso) return { status: 404, body: { error: 'El curso no existe.' } };
   const filas = await db.estudiante.findMany({
-    where: { cursoId: id, usuario: { activo: true } },
+    where: { cursoId: id, gestion: await anioVigente(db), usuario: { activo: true } },
     select: { id: true, usuario: { select: { nombre: true } } },
     orderBy: { usuario: { nombre: 'asc' } },
   });

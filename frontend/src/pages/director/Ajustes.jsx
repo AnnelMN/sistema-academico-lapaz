@@ -1,22 +1,25 @@
 import { useSearchParams } from 'react-router-dom';
-import { CalendarRange, Clock3, History, Settings, UserCircle } from 'lucide-react';
-import GestionTrimestres from '../../components/ajustes/GestionTrimestres';
+import { Clock3, GraduationCap, History, Settings, UserCircle } from 'lucide-react';
+import GestionesAcademicas from '../../components/ajustes/GestionesAcademicas';
 import CargaHorariaAjustes from '../../components/ajustes/CargaHorariaAjustes';
 import Auditoria from './Auditoria';
 import MiPerfil from '../shared/MiPerfil';
 
 // Ajustes del Director: reúne la configuración institucional. La auditoría es el
 // mismo módulo de siempre (no se duplica); solo cambió de lugar en el menú.
+// Los Trimestres están DENTRO de Gestiones académicas (cada gestión tiene los suyos).
 const SECCIONES = [
   { id: 'perfil', label: 'Mi perfil', icon: UserCircle, componente: MiPerfil },
-  { id: 'trimestres', label: 'Trimestres', icon: CalendarRange, componente: GestionTrimestres },
+  { id: 'gestiones', label: 'Gestiones académicas', icon: GraduationCap, componente: GestionesAcademicas },
   { id: 'carga', label: 'Carga horaria', icon: Clock3, componente: CargaHorariaAjustes },
   { id: 'auditoria', label: 'Auditoría', icon: History, componente: Auditoria },
 ];
 
 export default function Ajustes() {
   const [params, setParams] = useSearchParams();
-  const actual = SECCIONES.find((s) => s.id === params.get('seccion')) || SECCIONES[0];
+  // Enlaces antiguos a «Trimestres» abren Gestiones académicas
+  const pedida = params.get('seccion') === 'trimestres' ? 'gestiones' : params.get('seccion');
+  const actual = SECCIONES.find((s) => s.id === pedida) || SECCIONES[0];
   const Componente = actual.componente;
 
   return (

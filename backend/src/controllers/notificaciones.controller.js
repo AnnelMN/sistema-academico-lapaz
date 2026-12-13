@@ -3,6 +3,8 @@ const config = require('../config/correo');
 const { esIdValido } = require('../lib/acceso');
 const { hoyLaPaz } = require('../services/periodoService');
 const cola = require('../services/correo/colaCorreos');
+const { anioVigente } = require('../lib/gestionVigente');
+const { leerGestionOpcional } = require('../lib/gestiones');
 const { verificarConexion, ErrorCorreo } = require('../services/correo/transporte');
 
 // ════════════════════════════════════════════════════════════════════
@@ -32,6 +34,7 @@ const fila = (n) => ({
   destinoReal: n.destinoReal,
   asunto: n.asunto,
   mensaje: n.mensaje,
+  gestion: n.gestion,
   creadoEn: n.creadoEn,
   enviadoEn: n.enviadoEn,
   programadoPara: n.programadoPara,
@@ -45,19 +48,27 @@ const getNotificaciones = async (req, res) => {
   try {
     // Inicio de hoy en La Paz (UTC−4, sin horario de verano)
     const startToday = new Date(`${hoyLaPaz()}T00:00:00-04:00`);
-    const [historial, enviadasHoy, estudiantes, estado] = await Promise.all([
+    // Historial de UNA gestión (018): ?gestion=AAAA o, por defecto, la vigente
+    const gestionPedida = leerGestionOpcional(req.query.gestion, () => null);
+    if (gestionPedida === null) return res.status(400).json({ error: 'La gestión no es válida' });
+    const vigente = await anioVigente();
+    const gestion = gestionPedida ?? vigente;
+    const [historial, enviadasHoy, estudiantes, estado, gestionesConAvisos] = await Promise.all([
       prisma.notificacion.findMany({
+        where: { gestion },
         orderBy: { creadoEn: 'desc' },
         take: HISTORIAL,
         include: { estudiante: { select: { usuario: { select: { nombre: true, activo: true } } } } },
       }),
       prisma.notificacion.count({ where: { estadoEnvio: 'ENVIADO', enviadoEn: { gte: startToday } } }),
+      // Avisos manuales: solo estudiantes de la gestión vigente
       prisma.estudiante.findMany({
-        where: { emailTutor: { not: '' }, usuario: { activo: true } },
+        where: { emailTutor: { not: '' }, gestion: vigente, usuario: { activo: true } },
         select: { id: true, emailTutor: true, usuario: { select: { nombre: true } }, curso: { select: { nivel: true, paralelo: true } } },
         orderBy: { usuario: { nombre: 'asc' } },
       }),
       cola.estadoCola(),
+      prisma.notificacion.findMany({ where: { gestion: { not: null } }, distinct: ['gestion'], select: { gestion: true }, orderBy: { gestion: 'desc' } }),
     ]);
     const conCorreo = estudiantes.filter((e) => config.esEmailValido(e.emailTutor));
 
@@ -80,6 +91,8 @@ const getNotificaciones = async (req, res) => {
       },
       configuracion: config.resumen(),
       motivosManuales: MOTIVOS_MANUALES,
+      gestion,
+      gestiones: [...new Set([vigente, ...gestionesConAvisos.map((g) => g.gestion)])].sort((a, b) => b - a),
       historial: historial.map(fila),
       estudiantes: conCorreo.map((e) => ({
         id: e.id, nombre: e.usuario.nombre, emailTutor: e.emailTutor, curso: e.curso ? `${e.curso.nivel}° ${e.curso.paralelo}` : '',

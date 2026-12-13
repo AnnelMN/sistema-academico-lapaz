@@ -5,7 +5,8 @@ const assert = require('node:assert/strict');
 const { cruzaRecreo, seSolapan, textoPeriodos } = require('../src/lib/periodos');
 const svc = require('../src/services/horarioService');
 
-const G = svc.gestionActual();
+// BD simulada sin tabla de gestiones: la gestión vigente es el año calendario
+const G = require('../src/lib/gestionVigente').anioCalendario();
 
 // ── BD simulada ─────────────────────────────────────────────────────
 function bd() {
@@ -185,7 +186,7 @@ test('correspondencia: materia de otro nivel, docente inactivo o con otra asigna
   assert.match(otro.body.error, /ya está asignada a Prof\. Ana Quispe/);
 });
 
-test('jornada: 7 u 8 períodos por curso y día; no se acorta si hay clase en el 8.º', async () => {
+test('jornada: 6, 7 u 8 períodos por curso y día; no se acorta si hay clase después del último', async () => {
   const db = bd();
   assert.equal((await svc.guardarJornada(db, { cursoId: 'c3A', dia: 'Lunes', ultimoPeriodo: 7 })).status, 200);
   const excede = await svc.crearBloque(db, bio({ periodoInicio: 7, cantidad: 2 }));
@@ -195,10 +196,28 @@ test('jornada: 7 u 8 períodos por curso y día; no se acorta si hay clase en el
   const acortar = await svc.guardarJornada(db, { cursoId: 'c3A', dia: 'Martes', ultimoPeriodo: 7 });
   assert.equal(acortar.status, 409);
   assert.match(acortar.body.error, /ocupa el 8\.º/);
-  assert.equal((await svc.guardarJornada(db, { cursoId: 'c3A', dia: 'Lunes', ultimoPeriodo: 6 })).status, 400);
+  assert.equal((await svc.guardarJornada(db, { cursoId: 'c3A', dia: 'Lunes', ultimoPeriodo: 5 })).status, 400);
+  assert.equal((await svc.guardarJornada(db, { cursoId: 'c3A', dia: 'Lunes', ultimoPeriodo: 9 })).status, 400);
+  // Jornada de 6 períodos (termina a las 12:05)
+  assert.equal((await svc.guardarJornada(db, { cursoId: 'c3A', dia: 'Miércoles', ultimoPeriodo: 6 })).status, 200);
+  const excede6 = await svc.crearBloque(db, bio({ dia: 'Miércoles', periodoInicio: 6, cantidad: 2 }));
+  assert.equal(excede6.status, 409);
+  assert.match(excede6.body.error, /termina en el 6\.º período \(12:05\)/);
+  assert.equal((await svc.crearBloque(db, bio({ dia: 'Miércoles', periodoInicio: 5, cantidad: 2 }))).status, 201);
+  // No se acorta a 6 si hay clase en el 7.º
+  assert.equal((await svc.crearBloque(db, bio({ dia: 'Jueves', periodoInicio: 7, cantidad: 1 }))).status, 201);
+  const acortar6 = await svc.guardarJornada(db, { cursoId: 'c3A', dia: 'Jueves', ultimoPeriodo: 6 });
+  assert.equal(acortar6.status, 409);
+  assert.match(acortar6.body.error, /ocupa el 7\.º/);
+  // De 6 se puede volver a 7 u 8
+  assert.equal((await svc.guardarJornada(db, { cursoId: 'c3A', dia: 'Miércoles', ultimoPeriodo: 8 })).status, 200);
+  assert.equal((await svc.guardarJornada(db, { cursoId: 'c3A', dia: 'Viernes', ultimoPeriodo: 6 })).status, 200);
   const h = await svc.horarioDeCurso(db, 'c3A');
   assert.equal(h.body.jornada.Lunes, 7);
   assert.equal(h.body.jornada.Martes, 8);
+  assert.equal(h.body.jornada.Miércoles, 8);
+  assert.equal(h.body.jornada.Jueves, 8);
+  assert.equal(h.body.jornada.Viernes, 6);
 });
 
 test('edición: mover un bloque valida conflictos sin chocar consigo mismo', async () => {

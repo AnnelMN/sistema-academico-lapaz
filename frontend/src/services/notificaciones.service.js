@@ -1,7 +1,8 @@
 import api from './api';
 
 // Notificaciones a tutores (solo Director). Todo correo pasa por la cola del servidor.
-const getNotificaciones = async () => (await api.get('/api/notificaciones')).data;
+// Historial de UNA gestión (por defecto, la vigente)
+const getNotificaciones = async (gestion = null) => (await api.get('/api/notificaciones', { params: gestion ? { gestion } : {} })).data;
 
 const enviarNotificacionManual = async ({ estudianteId, tipo, mensaje }) =>
   (await api.post('/api/notificaciones/manual', { estudianteId, tipo, mensaje })).data;

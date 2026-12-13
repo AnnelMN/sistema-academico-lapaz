@@ -88,6 +88,9 @@ function DetalleCasillas({ materia }) {
 
 const Notas = () => {
   const [trimestre, setTrimestre] = useState(null); // null = trimestre activo
+  // Gestión consultada (historial): null = la vigente; solo las gestiones en que estuvo inscrito
+  const [gestion, setGestion] = useState(null);
+  const [gestiones, setGestiones] = useState([]);
   const [datos, setDatos] = useState(null);
   const [prediccion, setPrediccion] = useState(null);
   const [error, setError] = useState('');
@@ -104,7 +107,7 @@ const Notas = () => {
     setPreparando(true);
     setErrorPDF('');
     try {
-      const encabezado = boletin || await estudianteService.getDatosBoletin();
+      const encabezado = boletin?.gestion === datos.gestion ? boletin : await estudianteService.getDatosBoletin(datos.gestion);
       flushSync(() => setBoletin(encabezado));
       await imprimirDocumentoOficial();
     } catch {
@@ -131,15 +134,21 @@ const Notas = () => {
 
   useEffect(() => {
     let vigente = true;
-    estudianteService.getDatosBoletin().then((d) => vigente && setBoletin(d)).catch(() => {});
+    estudianteService.getDatosBoletin(gestion).then((d) => vigente && setBoletin(d)).catch(() => {});
+    return () => { vigente = false; };
+  }, [gestion]);
+
+  useEffect(() => {
+    let vigente = true;
+    estudianteService.getMisGestiones().then((g) => vigente && setGestiones(g?.gestiones || [])).catch(() => {});
     return () => { vigente = false; };
   }, []);
 
   useEffect(() => {
     let vigente = true;
     Promise.all([
-      estudianteService.getMisNotas(trimestre),
-      estudianteService.getMiPrediccion().catch(() => null),
+      estudianteService.getMisNotas(trimestre, gestion),
+      estudianteService.getMiPrediccion(gestion).catch(() => null),
     ])
       .then(([notas, pred]) => {
         if (!vigente) return;
@@ -149,9 +158,9 @@ const Notas = () => {
       })
       .catch(() => vigente && setError('No se pudieron cargar tus notas'));
     return () => { vigente = false; };
-  }, [trimestre]);
+  }, [trimestre, gestion]);
 
-  const cargando = !datos || (trimestre !== null && datos.trimestre !== trimestre);
+  const cargando = !datos || (trimestre !== null && datos.trimestre !== trimestre) || (gestion !== null && datos.gestion !== gestion);
 
   if (error) {
     return (
@@ -200,6 +209,18 @@ const Notas = () => {
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
+            {gestiones.length > 1 && (
+              <select
+                value={datos.gestion}
+                onChange={(e) => { setGestion(Number(e.target.value)); setTrimestre(null); setAbierta(null); }}
+                className="ios-input text-[13px]"
+                aria-label="Gestión"
+              >
+                {gestiones.map((g) => (
+                  <option key={g.gestion} value={g.gestion}>Gestión {g.gestion} · {g.curso}</option>
+                ))}
+              </select>
+            )}
             <select
               value={datos.trimestre}
               onChange={(e) => { setTrimestre(Number(e.target.value)); setAbierta(null); }}

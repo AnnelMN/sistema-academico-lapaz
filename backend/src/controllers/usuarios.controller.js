@@ -10,6 +10,7 @@ const {
 const acceso = require('../services/accesoService');
 const { enviarInvitacion } = require('../services/correo/correosCuenta');
 const config = require('../config/correo');
+const { gestionVigente } = require('../lib/gestionVigente');
 
 // Gestión de usuarios (solo DIRECTOR; ver usuarios.routes.js).
 // - El Director crea Docentes (PROFESOR), Administrativos y Estudiantes; no puede
@@ -126,7 +127,8 @@ const getUsuarios = async (req, res) => {
     const where = {
       ...(f.rol ? { rol: f.rol } : {}),
       ...(f.estado ? { activo: f.estado === 'ACTIVO' } : {}),
-      ...(f.cursoId ? { estudiante: { cursoId: f.cursoId } } : {}),
+      // Estudiantes del curso en la gestión vigente (018)
+      ...(f.cursoId ? { estudiante: { cursoId: f.cursoId, gestion: (await gestionVigente()).anio } } : {}),
       ...(ids ? { id: { in: ids } } : {}),
     };
     const [total, usuarios, porRol, inactivos] = await Promise.all([
@@ -187,10 +189,15 @@ const createUsuario = async (req, res) => {
 
     if (rol === 'ESTUDIANTE') {
       const curso = await cursoValido(body.cursoId);
+      // Se inscribe en la gestión vigente (018; el trigger crea su inscripción)
+      const vigente = await gestionVigente();
+      if (vigente.estado === 'FINALIZADA') {
+        throw new ErrorUsuario(409, `La gestión ${vigente.anio} está finalizada: cree la nueva gestión académica antes de registrar estudiantes`);
+      }
       data.estudiante = {
         create: {
           cursoId: curso.id,
-          gestion: new Date().getFullYear(),
+          gestion: vigente.anio,
           emailTutor: emailTutorValido(body.emailTutor, email),
         },
       };
@@ -224,7 +231,7 @@ const updateUsuario = async (req, res) => {
       where: { id },
       select: {
         id: true, email: true, rol: true,
-        estudiante: { select: { id: true } },
+        estudiante: { select: { id: true, gestion: true, cursoId: true } },
         docente: { select: { id: true } },
       },
     });
@@ -280,7 +287,15 @@ const updateUsuario = async (req, res) => {
     // Datos del perfil de estudiante: curso y correo del tutor
     if (actual.estudiante) {
       const cambios = {};
-      if (body.cursoId !== undefined && body.cursoId !== '') cambios.cursoId = (await cursoValido(body.cursoId)).id;
+      if (body.cursoId !== undefined && body.cursoId !== '' && body.cursoId !== actual.estudiante.cursoId) {
+        // Solo se cambia el curso dentro de la gestión vigente (018): el de una gestión
+        // finalizada es historial; la promoción y la reinscripción se hacen en Gestiones académicas
+        const vigente = await gestionVigente();
+        if (vigente.estado === 'FINALIZADA' || actual.estudiante.gestion !== vigente.anio) {
+          throw new ErrorUsuario(409, `El estudiante no está inscrito en la gestión ${vigente.anio}: su curso se asigna en Ajustes → Gestiones académicas (promoción o reinscripción)`);
+        }
+        cambios.cursoId = (await cursoValido(body.cursoId)).id;
+      }
       if (body.emailTutor !== undefined && body.emailTutor !== '') {
         cambios.emailTutor = emailTutorValido(body.emailTutor, updateData.email || actual.email);
       }

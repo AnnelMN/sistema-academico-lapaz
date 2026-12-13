@@ -3,6 +3,8 @@ const { esIdConFormato } = require('../lib/acceso');
 const { iaHabilitada, PREDICCION_NO_DISPONIBLE } = require('../services/iaService');
 const { idsUltimasPredicciones } = require('../services/prediccionesService');
 const { asistenciaMedia } = require('../services/indicadoresService');
+const { anioVigente } = require('../lib/gestionVigente');
+const { inscritosEn } = require('../lib/inscripciones');
 
 // ════════════════════════════════════════════════════════════════════
 // GET /api/reportes/consolidado?gestion=&trimestre=&cursoId=&materiaId=[&exportar=1]
@@ -103,7 +105,7 @@ const getReporteConsolidado = async (req, res) => {
   try {
     const config = await prisma.configuracion.findFirst({ select: { umbralAprobacion: true, gestionActual: true } });
     const umbralAprobacion = config?.umbralAprobacion || 51;
-    const f = leerFiltros(req.query, config?.gestionActual || new Date().getFullYear());
+    const f = leerFiltros(req.query, await anioVigente());
 
     const whereNotas = {
       ...(f.trimestre ? { trimestre: f.trimestre } : {}),
@@ -123,7 +125,7 @@ const getReporteConsolidado = async (req, res) => {
       if (ids.length) {
         const ultimas = await prisma.prediccionRiesgo.findMany({
           where: {
-            id: { in: await idsUltimasPredicciones({ estudianteId: { in: ids }, ...(f.trimestre ? { trimestre: f.trimestre } : {}) }) },
+            id: { in: await idsUltimasPredicciones({ gestion: f.gestion, estudianteId: { in: ids }, ...(f.trimestre ? { trimestre: f.trimestre } : {}) }) },
             nivelRiesgo: 'RIESGO_ALTO',
           },
           select: { estudianteId: true },
@@ -262,8 +264,9 @@ const getReporteCursoMateria = async (req, res) => {
       }),
       prisma.estudiante.findMany({
         where: {
-          cursoId: q.cursoId,
-          OR: [{ usuario: { activo: true }, gestion }, { notas: { some: { materiaProgramadaId: { in: ids } } } }],
+          // Inscritos en el curso EN esa gestión (018): activos, o inactivos con notas
+          ...inscritosEn(q.cursoId, gestion),
+          OR: [{ usuario: { activo: true } }, { notas: { some: { materiaProgramadaId: { in: ids } } } }],
         },
         select: { id: true, usuario: { select: { nombre: true, activo: true } } },
         orderBy: { usuario: { nombre: 'asc' } },
@@ -276,7 +279,7 @@ const getReporteCursoMateria = async (req, res) => {
     const prediccionesDisponibles = iaHabilitada();
     if (prediccionesDisponibles && estudiantes.length) {
       const ultimas = await prisma.prediccionRiesgo.findMany({
-        where: { id: { in: await idsUltimasPredicciones({ estudianteId: { in: estudiantes.map((e) => e.id) }, ...(anual ? {} : { trimestre: trimestres[0] }) }) } },
+        where: { id: { in: await idsUltimasPredicciones({ gestion, estudianteId: { in: estudiantes.map((e) => e.id) }, ...(anual ? {} : { trimestre: trimestres[0] }) }) } },
         select: { estudianteId: true, nivelRiesgo: true },
       });
       riesgoDe = new Map(ultimas.map((p) => [p.estudianteId, p.nivelRiesgo]));

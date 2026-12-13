@@ -5,6 +5,7 @@ const { periodoActivo } = require('../services/periodoService');
 const cursoService = require('../services/cursoService');
 const materiaService = require('../services/materiaService');
 const { asistenciaMedia } = require('../services/indicadoresService');
+const { anioVigente } = require('../lib/gestionVigente');
 
 // MATERIAS
 // Materias con su número de programaciones (services/materiaService.js)
@@ -103,7 +104,8 @@ const getDocentes = async (req, res) => {
 const getDirectorDashboard = async (req, res) => {
   try {
     const config = await prisma.configuracion.findFirst();
-    const gestion = config?.gestionActual || new Date().getFullYear();
+    // Gestión vigente (018): nunca se mezclan gestiones
+    const gestion = await anioVigente();
     // Trimestre activo según las fechas configuradas (null si hoy no hay trimestre)
     const activo = await periodoActivo();
     const trimestre = activo?.trimestre ?? null;
@@ -111,7 +113,7 @@ const getDirectorDashboard = async (req, res) => {
     const prediccionesDisponibles = iaHabilitada();
 
     const [totalEstudiantes, cursos, notas, asistencias, predicciones] = await Promise.all([
-      prisma.estudiante.count({ where: { usuario: { activo: true } } }),
+      prisma.estudiante.count({ where: { gestion, usuario: { activo: true } } }),
       prisma.curso.findMany({
         orderBy: [{ nivel: 'asc' }, { paralelo: 'asc' }],
       }),
@@ -121,19 +123,15 @@ const getDirectorDashboard = async (req, res) => {
         select: {
           estudianteId: true,
           total: true,
-          estudiante: {
-            select: {
-              cursoId: true,
-              curso: { select: { nivel: true, paralelo: true } },
-            },
-          },
+          // Curso de la asignación (el de ESA gestión), no el actual del estudiante
+          materiaProgramada: { select: { cursoId: true } },
         },
       }),
       // Asistencia de la gestión actual en fechas lectivas, calculada en la base de datos
       // (antes se leían TODAS las asistencias de todas las gestiones)
       asistenciaMedia({ gestion }),
       // Predicciones pausadas: no se consultan ni se envían datos de riesgo
-      !prediccionesDisponibles ? Promise.resolve([]) : idsUltimasPredicciones().then((ids) => prisma.prediccionRiesgo.findMany({
+      !prediccionesDisponibles ? Promise.resolve([]) : idsUltimasPredicciones({ gestion }).then((ids) => prisma.prediccionRiesgo.findMany({
         where: { id: { in: ids } },   // solo la última del modelo vigente por estudiante (R-05)
         orderBy: { generadoEn: 'desc' },
         select: {
@@ -162,12 +160,12 @@ const getDirectorDashboard = async (req, res) => {
       acumuladoPorEstudiante.set(nota.estudianteId, actual);
 
       const studentNote = { suma: 0, cantidad: 0 };
-      const cursoActual = acumuladoPorCurso.get(nota.estudiante.cursoId) || new Map();
+      const cursoActual = acumuladoPorCurso.get(nota.materiaProgramada.cursoId) || new Map();
       const cursoEstudiante = cursoActual.get(nota.estudianteId) || studentNote;
       cursoEstudiante.suma += nota.total;
       cursoEstudiante.cantidad += 1;
       cursoActual.set(nota.estudianteId, cursoEstudiante);
-      acumuladoPorCurso.set(nota.estudiante.cursoId, cursoActual);
+      acumuladoPorCurso.set(nota.materiaProgramada.cursoId, cursoActual);
     }
 
     const aprobados = [...acumuladoPorEstudiante.values()].filter(

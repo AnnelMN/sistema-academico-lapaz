@@ -36,19 +36,19 @@ async function evaluarSinAviso({ estudianteId, materiaProgramadaId, trimestre })
   const pred = await ia.predecirRiesgo(variables);
   if (!pred) return null;
   const anterior = await prisma.prediccionRiesgo.findFirst({
-    where: { estudianteId, trimestre, ...ia.filtroModeloVigente() }, orderBy: { generadoEn: 'desc' }, select: { id: true, nivelRiesgo: true },
+    where: { estudianteId, trimestre, gestion: variables.gestion, ...ia.filtroModeloVigente() }, orderBy: { generadoEn: 'desc' }, select: { id: true, nivelRiesgo: true },
   });
   const datos = { probabilidad: pred.probabilidad, promedioNotas: variables.promedio_notas, porcentajeAsistencia: variables.porcentaje_asistencia, generadoEn: new Date() };
   if (anterior && anterior.nivelRiesgo === pred.nivel_riesgo) await prisma.prediccionRiesgo.update({ where: { id: anterior.id }, data: datos });
-  else await prisma.prediccionRiesgo.create({ data: { estudianteId, nivelRiesgo: pred.nivel_riesgo, trimestre, ...datos } });
+  else await prisma.prediccionRiesgo.create({ data: { estudianteId, nivelRiesgo: pred.nivel_riesgo, trimestre, gestion: variables.gestion, ...datos } });
   return pred;
 }
 
 async function main() {
   if (!ia.iaHabilitada()) throw new Error('IA_HABILITADA no es "true"');
   const inicio = new Date();
-  const config = await prisma.configuracion.findFirst({ select: { gestionActual: true } }).catch(() => null);
-  const gestion = config?.gestionActual ?? inicio.getFullYear();
+  // Gestión vigente (018)
+  const gestion = await require('../src/lib/gestionVigente').anioVigente();
   const activo = (await periodoActivo())?.trimestre ?? null;
   console.log(`Gestión ${gestion} · trimestre activo: ${activo ?? 'ninguno'} · IA_MODELO_DESDE=${process.env.IA_MODELO_DESDE} · avisos ${SIN_AVISOS ? 'NO' : `solo T${activo}`} · EMAIL_MODO=${process.env.EMAIL_MODO || 'desactivado'}`);
 

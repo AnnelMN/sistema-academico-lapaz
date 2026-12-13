@@ -2,7 +2,10 @@ const prisma = require('../lib/prisma');
 const { iaHabilitada, PREDICCION_NO_DISPONIBLE } = require('../services/iaService');
 const { verificarAccesoProgramacion } = require('../lib/acceso');
 const { idsUltimasPredicciones } = require('../services/prediccionesService');
-const { periodoActivo, hoyLaPaz } = require('../services/periodoService');
+const { periodoActivo } = require('../services/periodoService');
+const { anioVigente } = require('../lib/gestionVigente');
+const { leerGestionOpcional } = require('../lib/gestiones');
+const { inscritosEn } = require('../lib/inscripciones');
 
 const RIESGO_ORDEN = {
   RIESGO_ALTO: 0,
@@ -18,20 +21,30 @@ const getPrediccionesEstudiantes = async (req, res) => {
     }
 
     const { cursoId, nivelRiesgo, trimestre } = req.query;
+    // ?gestion=AAAA (018): por defecto, la gestión vigente; nunca se mezclan gestiones
+    const gestionPedida = leerGestionOpcional(req.query.gestion, () => null);
+    if (gestionPedida === null) return res.status(400).json({ error: 'La gestión no es válida' });
+    const gestion = gestionPedida ?? await anioVigente();
 
-    // Solo la última predicción (del modelo vigente) de cada estudiante (R-05)
+    // Solo la última predicción (del modelo vigente) de cada estudiante en esa gestión (R-05)
     const predicciones = await prisma.prediccionRiesgo.findMany({
-      where: { id: { in: await idsUltimasPredicciones() } },
+      where: { id: { in: await idsUltimasPredicciones({ gestion }) } },
       orderBy: { generadoEn: 'desc' },
       include: {
         estudiante: {
           include: {
             usuario: { select: { nombre: true, activo: true } },
-            curso: { select: { nivel: true, paralelo: true } },
+            // Curso de ESA gestión
+            inscripciones: { where: { gestion }, select: { cursoId: true, curso: { select: { nivel: true, paralelo: true } } } },
           },
         },
       },
     });
+    for (const p of predicciones) {
+      const ins = p.estudiante.inscripciones[0];
+      p.estudiante.cursoId = ins?.cursoId ?? null;
+      p.estudiante.curso = ins?.curso ?? null;
+    }
 
     const ultimasPorEstudiante = new Map();
     for (const prediccion of predicciones) {
@@ -41,7 +54,7 @@ const getPrediccionesEstudiantes = async (req, res) => {
     }
 
     let datos = [...ultimasPorEstudiante.values()].filter(
-      (p) => p.estudiante.usuario.activo
+      (p) => p.estudiante.usuario.activo && p.estudiante.curso
     );
 
     if (cursoId) {
@@ -101,7 +114,7 @@ const getPrediccionesProfesor = async (req, res) => {
     }
 
     const activo = await periodoActivo();
-    const gestion = activo?.gestion ?? Number(hoyLaPaz().slice(0, 4));
+    const gestion = activo?.gestion ?? await anioVigente();
     const materias = await prisma.materiaProgramada.findMany({
       where: { docenteId: docente.id, gestion },
       select: {
@@ -121,18 +134,19 @@ const getPrediccionesProfesor = async (req, res) => {
       cursoIds = [acceso.programacion.cursoId];
     }
 
-    const estudiantes = cursoIds.length === 0 ? [] : await prisma.estudiante.findMany({
-      where: { cursoId: { in: cursoIds }, usuario: { activo: true } },
+    // Inscritos en esos cursos EN la gestión (018)
+    const estudiantes = cursoIds.length === 0 ? [] : (await prisma.estudiante.findMany({
+      where: { ...inscritosEn({ in: cursoIds }, gestion), usuario: { activo: true } },
       select: {
-        id: true, cursoId: true,
+        id: true,
         usuario: { select: { nombre: true } },
-        curso: { select: { nivel: true, paralelo: true } },
+        inscripciones: { where: { gestion }, select: { cursoId: true, curso: { select: { nivel: true, paralelo: true } } } },
       },
-    });
+    })).map((e) => ({ id: e.id, usuario: e.usuario, cursoId: e.inscripciones[0].cursoId, curso: e.inscripciones[0].curso }));
 
     // Última predicción del modelo vigente de cada estudiante
     const predicciones = estudiantes.length === 0 ? [] : await prisma.prediccionRiesgo.findMany({
-      where: { id: { in: await idsUltimasPredicciones({ estudianteId: { in: estudiantes.map((e) => e.id) } }) } },
+      where: { id: { in: await idsUltimasPredicciones({ gestion, estudianteId: { in: estudiantes.map((e) => e.id) } }) } },
       select: {
         estudianteId: true, nivelRiesgo: true, probabilidad: true, promedioNotas: true,
         porcentajeAsistencia: true, trimestre: true, generadoEn: true,

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BrainCircuit, Users, X } from 'lucide-react';
 import { getCursos } from '../../services/academico.service';
 import { getPrediccionesEstudiantes } from '../../services/predictions.service';
+import { getGestiones } from '../../services/notas.service';
 import PrediccionNoDisponible from '../../components/PrediccionNoDisponible';
 import { InsigniaRiesgo, BarraConfianza, AvisoOrientativo } from '../../components/riesgo/ElementosRiesgo';
 import { prediccionNoDisponible } from '../../constants/ia';
@@ -25,7 +26,9 @@ const formatDate = (value) => {
 export default function DirectorPredicciones() {
   const [cursos, setCursos] = useState([]);
   const [predicciones, setPredicciones] = useState([]);
-  const [filtros, setFiltros] = useState({ cursoId: '', trimestre: '' });
+  // gestion '' = la vigente (el servidor nunca mezcla gestiones)
+  const [filtros, setFiltros] = useState({ cursoId: '', trimestre: '', gestion: '' });
+  const [gestiones, setGestiones] = useState({ gestiones: [], actual: null });
   const [nivel, setNivel] = useState(''); // filtro por categoría (en el navegador)
   const [busqueda, setBusqueda] = useState('');
   const [loading, setLoading] = useState(true);
@@ -42,6 +45,7 @@ export default function DirectorPredicciones() {
       }
     };
     cargarCursos();
+    getGestiones().then((g) => setGestiones({ gestiones: g?.gestiones || [], actual: g?.actual ?? null })).catch(() => {});
   }, []);
 
   const cargarPredicciones = useCallback(async () => {
@@ -51,6 +55,7 @@ export default function DirectorPredicciones() {
       const params = {};
       if (filtros.cursoId) params.cursoId = filtros.cursoId;
       if (filtros.trimestre) params.trimestre = filtros.trimestre;
+      if (filtros.gestion) params.gestion = filtros.gestion;
       const data = await getPrediccionesEstudiantes(params);
       if (prediccionNoDisponible(data)) {
         setNoDisponible(true);
@@ -173,6 +178,13 @@ export default function DirectorPredicciones() {
         <CampoFiltro etiqueta="Buscar estudiante" className="flex-1 min-w-[200px]">
           <Buscador valor={busqueda} onCambiar={setBusqueda} placeholder="Nombre…" etiqueta="Buscar estudiante" />
         </CampoFiltro>
+        {gestiones.gestiones.length > 1 && (
+          <CampoFiltro etiqueta="Gestión" className="w-32">
+            <select value={filtros.gestion || gestiones.actual || ''} onChange={(e) => setFiltros((f) => ({ ...f, gestion: e.target.value }))} className="ios-input w-full text-[12px] py-2.5" aria-label="Gestión">
+              {gestiones.gestiones.map((g) => <option key={g} value={g}>{g}{g === gestiones.actual ? ' (actual)' : ''}</option>)}
+            </select>
+          </CampoFiltro>
+        )}
         <CampoFiltro etiqueta="Curso" className="w-40">
           <select value={filtros.cursoId} onChange={(e) => setFiltros((f) => ({ ...f, cursoId: e.target.value }))} className="ios-input w-full text-[12px] py-2.5" aria-label="Curso">
             <option value="">Todos</option>

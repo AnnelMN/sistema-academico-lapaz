@@ -21,6 +21,7 @@ const {
 } = require('../lib/periodos');
 const { nivelesDe } = require('./materiaService');
 const cargaHoraria = require('./cargaHorariaService');
+const { anioVigente, gestionEditable, MENSAJE_SOLO_LECTURA } = require('../lib/gestionVigente');
 
 const esId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 64;
 const nombreCurso = (c) => `${c.nivel}° ${c.paralelo}`;
@@ -30,8 +31,8 @@ const entero = (v) => {
   return /^\d+$/.test(t) ? Number(t) : NaN;
 };
 
-// Gestión en curso (año de La Paz)
-const gestionActual = () => Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/La_Paz', year: 'numeric' }).format(new Date()));
+// Gestión vigente (018): la ACTIVA o, si no hay, la PLANIFICADA en preparación
+const gestionActual = (db) => anioVigente(db);
 
 const error = (status, mensaje) => ({ status, body: { error: mensaje } });
 
@@ -160,7 +161,8 @@ async function crearBloque(dbRaiz, body = {}) {
   if (!esId(materiaId)) return error(400, 'Elige la materia.');
   const { datos, error: errPos } = validarPosicion(body);
   if (errPos) return error(400, errPos);
-  const gestion = gestionActual();
+  const gestion = await gestionActual(dbRaiz);
+  if (!(await gestionEditable(gestion, dbRaiz))) return error(403, MENSAJE_SOLO_LECTURA(gestion));
 
   const r = await enTransaccion(dbRaiz, async (db) => {
     const curso = await db.curso.findUnique({ where: { id: cursoId } });
@@ -227,13 +229,14 @@ async function actualizarBloque(dbRaiz, id, body = {}) {
   const { datos, error: errPos } = validarPosicion(body);
   if (errPos) return error(400, errPos);
 
-  let gestion = gestionActual();
+  let gestion = null;
   const r = await enTransaccion(dbRaiz, async (db) => {
     const actual = await db.bloqueHorario.findUnique({ where: { id }, include: INCLUIR_BLOQUE });
     if (!actual) return error(404, 'El bloque no existe.');
     const mp = actual.materiaProgramada;
     const curso = mp.curso;
     gestion = mp.gestion;
+    if (!(await gestionEditable(mp.gestion, db))) return error(403, MENSAJE_SOLO_LECTURA(mp.gestion));
 
     // Cambio de docente: afecta a TODA la asignación (todos sus períodos y su planilla)
     let docenteId = mp.docenteId;
@@ -281,8 +284,10 @@ async function actualizarBloque(dbRaiz, id, body = {}) {
 // Quita un bloque de horario. La asignación (y sus notas y asistencia) se conserva.
 async function eliminarBloque(db, id) {
   if (!esId(id)) return error(400, 'Bloque no válido.');
-  const actual = await db.bloqueHorario.findUnique({ where: { id } });
+  const actual = await db.bloqueHorario.findUnique({ where: { id }, include: { materiaProgramada: { select: { gestion: true } } } });
   if (!actual) return error(404, 'El bloque no existe.');
+  const gestionBloque = actual.materiaProgramada?.gestion;
+  if (gestionBloque && !(await gestionEditable(gestionBloque, db))) return error(403, MENSAJE_SOLO_LECTURA(gestionBloque));
   await db.bloqueHorario.delete({ where: { id } });
   return { status: 200, body: { id } };
 }
@@ -294,7 +299,8 @@ async function guardarJornada(dbRaiz, body = {}) {
   if (!dia) return error(400, 'Elige un día de lunes a viernes.');
   const ultimoPeriodo = entero(body.ultimoPeriodo);
   if (!ULTIMOS_PERIODOS.includes(ultimoPeriodo)) return error(400, 'La jornada termina en el 7.º o en el 8.º período.');
-  const gestion = gestionActual();
+  const gestion = await gestionActual(dbRaiz);
+  if (!(await gestionEditable(gestion, dbRaiz))) return error(403, MENSAJE_SOLO_LECTURA(gestion));
 
   return enTransaccion(dbRaiz, async (db) => {
     const curso = await db.curso.findUnique({ where: { id: cursoId } });
@@ -322,7 +328,7 @@ async function guardarJornada(dbRaiz, body = {}) {
 // asignaciones antiguas (con el texto "Día-HH:MM" y sin períodos).
 async function horarioDeCurso(db, cursoId) {
   if (!esId(cursoId)) return error(400, 'Elige el curso.');
-  const gestion = gestionActual();
+  const gestion = await gestionActual(db);
   const curso = await db.curso.findUnique({ where: { id: cursoId } });
   if (!curso) return error(404, 'El curso no existe.');
 

@@ -111,6 +111,9 @@ model Estudiante {
   predicciones   PrediccionRiesgo[]
   notificaciones Notificacion[]
   calificaciones CalificacionCasilla[]
+  // Curso en cada gestión y resultado al cierre (018). cursoId/gestion de arriba
+  // son los de su ÚLTIMA inscripción.
+  inscripciones  Inscripcion[]
 
   @@map("estudiantes")
 }
@@ -232,9 +235,10 @@ model Curso {
   nivel    Int
   paralelo String
 
-  estudiantes Estudiante[]
-  horarios    MateriaProgramada[]
-  jornadas    JornadaCurso[]
+  estudiantes   Estudiante[]
+  horarios      MateriaProgramada[]
+  jornadas      JornadaCurso[]
+  inscripciones Inscripcion[]
 
   @@unique([nivel, paralelo])
   @@map("cursos")
@@ -300,7 +304,7 @@ model BloqueHorario {
   @@map("bloques_horario")
 }
 
-// Jornada de un curso por día: termina en el 7.º o en el 8.º período
+// Jornada de un curso por día: termina en el 6.º, 7.º o 8.º período (CHECK en sql/019)
 model JornadaCurso {
   id            String   @id @default(uuid())
   cursoId       String
@@ -371,6 +375,8 @@ model PrediccionRiesgo {
   promedioNotas        Float
   porcentajeAsistencia Float
   trimestre            Int
+  // Gestión de la predicción (018)
+  gestion              Int
   generadoEn           DateTime    @default(now())
 
   // Última predicción por estudiante (prisma/sql/004_indice_predicciones.sql)
@@ -405,6 +411,8 @@ model Notificacion {
   // En modo prueba: dirección a la que realmente se envió
   destinoReal     String?
   enviadoEn       DateTime?
+  // Gestión a la que pertenece (018)
+  gestion         Int?
 
   @@index([estadoEnvio, programadoPara], map: "notificaciones_cola_idx")
   @@index([estudianteId, tipo], map: "notificaciones_estudiante_tipo_idx")
@@ -495,6 +503,50 @@ model PeriodoTrimestral {
 
   @@unique([gestion, trimestre])
   @@map("periodos_trimestrales")
+}
+
+// ─────────────────────────────────────────────
+// Gestiones académicas (prisma/sql/018). Una fila por año escolar:
+// PLANIFICADA → ACTIVA → FINALIZADA. Solo una ACTIVA a la vez (índice parcial en
+// la BD). Una FINALIZADA es de solo lectura. Ver services/gestionAcademicaService.js.
+// ─────────────────────────────────────────────
+model GestionAcademica {
+  anio            Int       @id
+  estado          String
+  gestionOrigen   Int?
+  creadoEn        DateTime  @default(now())
+  creadaPorId     String?
+  activadaEn      DateTime?
+  activadaPorId   String?
+  finalizadaEn    DateTime?
+  finalizadaPorId String?
+
+  inscripciones Inscripcion[]
+
+  @@map("gestiones_academicas")
+}
+
+// Inscripción de un estudiante en una gestión (curso y paralelo de ESE año) y su
+// resultado al cierre: CURSANDO, PROMOVIDO, REPROBADO, EGRESADO o RETIRADO.
+model Inscripcion {
+  id              String           @id @default(uuid())
+  estudianteId    String
+  estudiante      Estudiante       @relation(fields: [estudianteId], references: [id], onDelete: Cascade)
+  gestion         Int
+  gestionRef      GestionAcademica @relation(fields: [gestion], references: [anio])
+  cursoId         String
+  curso           Curso            @relation(fields: [cursoId], references: [id])
+  estado          String           @default("CURSANDO")
+  // INICIAL (018), REGISTRO (alta de usuario), PROMOCION o REINSCRIPCION
+  origen          String           @default("INICIAL")
+  areasReprobadas Int?
+  observacion     String?
+  creadoEn        DateTime         @default(now())
+  actualizadoEn   DateTime         @default(now()) @updatedAt
+
+  @@unique([estudianteId, gestion])
+  @@index([gestion, cursoId])
+  @@map("inscripciones")
 }
 
 // ─────────────────────────────────────────────

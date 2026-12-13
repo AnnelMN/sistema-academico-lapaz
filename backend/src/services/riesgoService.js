@@ -58,7 +58,7 @@ async function evaluarRiesgo({ estudianteId, materiaProgramadaId, trimestre, ori
   // se ACTUALIZA esa fila (datos y fecha) en lugar de crear otra. Así el historial
   // guarda solo los cambios de nivel y no una fila por cada nota o asistencia.
   const anterior = await prisma.prediccionRiesgo.findFirst({
-    where: { estudianteId, trimestre, ...iaService.filtroModeloVigente() },
+    where: { estudianteId, trimestre, ...(variables.gestion ? { gestion: variables.gestion } : {}), ...iaService.filtroModeloVigente() },
     orderBy: { generadoEn: 'desc' },
     select: { id: true, nivelRiesgo: true },
   });
@@ -72,7 +72,7 @@ async function evaluarRiesgo({ estudianteId, materiaProgramadaId, trimestre, ori
     await prisma.prediccionRiesgo.update({ where: { id: anterior.id }, data: datos });
   } else {
     await prisma.prediccionRiesgo.create({
-      data: { estudianteId, nivelRiesgo: prediccion.nivel_riesgo, trimestre, ...datos },
+      data: { estudianteId, nivelRiesgo: prediccion.nivel_riesgo, trimestre, gestion: variables.gestion, ...datos },
     });
   }
 

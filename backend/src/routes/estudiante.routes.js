@@ -6,6 +6,7 @@ const authMiddleware = require('../middleware/authMiddleware');
 // Proteger todas las rutas para que solo el rol ESTUDIANTE pueda acceder
 router.use(authMiddleware(['ESTUDIANTE']));
 
+router.get('/gestiones', estudianteController.getMisGestiones);
 router.get('/notas', estudianteController.getMisNotas);
 router.get('/horario', estudianteController.getMiHorario);
 router.get('/asistencia', estudianteController.getMiAsistencia);
