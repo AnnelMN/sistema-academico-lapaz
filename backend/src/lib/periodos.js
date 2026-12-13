@@ -6,7 +6,7 @@
 //   5 10:55–11:30 · 6 11:30–12:05 · 7 12:05–12:40 · 8 12:40–13:15
 //
 // Todos los cursos tienen los períodos 1–4. Después del recreo, según el curso y el
-// día, la jornada termina en el 7.º (12:40) o en el 8.º (13:15). Un bloque de clase
+// día, la jornada termina en el 6.º (12:05), en el 7.º (12:40) o en el 8.º (13:15). Un bloque de clase
 // son de 1 a 4 períodos consecutivos y nunca cruza el recreo.
 
 const { DIAS } = require('./horario');
@@ -22,7 +22,7 @@ const PERIODOS = Object.freeze([
   { numero: 8, inicio: '12:40', fin: '13:15' },
 ]);
 const RECREO = Object.freeze({ despuesDe: 4, inicio: '10:40', fin: '10:55' });
-const ULTIMOS_PERIODOS = Object.freeze([7, 8]);
+const ULTIMOS_PERIODOS = Object.freeze([6, 7, 8]);
 const JORNADA_POR_DEFECTO = 8;
 const MAX_PERIODOS_BLOQUE = 4;
 

@@ -14,6 +14,8 @@ export const PERIODOS = [
   { numero: 8, inicio: '12:40', fin: '13:15' },
 ];
 export const RECREO = { despuesDe: 4, inicio: '10:40', fin: '10:55' };
+// La jornada de cada curso y día termina en el 6.º (12:05), 7.º (12:40) o 8.º (13:15) período
+export const ULTIMOS_PERIODOS = [6, 7, 8];
 export const JORNADA_POR_DEFECTO = 8;
 export const MAX_PERIODOS_BLOQUE = 4;
 

@@ -8,9 +8,10 @@ import {
 } from '../../services/academico.service';
 import { DIAS_SEMANA } from '../../utils/horario';
 import {
-  PERIODOS, RECREO, MAX_PERIODOS_BLOQUE, finDe, cruzaRecreo, seSolapan, ordinal, horasDe,
+  PERIODOS, RECREO, MAX_PERIODOS_BLOQUE, ULTIMOS_PERIODOS, finDe, cruzaRecreo, seSolapan, ordinal, horasDe,
 } from '../../utils/periodos';
 import SelectorBuscable from '../../components/ui/SelectorBuscable';
+import Desplegable from '../../components/ui/Desplegable';
 import CuadriculaSemanal from '../../components/horario/CuadriculaSemanal';
 import BarraCarga from '../../components/carga/BarraCarga';
 import AlertasCarga from '../../components/carga/AlertasCarga';
@@ -266,7 +267,7 @@ export default function Horarios() {
             <div>
               <h2 className="text-[18px] font-extrabold leading-tight" style={{ color: 'var(--ios-label)' }}>Horarios por períodos</h2>
               <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--ios-secondary)' }}>
-                8 períodos al día · recreo {RECREO.inicio}–{RECREO.fin} · salida máxima 13:15{horarioActual ? ` · Gestión ${horarioActual.gestion}` : ''}
+                6 a 8 períodos al día · recreo {RECREO.inicio}–{RECREO.fin} · salida máxima 13:15{horarioActual ? ` · Gestión ${horarioActual.gestion}` : ''}
               </p>
             </div>
           </div>
@@ -329,27 +330,30 @@ export default function Horarios() {
         </div>
       ) : horarioActual && (
         <>
-          {/* Jornada por día */}
-          <div className="ios-card p-4">
-            <div className="flex items-center gap-2 mb-3">
-              <Clock size={15} style={{ color: 'var(--ios-blue)' }} />
-              <span className="text-[13px] font-bold" style={{ color: 'var(--ios-label)' }}>Jornada de {nombreCurso(curso)}</span>
-              <span className="text-[11px]" style={{ color: 'var(--ios-tertiary)' }}>· períodos 1.º–4.º siempre; después del recreo, 3 o 4 períodos</span>
-            </div>
+          {/* Jornada por día (desplegable, cerrada por defecto) */}
+          <Desplegable
+            icono={Clock}
+            titulo={`Jornada de ${nombreCurso(curso)}`}
+            resumen={DIAS_SEMANA.map((d) => `${d.slice(0, 3)} ${jornada[d] ?? 8}`).join(' · ') + ' períodos'}
+          >
+            <p className="text-[11px] pt-3 mb-3" style={{ color: 'var(--ios-tertiary)' }}>
+              Períodos 1.º–4.º siempre; después del recreo, 2, 3 o 4 períodos (jornada de 6, 7 u 8 períodos).
+            </p>
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               {DIAS_SEMANA.map((d) => (
                 <div key={d} className="p-2.5 rounded-xl" style={{ backgroundColor: 'var(--ios-bg)' }}>
                   <div className="text-[11px] font-bold mb-1.5" style={{ color: 'var(--ios-label)' }}>{d}</div>
-                  <div className="grid grid-cols-2 gap-1" role="radiogroup" aria-label={`Jornada del ${d}`}>
-                    {[7, 8].map((u) => {
+                  <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label={`Jornada del ${d}`}>
+                    {ULTIMOS_PERIODOS.map((u) => {
                       const elegido = (jornada[d] ?? 8) === u;
                       return (
                         <button key={u} type="button" role="radio" aria-checked={elegido} disabled={guardandoJornada === d}
                           onClick={() => cambiarJornada(d, u)}
                           className="py-1.5 rounded-lg text-[11px] font-bold transition-all"
                           style={elegido ? { backgroundColor: 'var(--ios-blue)', color: '#FFFFFF' } : { color: 'var(--ios-secondary)', backgroundColor: 'var(--ios-surface)' }}
-                          title={`Termina en el ${ordinal(u)} período (${PERIODOS[u - 1].fin})`}>
-                          {guardandoJornada === d && elegido ? '…' : `${u} per.`}
+                          title={`${u} períodos: termina en el ${ordinal(u)} período (${PERIODOS[u - 1].fin})`}
+                          aria-label={`${u} períodos`}>
+                          {guardandoJornada === d && elegido ? '…' : u}
                         </button>
                       );
                     })}
@@ -358,7 +362,7 @@ export default function Horarios() {
                 </div>
               ))}
             </div>
-          </div>
+          </Desplegable>
 
           {/* Cuadrícula */}
           <div className="ios-card p-4 sm:p-5">

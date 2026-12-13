@@ -6,7 +6,7 @@
 //   A ella se enlazan notas, casillas y asistencia. Hay UNA por materia y curso en
 //   la gestión, aunque la materia tenga varios períodos a la semana.
 // - BloqueHorario = horas de clase de esa asignación: día + período inicial + cantidad.
-// - JornadaCurso = por curso y día, si la jornada termina en el 7.º o en el 8.º período.
+// - JornadaCurso = por curso y día, si la jornada termina en el 6.º, 7.º o 8.º período.
 //
 // Validaciones: período 1–8 y cantidad 1–4; no cruza el recreo; no excede la jornada;
 // la materia es del nivel del curso; el docente es un docente activo; el curso no tiene
@@ -298,21 +298,21 @@ async function guardarJornada(dbRaiz, body = {}) {
   const dia = DIAS.find((d) => d === body.dia);
   if (!dia) return error(400, 'Elige un día de lunes a viernes.');
   const ultimoPeriodo = entero(body.ultimoPeriodo);
-  if (!ULTIMOS_PERIODOS.includes(ultimoPeriodo)) return error(400, 'La jornada termina en el 7.º o en el 8.º período.');
+  if (!ULTIMOS_PERIODOS.includes(ultimoPeriodo)) return error(400, 'La jornada termina en el 6.º, en el 7.º o en el 8.º período.');
   const gestion = await gestionActual(dbRaiz);
   if (!(await gestionEditable(gestion, dbRaiz))) return error(403, MENSAJE_SOLO_LECTURA(gestion));
 
   return enTransaccion(dbRaiz, async (db) => {
     const curso = await db.curso.findUnique({ where: { id: cursoId } });
     if (!curso) return error(404, 'El curso no existe.');
-    if (ultimoPeriodo === 7) {
-      const enOctavo = (await db.bloqueHorario.findMany({
+    if (ultimoPeriodo < JORNADA_POR_DEFECTO) {
+      const fuera = (await db.bloqueHorario.findMany({
         where: { dia, materiaProgramada: { cursoId, gestion, docente: { usuario: { activo: true } } } },
         include: INCLUIR_BLOQUE,
-      })).filter((b) => finDe(b.periodoInicio, b.cantidad) >= 8);
-      if (enOctavo.length) {
-        const b = enOctavo[0];
-        return error(409, `No se puede terminar la jornada del ${diaMinuscula(dia)} en el 7.º período: ${b.materiaProgramada.materia.nombre} ocupa el 8.º (${textoPeriodos(b.periodoInicio, b.cantidad)}). Muévela o acórtala primero.`);
+      })).filter((b) => finDe(b.periodoInicio, b.cantidad) > ultimoPeriodo);
+      if (fuera.length) {
+        const b = fuera[0];
+        return error(409, `No se puede terminar la jornada del ${diaMinuscula(dia)} en el ${ultimoPeriodo}.º período: ${b.materiaProgramada.materia.nombre} ocupa el ${finDe(b.periodoInicio, b.cantidad)}.º (${textoPeriodos(b.periodoInicio, b.cantidad)}). Muévela o acórtala primero.`);
       }
     }
     await db.jornadaCurso.upsert({
