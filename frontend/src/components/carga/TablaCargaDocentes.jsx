@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { ChevronDown, Users } from 'lucide-react';
-import BarraCarga from './BarraCarga';
 import AlertasCarga from './AlertasCarga';
 import { ESTADOS_CARGA, tinte } from '../../utils/cargaHoraria';
 import Buscador from '../ui/Buscador';
@@ -33,6 +32,68 @@ function BarraSimple({ d }) {
   );
 }
 
+// Anillo de progreso: asignada sobre autorizada (si no hay autorizada, sobre el límite)
+function Anillo({ d, color }) {
+  const base = d.autorizadaMes || d.maximoMes || 1;
+  const pct = Math.round((d.programadaMes * 100) / base);
+  const r = 19;
+  const c = 2 * Math.PI * r;
+  return (
+    <span className="relative w-12 h-12 flex-shrink-0" title={`${pct}% ${d.autorizadaMes ? 'de lo autorizado' : 'del límite'}`}>
+      <svg viewBox="0 0 48 48" className="w-12 h-12 -rotate-90" aria-hidden="true">
+        <circle cx="24" cy="24" r={r} fill="none" strokeWidth="5" style={{ stroke: 'var(--ios-separator-2)' }} />
+        <circle cx="24" cy="24" r={r} fill="none" strokeWidth="5" strokeLinecap="round"
+          strokeDasharray={c} strokeDashoffset={c * (1 - Math.min(100, pct) / 100)} style={{ stroke: color }} />
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center text-[10.5px] font-extrabold tabular-nums" style={{ color }}>{pct}%</span>
+    </span>
+  );
+}
+
+// Cifra pequeña de la tarjeta (vista simple)
+const Dato = ({ etiqueta, valor, color = 'var(--ios-label)' }) => (
+  <span className="flex flex-col items-center px-1 py-1.5 rounded-xl min-w-0" style={{ backgroundColor: 'var(--ios-surface)' }}>
+    <span className="text-[13px] font-extrabold tabular-nums leading-tight" style={{ color }}>{valor}</span>
+    <span className="text-[9px] font-bold uppercase tracking-wider truncate max-w-full" style={{ color: 'var(--ios-tertiary)' }}>{etiqueta}</span>
+  </span>
+);
+
+// Tarjeta de un docente (vista simple: Horarios del Administrativo)
+function TarjetaDocente({ d, ver, onVer }) {
+  const e = ESTADOS_CARGA[d.estado] || ESTADOS_CARGA.DENTRO;
+  const excede = d.autorizadaMes !== null && d.programadaMes > d.autorizadaMes;
+  const color = excede || d.estado === 'EXCEDE_MAXIMO' ? 'var(--ios-red)' : e.color;
+  return (
+    <div className="p-3 rounded-2xl flex flex-col gap-2.5" style={{ backgroundColor: 'var(--ios-bg)' }}>
+      <div className="flex items-center gap-3 min-w-0">
+        <Anillo d={d} color={color} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[12.5px] font-bold truncate" style={{ color: 'var(--ios-label)' }} title={d.nombre}>{d.nombre}</span>
+          <span className="block text-[10.5px] truncate" style={{ color: 'var(--ios-secondary)' }}>
+            {d.designaciones.length ? d.designaciones.map((x) => `${x.tipoTexto} ${x.horasMes} h`).join(' + ') : 'Sin carga autorizada registrada'}
+          </span>
+          <span className="inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full" style={{ color: e.color, backgroundColor: tinte(e.color) }}>{e.texto}</span>
+        </span>
+      </div>
+      <div className="grid grid-cols-3 gap-1.5">
+        <Dato etiqueta="Asignada" valor={d.programadaMes} color={color} />
+        <Dato etiqueta="Autorizada" valor={d.autorizadaMes ?? '—'} />
+        <Dato etiqueta="Disponible" valor={d.disponibleMes ?? '—'}
+          color={d.disponibleMes !== null && d.disponibleMes < 0 ? 'var(--ios-red)' : 'var(--ios-label)'} />
+      </div>
+      <div className="flex items-center justify-between gap-2 text-[10.5px]" style={{ color: 'var(--ios-tertiary)' }}>
+        <span>h/mes · máximo {d.maximoMes}{d.excepcion ? ' (excepción)' : ''}</span>
+        {d.alertas.length > 0 && (
+          <button type="button" className="font-semibold" style={{ color: 'var(--ios-blue)' }} onClick={onVer} aria-expanded={ver}>
+            {ver ? 'Ocultar' : `Ver ${d.alertas.length} observación(es)`}
+          </button>
+        )}
+      </div>
+      {ver && <AlertasCarga alertas={d.alertas} />}
+    </div>
+  );
+}
+
 // Fila de la vista detallada: separa claramente asignada, autorizada y límite (o excepción)
 function FilaDetallada({ d }) {
   const exceso = d.autorizadaMes !== null && d.programadaMes > d.autorizadaMes ? d.programadaMes - d.autorizadaMes : 0;
@@ -53,7 +114,8 @@ function FilaDetallada({ d }) {
 }
 
 // Carga horaria de los docentes activos: programada, autorizada y disponible.
-// Se usa en Horarios (Administrativo) y en Ajustes → Carga horaria (Director, con `detallada`).
+// Se usa en Horarios (Administrativo: tarjetas con anillo) y en Ajustes → Carga horaria
+// (Director, con `detallada`: filas con cifras y barra).
 export default function TablaCargaDocentes({ docentes = [], parametros, titulo = 'Carga horaria de los docentes', abiertoInicial = false, detallada = false }) {
   const [abierto, setAbierto] = useState(abiertoInicial);
   const [expandido, setExpandido] = useState(null);
@@ -111,7 +173,15 @@ export default function TablaCargaDocentes({ docentes = [], parametros, titulo =
           {docentes.length > 0 && !filtrados.length && (
             <p className="text-[12px] py-2" style={{ color: 'var(--ios-secondary)' }}>Ningún docente coincide con la búsqueda.</p>
           )}
-          {paginacion.visibles.map((d) => {
+          {!detallada && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
+              {paginacion.visibles.map((d) => (
+                <TarjetaDocente key={d.docenteId} d={d} ver={expandido === d.docenteId}
+                  onVer={() => setExpandido(expandido === d.docenteId ? null : d.docenteId)} />
+              ))}
+            </div>
+          )}
+          {detallada && paginacion.visibles.map((d) => {
             const e = ESTADOS_CARGA[d.estado] || ESTADOS_CARGA.DENTRO;
             const ver = expandido === d.docenteId;
             return (
@@ -126,8 +196,8 @@ export default function TablaCargaDocentes({ docentes = [], parametros, titulo =
                   </span>
                   <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full" style={{ color: e.color, backgroundColor: tinte(e.color) }}>{e.texto}</span>
                 </button>
-                {detallada ? <FilaDetallada d={{ ...d, semanasPorMes: parametros?.semanasPorMes }} /> : <BarraCarga r={d} compacta />}
-                {detallada && !ver && d.alertas.length > 0 && (
+                <FilaDetallada d={{ ...d, semanasPorMes: parametros?.semanasPorMes }} />
+                {!ver && d.alertas.length > 0 && (
                   <button type="button" className="text-[11px] font-semibold" style={{ color: 'var(--ios-blue)' }} onClick={() => setExpandido(d.docenteId)}>
                     Ver {d.alertas.length} observación(es)
                   </button>

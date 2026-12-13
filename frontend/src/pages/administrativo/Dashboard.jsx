@@ -86,9 +86,7 @@ const AdminDashboard = () => {
     }));
 
     const cursosSinHorario = cursos.filter((c) => !asignacionesPorCurso.get(c.id));
-    const maxMaterias = Math.max(1, ...porNivel.map((n) => n.materias));
-
-    return { gestion, asignaciones: conPeriodos.length, periodosSemana, porNivel, cursosSinHorario, maxMaterias };
+    return { gestion, asignaciones: conPeriodos.length, periodosSemana, porNivel, cursosSinHorario };
   }, [datos]);
 
   if (error) {
@@ -131,56 +129,59 @@ const AdminDashboard = () => {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-5 gap-4">
-        {/* Cursos por nivel */}
+        {/* Cursos por nivel: una fila compacta por nivel */}
         <div className="ios-card p-5 lg:col-span-3">
-          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
             <div className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>Cursos y materias por nivel</div>
-            <div className="text-[11px] font-medium" style={{ color: 'var(--ios-secondary)' }}>
-              El número en cada curso = materias con períodos asignados
+            <div className="flex items-center gap-3 text-[10.5px] font-medium" style={{ color: 'var(--ios-secondary)' }}>
+              <span className="flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--ios-separator)' }} /> Paralelo · materias con horario
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-2 h-2 rounded-full" style={{ backgroundColor: 'var(--ios-orange)' }} /> Sin horario
+              </span>
             </div>
           </div>
-          <div className="space-y-3">
-            {resumen.porNivel.map((n) => (
-              <div key={n.nivel} className="flex items-center gap-3">
-                <div
-                  className="w-10 h-10 rounded-xl flex items-center justify-center text-[14px] font-extrabold flex-shrink-0"
+          <ul className="rounded-2xl overflow-hidden" style={{ border: '1px solid var(--ios-separator-2)' }}>
+            {resumen.porNivel.map((n, i) => (
+              <li
+                key={n.nivel}
+                className="flex items-center gap-3 px-3 py-2"
+                style={i ? { borderTop: '1px solid var(--ios-separator-2)' } : undefined}
+              >
+                <span
+                  className="w-7 h-7 rounded-lg flex items-center justify-center text-[12px] font-extrabold flex-shrink-0"
                   style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-blue)' }}
                 >
                   {n.nivel}°
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex flex-wrap gap-1.5 mb-1.5">
-                    {n.cursos.length === 0 ? (
-                      <span className="text-[11px]" style={{ color: 'var(--ios-tertiary)' }}>Sin cursos</span>
-                    ) : n.cursos.map((c) => (
-                      <span
-                        key={c.id}
-                        className="text-[11px] font-bold px-2 py-0.5 rounded-md"
-                        style={{
-                          backgroundColor: c.asignaciones ? 'var(--ios-surface-2)' : 'var(--ios-orange-light)',
-                          color: c.asignaciones ? 'var(--ios-label)' : 'var(--ios-orange)',
-                        }}
-                        title={`${c.nivel}° ${c.paralelo}: ${c.asignaciones} materia(s) con períodos asignados`}
-                      >
-                        {c.paralelo} · {c.asignaciones}
-                      </span>
-                    ))}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="flex-1 h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--ios-separator-2)' }}>
-                      <div
-                        className="h-full rounded-full"
-                        style={{ width: `${(n.materias / resumen.maxMaterias) * 100}%`, backgroundColor: 'var(--ios-green)' }}
-                      />
-                    </div>
-                    <span className="text-[11px] font-semibold w-20 text-right" style={{ color: 'var(--ios-secondary)' }}>
-                      {n.materias} materia{n.materias === 1 ? '' : 's'}
+                </span>
+                <div className="flex-1 min-w-0 flex flex-wrap gap-1">
+                  {n.cursos.length === 0 ? (
+                    <span className="text-[11px]" style={{ color: 'var(--ios-tertiary)' }}>Sin cursos</span>
+                  ) : n.cursos.map((c) => (
+                    <span
+                      key={c.id}
+                      className="text-[10.5px] font-bold px-1.5 py-0.5 rounded-md tabular-nums"
+                      style={{
+                        backgroundColor: c.asignaciones ? 'var(--ios-surface-2)' : 'var(--ios-orange-light)',
+                        color: c.asignaciones ? 'var(--ios-label)' : 'var(--ios-orange)',
+                      }}
+                      title={`${c.nivel}° ${c.paralelo}: ${c.asignaciones} materia(s) con períodos asignados`}
+                    >
+                      {c.paralelo} · {c.asignaciones}
                     </span>
-                  </div>
+                  ))}
                 </div>
-              </div>
+                <span
+                  className="text-[11px] font-semibold tabular-nums whitespace-nowrap flex-shrink-0"
+                  style={{ color: 'var(--ios-secondary)' }}
+                  title={`${n.materias} materia(s) habilitada(s) para ${n.nivel}°`}
+                >
+                  <strong style={{ color: 'var(--ios-green)' }}>{n.materias}</strong> materia{n.materias === 1 ? '' : 's'}
+                </span>
+              </li>
             ))}
-          </div>
+          </ul>
         </div>
 
         <div className="lg:col-span-2 space-y-4">

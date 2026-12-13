@@ -29,7 +29,8 @@ export default function Materias() {
   const [loading, setLoading] = useState(true);
   const [errorCarga, setErrorCarga] = useState('');
   const [busqueda, setBusqueda] = useState('');
-  const [filtroNivel, setFiltroNivel] = useState(null);
+  // undefined = aún sin elegir (no se lista nada) · null = todas · 1–6 = un nivel
+  const [filtroNivel, setFiltroNivel] = useState(undefined);
   const [aviso, setAviso] = useState(null);
 
   const [modal, setModal] = useState(null); // { modo: 'nuevo' } | { modo: 'editar', materia }
@@ -65,7 +66,7 @@ export default function Materias() {
   }, [aviso]);
 
   const filtradas = useMemo(() => {
-    return materias.filter((m) => (filtroNivel === null || nivelesDe(m).includes(filtroNivel)) && coincide(busqueda, m.nombre));
+    return materias.filter((m) => (filtroNivel == null || nivelesDe(m).includes(filtroNivel)) && coincide(busqueda, m.nombre));
   }, [materias, filtroNivel, busqueda]);
 
   const grupos = useMemo(() => {
@@ -81,6 +82,8 @@ export default function Materias() {
   }, [filtradas]);
 
   const programadas = materias.filter((m) => (m.programaciones ?? 0) > 0).length;
+  // Sin nivel elegido ni búsqueda no se muestra ningún listado
+  const sinElegir = filtroNivel === undefined && !busqueda.trim();
 
   const abrirNuevo = () => {
     setForm({ ...FORM_VACIO, niveles: filtroNivel ? [filtroNivel] : [] });
@@ -246,6 +249,11 @@ export default function Materias() {
               <button type="button" onClick={abrirNuevo} className="ios-btn-primary text-[13px] inline-flex items-center gap-2">
                 <Plus size={15} /> Nueva materia
               </button>
+            </div>
+          ) : sinElegir ? (
+            <div className="ios-card p-6 text-center">
+              <Library size={24} className="mx-auto mb-2" style={{ color: 'var(--ios-tertiary)' }} />
+              <p className="text-[12.5px]" style={{ color: 'var(--ios-secondary)' }}>Elige «Todas» o un nivel para ver las materias y sus horas.</p>
             </div>
           ) : grupos.length === 0 ? (
             <div className="ios-card p-8 text-center">

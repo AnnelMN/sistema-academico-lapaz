@@ -1,8 +1,10 @@
 import { BookOpenCheck } from 'lucide-react';
 import { ESTADOS_ASIGNACION, tinte } from '../../utils/cargaHoraria';
+import Desplegable from '../ui/Desplegable';
 
 // Carga curricular de un curso: por materia, períodos por semana requeridos
 // (para ESTE paralelo), programados y pendientes. Datos de horarioDeCurso.
+// Sección desplegable, cerrada por defecto (el resumen y los pendientes se ven aun cerrada).
 export default function PendientesCurso({ filas, nombreCurso }) {
   if (!Array.isArray(filas) || !filas.length) return null;
   const pendientes = filas.filter((f) => f.estado === 'PENDIENTE');
@@ -11,23 +13,18 @@ export default function PendientesCurso({ filas, nombreCurso }) {
   const programados = filas.reduce((s, f) => s + f.programados, 0);
 
   return (
-    <div className="ios-card p-5 space-y-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex items-start gap-2">
-          <BookOpenCheck size={16} className="mt-0.5" style={{ color: 'var(--ios-blue)' }} />
-          <div>
-            <div className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>Carga curricular de {nombreCurso}</div>
-            <p className="text-[11.5px] mt-0.5" style={{ color: 'var(--ios-secondary)' }}>
-              Períodos por semana que debe recibir este paralelo en cada materia. {programados} de {requeridos} programados.
-            </p>
-          </div>
-        </div>
-        <span className="text-[11px] font-bold px-2.5 py-1 rounded-full"
+    <Desplegable
+      icono={BookOpenCheck}
+      titulo={`Carga curricular de ${nombreCurso}`}
+      resumen={`Períodos por semana que debe recibir este paralelo en cada materia. ${programados} de ${requeridos} programados.`}
+      extra={(
+        <span className="text-[11px] font-bold px-2.5 py-1 rounded-full flex-shrink-0 whitespace-nowrap"
           style={totalPend ? { color: 'var(--ios-orange)', backgroundColor: tinte('var(--ios-orange)') } : { color: 'var(--ios-green)', backgroundColor: tinte('var(--ios-green)') }}>
-          {totalPend ? `${totalPend} período(s) pendiente(s)` : 'Sin períodos pendientes'}
+          {totalPend ? `${totalPend} pendiente(s)` : 'Sin pendientes'}
         </span>
-      </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2">
+      )}
+    >
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2 pt-3">
         {filas.map((f) => {
           const e = ESTADOS_ASIGNACION[f.estado] || ESTADOS_ASIGNACION.SIN_CURRICULAR;
           const pct = f.requeridos ? Math.min(100, (f.programados / f.requeridos) * 100) : 0;
@@ -50,6 +47,6 @@ export default function PendientesCurso({ filas, nombreCurso }) {
           );
         })}
       </div>
-    </div>
+    </Desplegable>
   );
 }

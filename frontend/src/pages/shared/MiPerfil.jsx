@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import Desplegable from '../../components/ui/Desplegable';
 import {
   Loader2, Mail, Lock, Phone, User, KeyRound, Bell, ShieldCheck, CheckCircle, AlertCircle, Info,
-  BookOpen, QrCode, Clock, ListChecks, Ban, Eye, EyeOff, ChevronRight,
+  BookOpen, QrCode, Clock, Eye, EyeOff, ChevronRight,
 } from 'lucide-react';
 import perfilService from '../../services/perfil.service';
 import { useAuth } from '../../context/AuthContext';
@@ -72,9 +72,9 @@ const Fila = ({ etiqueta: e, children }) => (
 // ── Información del rol (solo lectura) ───────────────────────────────
 function InfoRol({ perfil }) {
   const { info, rol } = perfil;
-  // Director: «Mis funciones y permisos» se explica en el manual de usuario (los
-  // permisos reales los sigue validando el servidor)
-  if (rol === 'DIRECTOR') return null;
+  // Director y Administrativo: sus funciones y permisos se explican en el manual de
+  // usuario (los permisos reales los sigue validando el servidor)
+  if (rol === 'DIRECTOR' || rol === 'ADMINISTRATIVO') return null;
   const trimestre = info.trimestreActivo
     ? `${NOMBRE_TRIMESTRE[info.trimestreActivo.trimestre]} ${info.trimestreActivo.gestion} (${fechaCorta(info.trimestreActivo.fechaInicio)} – ${fechaCorta(info.trimestreActivo.fechaFin)})`
     : 'Ninguno hoy (descanso o vacaciones)';
@@ -137,15 +137,7 @@ function InfoRol({ perfil }) {
       </Desplegable>
     );
   }
-  return (
-    <Tarjeta icon={ListChecks} titulo="Mis funciones y permisos" descripcion="Definidos por el sistema para su rol (solo lectura).">
-      <Fila etiqueta="Trimestre activo">{trimestre}</Fila>
-      <ul className="space-y-1.5 text-[12.5px]">
-        {info.funciones?.map((f, i) => <li key={i} className="flex gap-2" style={{ color: 'var(--ios-label)' }}><CheckCircle size={14} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--ios-green)' }} /> {f}</li>)}
-        {info.sinPermiso?.map((f, i) => <li key={`n${i}`} className="flex gap-2" style={{ color: 'var(--ios-secondary)' }}><Ban size={14} className="flex-shrink-0 mt-0.5" style={{ color: 'var(--ios-red)' }} /> No puede: {f.charAt(0).toLowerCase() + f.slice(1)}</li>)}
-      </ul>
-    </Tarjeta>
-  );
+  return null;
 }
 
 export default function MiPerfil() {

@@ -35,7 +35,8 @@ export default function Cursos() {
   const [loading, setLoading] = useState(true);
   const [errorCarga, setErrorCarga] = useState('');
   const [busqueda, setBusqueda] = useState('');
-  const [filtroNivel, setFiltroNivel] = useState(null); // null = todos
+  // undefined = aún sin elegir (no se lista nada) · null = todos · 1–6 = un nivel
+  const [filtroNivel, setFiltroNivel] = useState(undefined);
   const [aviso, setAviso] = useState(null); // { tipo: 'exito' | 'error', texto }
 
   // Modal: { modo: 'nuevo' } o { modo: 'editar', curso }
@@ -91,7 +92,7 @@ export default function Cursos() {
   const totalActivos = cursos.reduce((s, c) => s + (c.estudiantesActivos ?? 0), 0);
 
   const filtrados = useMemo(
-    () => cursos.filter((c) => (filtroNivel === null || c.nivel === filtroNivel) && coincideBusqueda(c, busqueda)),
+    () => cursos.filter((c) => (filtroNivel == null || c.nivel === filtroNivel) && coincideBusqueda(c, busqueda)),
     [cursos, filtroNivel, busqueda]
   );
 
@@ -103,8 +104,11 @@ export default function Cursos() {
     return lista.filter((g) => g.cursos.length);
   }, [filtrados]);
 
+  // Sin nivel elegido ni búsqueda no se muestra ningún listado
+  const sinElegir = filtroNivel === undefined && !busqueda.trim();
+
   const abrirNuevo = () => {
-    setForm({ nivel: filtroNivel, paralelo: null });
+    setForm({ nivel: filtroNivel ?? null, paralelo: null });
     setErrorForm('');
     setModal({ modo: 'nuevo' });
   };
@@ -253,6 +257,11 @@ export default function Cursos() {
               <button type="button" onClick={abrirNuevo} className="ios-btn-primary text-[13px] inline-flex items-center gap-2">
                 <Plus size={15} /> Nuevo curso
               </button>
+            </div>
+          ) : sinElegir ? (
+            <div className="ios-card p-6 text-center">
+              <School size={24} className="mx-auto mb-2" style={{ color: 'var(--ios-tertiary)' }} />
+              <p className="text-[12.5px]" style={{ color: 'var(--ios-secondary)' }}>Elige «Todos» o un nivel para ver los cursos.</p>
             </div>
           ) : grupos.length === 0 ? (
             <div className="ios-card p-8 text-center">
