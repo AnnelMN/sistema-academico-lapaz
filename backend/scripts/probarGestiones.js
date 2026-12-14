@@ -125,6 +125,14 @@ async function main() {
       ok((await tx.periodoTrimestral.count({ where: { gestion: NUEVA } })) === 3, '2027 tiene sus 3 trimestres');
       const mps2027 = await tx.materiaProgramada.count({ where: { gestion: NUEVA } });
       ok(mps2027 === previa.copia.asignaciones, `asignaciones copiadas: ${mps2027}`);
+      const cc2026 = await tx.cargaCurricular.findMany({ where: { gestion: ORIGEN }, select: { materiaId: true, nivel: true, periodosSemana: true } });
+      const cc2027 = await tx.cargaCurricular.findMany({ where: { gestion: NUEVA }, select: { materiaId: true, nivel: true, periodosSemana: true } });
+      const clave = (l) => JSON.stringify(l.map((c) => `${c.materiaId}:${c.nivel}:${c.periodosSemana}`).sort());
+      ok(cc2027.length === cc2026.length && clave(cc2027) === clave(cc2026), `carga curricular copiada igual: ${cc2027.length} valores`);
+      const p26 = await tx.parametroCarga.findUnique({ where: { gestion: ORIGEN } });
+      const p27 = await tx.parametroCarga.findUnique({ where: { gestion: NUEVA } });
+      ok(Boolean(p27) && p27.curricularConsolidada === Boolean(p26?.curricularConsolidada) && !p27.curricularEdicionHasta,
+        `2027 hereda la consolidación de la carga curricular (${p27?.curricularConsolidada ? 'solo lectura' : 'editable'})`);
       const vacio = {
         notas: await tx.nota.count({ where: { materiaProgramada: { gestion: NUEVA } } }),
         casillas: await tx.casilla.count({ where: { materiaProgramada: { gestion: NUEVA } } }),

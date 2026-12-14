@@ -1,54 +1,58 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Buscador from '../../components/ui/Buscador';
 import { coincide } from '../../utils/texto';
 import {
-  Plus, Minus, Search, Library, Clock, Edit2, X, Loader2, CheckCircle, AlertCircle, CalendarClock, Lock, BookOpen,
+  Search, Library, Clock, X, Loader2, AlertCircle, CalendarClock, Lock, BookOpen, Eye,
 } from 'lucide-react';
-import { getMaterias, createMateria, updateMateria } from '../../services/academico.service';
+import { getMaterias } from '../../services/academico.service';
 
-// Gestión de materias (rol ADMINISTRATIVO). Los datos vienen del servidor:
-// GET /api/academico/materias devuelve cada materia con el número de horarios en que está programada.
+// Materias (rol ADMINISTRATIVO): CONSULTA de las materias y de su carga horaria oficial.
+// La configuración académica (materias, niveles y horas por nivel) es del Director en
+// Ajustes → Carga horaria; aquí se muestra en solo lectura (el servidor tampoco permite
+// al Administrativo crear ni editar materias).
+// GET /api/academico/materias?nivel=N devuelve solo las habilitadas para ese nivel, cada
+// una con `cargaOficial.porNivel[n]` = { periodosSemana, horasMes, oficial }.
 
 const NIVELES = [1, 2, 3, 4, 5, 6];
 const NOMBRE_NIVEL = { 1: 'Primero', 2: 'Segundo', 3: 'Tercero', 4: 'Cuarto', 5: 'Quinto', 6: 'Sexto' };
-const CARGA_MIN = 1;
-const CARGA_MAX = 40;
 
 const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 const etiqueta = 'block text-[11px] font-semibold uppercase tracking-wider mb-2';
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
-const normalizar = (t) => String(t || '').trim().replace(/\s+/g, ' ').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
-const FORM_VACIO = { nombre: '', niveles: [], cargaHoraria: 4 };
 // Niveles de una materia (las anteriores a la migración 009 solo tienen `nivel`)
 const nivelesDe = (m) => (Array.isArray(m.niveles) && m.niveles.length ? [...m.niveles].sort((a, b) => a - b) : [m.nivel]);
 const textoNiveles = (lista) => lista.map((n) => `${n}°`).join(', ');
+// Carga oficial de la materia en un nivel (null si el servidor no la envió)
+const cargaEn = (m, n) => m.cargaOficial?.porNivel?.[n] ?? null;
+
+function ChipCarga({ c }) {
+  if (!c) return null;
+  return (
+    <span className="flex items-center gap-1 px-2 py-0.5 rounded-md" style={{ color: 'var(--ios-label)', backgroundColor: 'var(--ios-bg)' }}
+      title={c.oficial ? 'Carga oficial configurada por el Director' : 'Aún sin carga oficial para este nivel: valor base de la materia'}>
+      <Clock size={11} /> {plural(c.periodosSemana, 'período', 'períodos')}/semana · {c.horasMes} h/mes{c.oficial ? '' : ' (sin configurar)'}
+    </span>
+  );
+}
 
 export default function Materias() {
-  const [materias, setMaterias] = useState([]);
+  const [materias, setMaterias] = useState([]); // todas (indicadores, conteos y «Ver materia»)
   const [loading, setLoading] = useState(true);
   const [errorCarga, setErrorCarga] = useState('');
   const [busqueda, setBusqueda] = useState('');
   // undefined = aún sin elegir (no se lista nada) · null = todas · 1–6 = un nivel
   const [filtroNivel, setFiltroNivel] = useState(undefined);
-  const [aviso, setAviso] = useState(null);
+  // Resultado del servidor para el filtro elegido: { nivel, lista }
+  const [listado, setListado] = useState(null);
+  const [cargandoListado, setCargandoListado] = useState(false);
+  const [verMateria, setVerMateria] = useState(null); // { id } o null
+  const ultimoPedido = useRef(0); // solo vale la respuesta del último filtro elegido
 
-  const [modal, setModal] = useState(null); // { modo: 'nuevo' } | { modo: 'editar', materia }
-  const [form, setForm] = useState(FORM_VACIO);
-  const [errorForm, setErrorForm] = useState('');
-  const [guardando, setGuardando] = useState(false);
-
-  const cargar = async () => {
-    try {
-      setMaterias(await getMaterias() || []);
-      setErrorCarga('');
-    } catch (err) {
-      console.error('Error cargando materias:', err);
-      setErrorCarga(err.response?.data?.error || 'No se pudieron cargar las materias');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const cargarTodas = () => getMaterias()
+    .then((data) => { setMaterias(data || []); setErrorCarga(''); return data || []; })
+    .catch((err) => { setErrorCarga(err.response?.data?.error || 'No se pudieron cargar las materias'); return null; })
+    .finally(() => setLoading(false));
 
   useEffect(() => {
     let vigente = true;
@@ -59,93 +63,44 @@ export default function Materias() {
     return () => { vigente = false; };
   }, []);
 
-  useEffect(() => {
-    if (aviso?.tipo !== 'exito') return undefined;
-    const t = setTimeout(() => setAviso(null), 5000);
-    return () => clearTimeout(t);
-  }, [aviso]);
+  // Cada filtro consulta al servidor (la BD filtra por los niveles habilitados)
+  const elegirNivel = (n) => {
+    const pedido = ++ultimoPedido.current;
+    setFiltroNivel(n);
+    setCargandoListado(true);
+    getMaterias(n ?? undefined)
+      .then((data) => { if (pedido === ultimoPedido.current) setListado({ nivel: n, lista: data || [] }); })
+      .catch((err) => { if (pedido === ultimoPedido.current) setErrorCarga(err.response?.data?.error || 'No se pudieron cargar las materias'); })
+      .finally(() => { if (pedido === ultimoPedido.current) setCargandoListado(false); });
+  };
 
+  // Base del listado: la respuesta del servidor para el filtro; sin filtro (solo búsqueda), todas
   const filtradas = useMemo(() => {
-    return materias.filter((m) => (filtroNivel == null || nivelesDe(m).includes(filtroNivel)) && coincide(busqueda, m.nombre));
-  }, [materias, filtroNivel, busqueda]);
+    const base = filtroNivel === undefined ? materias : (listado?.nivel === filtroNivel ? listado.lista : []);
+    return base.filter((m) => coincide(busqueda, m.nombre));
+  }, [materias, listado, filtroNivel, busqueda]);
 
   const grupos = useMemo(() => {
-    const lista = NIVELES.map((n) => ({
+    // Con un nivel elegido se muestra SOLO ese nivel; con «Todas» (o búsqueda) los seis
+    const niveles = typeof filtroNivel === 'number' ? [filtroNivel] : NIVELES;
+    const lista = niveles.map((n) => ({
       nivel: n,
       titulo: `${n}° de secundaria · ${NOMBRE_NIVEL[n]}`,
       // Una materia habilitada para varios niveles aparece en cada uno (es el mismo registro)
       materias: filtradas.filter((m) => nivelesDe(m).includes(n)).sort((a, b) => a.nombre.localeCompare(b.nombre)),
     }));
-    const otras = filtradas.filter((m) => !nivelesDe(m).some((n) => NIVELES.includes(n)));
-    if (otras.length) lista.push({ nivel: 'otros', titulo: 'Otros registros (nivel no válido)', materias: otras });
+    if (typeof filtroNivel !== 'number') {
+      const otras = filtradas.filter((m) => !nivelesDe(m).some((n) => NIVELES.includes(n)));
+      if (otras.length) lista.push({ nivel: 'otros', titulo: 'Otros registros (nivel no válido)', materias: otras });
+    }
     return lista.filter((g) => g.materias.length);
-  }, [filtradas]);
+  }, [filtradas, filtroNivel]);
 
   const programadas = materias.filter((m) => (m.programaciones ?? 0) > 0).length;
   // Sin nivel elegido ni búsqueda no se muestra ningún listado
   const sinElegir = filtroNivel === undefined && !busqueda.trim();
-
-  const abrirNuevo = () => {
-    setForm({ ...FORM_VACIO, niveles: filtroNivel ? [filtroNivel] : [] });
-    setErrorForm('');
-    setModal({ modo: 'nuevo' });
-  };
-  const abrirEditar = (materia) => {
-    setForm({ nombre: materia.nombre, niveles: nivelesDe(materia), cargaHoraria: materia.cargaHoraria });
-    setErrorForm('');
-    setModal({ modo: 'editar', materia });
-  };
-  const cerrarModal = () => { if (!guardando) setModal(null); };
-
-  const editando = modal?.modo === 'editar' ? modal.materia : null;
-  // Niveles que no se pueden quitar: la materia ya tiene horarios en cursos de ese nivel
-  const nivelesFijos = editando?.nivelesConHorario || [];
-  // El nombre es único: para otro nivel se agrega el nivel a la materia existente
-  const duplicada = normalizar(form.nombre).length >= 2
-    ? materias.find((m) => m.id !== editando?.id && normalizar(m.nombre) === normalizar(form.nombre))
-    : null;
-  const alternarNivel = (n) => {
-    if (nivelesFijos.includes(n)) return;
-    setForm((f) => ({ ...f, niveles: f.niveles.includes(n) ? f.niveles.filter((x) => x !== n) : [...f.niveles, n].sort((a, b) => a - b) }));
-    setErrorForm('');
-  };
-  const carga = Number(form.cargaHoraria);
-  const cargaValida = Number.isInteger(carga) && carga >= CARGA_MIN && carga <= CARGA_MAX;
-  const nombreLimpio = form.nombre.trim().replace(/\s+/g, ' ');
-  const sinCambios = editando && nombreLimpio === editando.nombre && carga === editando.cargaHoraria
-    && form.niveles.join(',') === nivelesDe(editando).join(',');
-
-  const cambiarCarga = (delta) => setForm((f) => {
-    const actual = Number.isInteger(Number(f.cargaHoraria)) ? Number(f.cargaHoraria) : CARGA_MIN;
-    return { ...f, cargaHoraria: Math.min(CARGA_MAX, Math.max(CARGA_MIN, actual + delta)) };
-  });
-
-  const guardar = async (e) => {
-    e.preventDefault();
-    setErrorForm('');
-    if (nombreLimpio.length < 2 || nombreLimpio.length > 80) { setErrorForm('Escribe el nombre de la materia (de 2 a 80 caracteres).'); return; }
-    if (!form.niveles.length) { setErrorForm('Elige al menos un nivel para la materia.'); return; }
-    if (!cargaValida) { setErrorForm(`La carga horaria debe ser un número entero de ${CARGA_MIN} a ${CARGA_MAX} horas por semana.`); return; }
-    if (duplicada) { setErrorForm(`La materia «${duplicada.nombre}» ya está registrada (${textoNiveles(nivelesDe(duplicada))}). Edítala para agregar niveles.`); return; }
-
-    setGuardando(true);
-    const datos = { nombre: nombreLimpio, niveles: form.niveles, cargaHoraria: carga };
-    try {
-      if (editando) {
-        const r = await updateMateria(editando.id, datos);
-        setAviso({ tipo: 'exito', texto: `Materia «${r.nombre}» actualizada · habilitada para ${textoNiveles(r.niveles)}.` });
-      } else {
-        const r = await createMateria(datos);
-        setAviso({ tipo: 'exito', texto: `Materia «${r.nombre}» registrada · habilitada para ${textoNiveles(r.niveles)}.` });
-      }
-      setModal(null);
-      await cargar();
-    } catch (err) {
-      setErrorForm(err.response?.data?.error || 'No se pudo guardar la materia. Revisa tu conexión e inténtalo de nuevo.');
-    } finally {
-      setGuardando(false);
-    }
-  };
+  const consolidada = materias.some((m) => m.cargaOficial?.consolidada);
+  const elegida = verMateria ? materias.find((m) => m.id === verMateria.id) ?? null : null;
 
   if (loading) {
     return (
@@ -168,28 +123,20 @@ export default function Materias() {
           <div>
             <h2 className="text-[18px] font-extrabold leading-tight" style={{ color: 'var(--ios-label)' }}>Materias</h2>
             <p className="text-[12px] font-medium mt-1" style={{ color: 'var(--ios-secondary)' }}>
-              Materias de cada nivel con su carga horaria semanal
+              Materias de cada nivel con su carga horaria oficial, configurada por el Director
             </p>
           </div>
         </div>
-        <button type="button" onClick={abrirNuevo} className="ios-btn-primary text-[13px] flex items-center gap-2" disabled={Boolean(errorCarga)}>
-          <Plus size={15} /> Nueva materia
+        <button type="button" onClick={() => setVerMateria({ id: '' })} className="ios-btn-primary text-[13px] flex items-center gap-2"
+          disabled={Boolean(errorCarga) || materias.length === 0}>
+          <Eye size={15} /> Ver materia
         </button>
       </div>
 
       {errorCarga && (
         <div className="p-4 rounded-2xl flex flex-wrap items-center gap-3 text-[12px] font-semibold" style={{ color: 'var(--ios-red)', backgroundColor: 'var(--ios-red-light)' }}>
           <AlertCircle size={16} /> {errorCarga}
-          <button type="button" onClick={() => { setLoading(true); cargar(); }} className="ml-auto underline">Reintentar</button>
-        </div>
-      )}
-
-      {aviso && (
-        <div role="status" className="p-3 rounded-2xl flex items-center gap-2 text-[12.5px] font-semibold"
-          style={{ color: 'var(--ios-green)', backgroundColor: 'var(--ios-green-light)' }}>
-          <CheckCircle size={16} />
-          <span className="flex-1">{aviso.texto}</span>
-          <button type="button" onClick={() => setAviso(null)} aria-label="Cerrar aviso"><X size={14} /></button>
+          <button type="button" onClick={() => { setLoading(true); cargarTodas().then((d) => d && filtroNivel !== undefined && elegirNivel(filtroNivel)); }} className="ml-auto underline">Reintentar</button>
         </div>
       )}
 
@@ -226,7 +173,7 @@ export default function Materias() {
                     type="button"
                     role="tab"
                     aria-selected={activo}
-                    onClick={() => setFiltroNivel(n)}
+                    onClick={() => elegirNivel(n)}
                     className="px-3 py-1.5 rounded-xl text-[12px] font-bold flex items-center gap-1.5 transition-all"
                     style={activo
                       ? { backgroundColor: 'var(--ios-blue)', color: '#FFFFFF' }
@@ -238,6 +185,10 @@ export default function Materias() {
                 );
               })}
             </div>
+            <p className="text-[11px] flex items-center gap-1.5" style={{ color: 'var(--ios-tertiary)' }}>
+              <Lock size={11} /> Solo lectura: las materias, sus niveles y sus horas los define el Director en Ajustes → Carga horaria
+              {consolidada ? ' (configuración guardada).' : '.'}
+            </p>
           </div>
 
           {/* Materias por nivel */}
@@ -245,35 +196,37 @@ export default function Materias() {
             <div className="ios-card p-10 text-center">
               <Library size={30} className="mx-auto mb-3" style={{ color: 'var(--ios-tertiary)' }} />
               <p className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>Aún no hay materias registradas</p>
-              <p className="text-[12px] mt-1 mb-4" style={{ color: 'var(--ios-secondary)' }}>Registra la primera con el botón «Nueva materia».</p>
-              <button type="button" onClick={abrirNuevo} className="ios-btn-primary text-[13px] inline-flex items-center gap-2">
-                <Plus size={15} /> Nueva materia
-              </button>
+              <p className="text-[12px] mt-1" style={{ color: 'var(--ios-secondary)' }}>Las materias y su carga horaria las configura el Director.</p>
             </div>
           ) : sinElegir ? (
             <div className="ios-card p-6 text-center">
               <Library size={24} className="mx-auto mb-2" style={{ color: 'var(--ios-tertiary)' }} />
               <p className="text-[12.5px]" style={{ color: 'var(--ios-secondary)' }}>Elige «Todas» o un nivel para ver las materias y sus horas.</p>
             </div>
+          ) : cargandoListado ? (
+            <div className="flex items-center justify-center h-32"><Loader2 size={24} className="animate-spin" style={{ color: 'var(--ios-blue)' }} /></div>
           ) : grupos.length === 0 ? (
             <div className="ios-card p-8 text-center">
               <Search size={26} className="mx-auto mb-3" style={{ color: 'var(--ios-tertiary)' }} />
               <p className="text-[13px]" style={{ color: 'var(--ios-secondary)' }}>Ninguna materia coincide con la búsqueda o el filtro.</p>
-              <button type="button" onClick={() => { setBusqueda(''); setFiltroNivel(null); }} className="text-[12px] font-bold mt-2" style={{ color: 'var(--ios-blue)' }}>
+              <button type="button" onClick={() => { setBusqueda(''); elegirNivel(null); }} className="text-[12px] font-bold mt-2" style={{ color: 'var(--ios-blue)' }}>
                 Quitar filtros
               </button>
             </div>
           ) : (
             <div className="space-y-6">
               {grupos.map((g) => {
-                const horas = g.materias.reduce((s, m) => s + (m.cargaHoraria || 0), 0);
+                const periodos = g.materias.reduce((s, m) => s + (cargaEn(m, g.nivel)?.periodosSemana || 0), 0);
+                const horas = g.materias.reduce((s, m) => s + (cargaEn(m, g.nivel)?.horasMes || 0), 0);
                 return (
                   <section key={g.nivel} aria-label={g.titulo}>
                     <div className="flex items-baseline justify-between gap-2 mb-2.5">
                       <h3 className="text-[14px] font-bold" style={{ color: 'var(--ios-label)' }}>{g.titulo}</h3>
-                      <span className="text-[11px] font-medium" style={{ color: 'var(--ios-tertiary)' }}>
-                        {plural(g.materias.length, 'materia', 'materias')} · {plural(horas, 'hora', 'horas')} por semana
-                      </span>
+                      {typeof g.nivel === 'number' && (
+                        <span className="text-[11px] font-medium" style={{ color: 'var(--ios-tertiary)' }}>
+                          {plural(g.materias.length, 'materia', 'materias')} · {plural(periodos, 'período', 'períodos')} por semana · {horas} h/mes
+                        </span>
+                      )}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
                       {g.materias.map((m) => (
@@ -293,19 +246,17 @@ export default function Materias() {
                             </div>
                             <button
                               type="button"
-                              onClick={() => abrirEditar(m)}
+                              onClick={() => setVerMateria({ id: m.id })}
                               className="p-1.5 rounded-lg flex-shrink-0 transition-all active:scale-95"
                               style={{ color: 'var(--ios-blue)', backgroundColor: 'var(--ios-blue-light)' }}
-                              aria-label={`Editar ${m.nombre}`}
-                              title="Editar"
+                              aria-label={`Ver ${m.nombre}`}
+                              title="Ver carga por nivel"
                             >
-                              <Edit2 size={13} />
+                              <Eye size={13} />
                             </button>
                           </div>
                           <div className="mt-3 flex flex-wrap gap-1.5 text-[11px] font-bold">
-                            <span className="flex items-center gap-1 px-2 py-0.5 rounded-md" style={{ color: 'var(--ios-label)', backgroundColor: 'var(--ios-bg)' }}>
-                              <Clock size={11} /> {plural(m.cargaHoraria, 'hora', 'horas')}/semana
-                            </span>
+                            {typeof g.nivel === 'number' && <ChipCarga c={cargaEn(m, g.nivel)} />}
                             <span className="flex items-center gap-1 px-2 py-0.5 rounded-md"
                               style={m.programaciones
                                 ? { color: 'var(--ios-blue)', backgroundColor: 'var(--ios-blue-light)' }
@@ -324,14 +275,13 @@ export default function Materias() {
         </>
       )}
 
-      {/* Modal nueva / editar */}
-      {modal && (
+      {/* Ver materia (solo lectura) */}
+      {verMateria && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ backgroundColor: 'rgba(0,0,0,0.35)', backdropFilter: 'blur(4px)' }}
           role="dialog" aria-modal="true" aria-labelledby="titulo-modal-materia"
-          onClick={cerrarModal}>
-          <form
-            onSubmit={guardar}
+          onClick={() => setVerMateria(null)}>
+          <div
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-md rounded-3xl max-h-[90vh] overflow-y-auto"
             style={{ backgroundColor: 'var(--ios-surface)', boxShadow: 'var(--ios-shadow-md)' }}
@@ -339,128 +289,90 @@ export default function Materias() {
             <div className="px-6 py-4 flex items-center justify-between gap-3" style={{ borderBottom: '1px solid var(--ios-separator-2)' }}>
               <div className="flex items-center gap-3 min-w-0">
                 <span className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ color: 'var(--ios-green)', backgroundColor: 'var(--ios-green-light)' }}>
-                  {editando ? <Edit2 size={16} /> : <Plus size={18} />}
+                  <Eye size={16} />
                 </span>
-                <div className="min-w-0">
-                  <h3 id="titulo-modal-materia" className="text-[16px] font-bold truncate" style={{ color: 'var(--ios-label)' }}>
-                    {editando ? `Editar ${editando.nombre}` : 'Nueva materia'}
-                  </h3>
-                  {editando && (
-                    <p className="text-[11px]" style={{ color: 'var(--ios-secondary)' }}>
-                      {textoNiveles(nivelesDe(editando))} · {editando.programaciones ? `en ${plural(editando.programaciones, 'asignación', 'asignaciones')}` : 'sin horario asignado'}
-                    </p>
-                  )}
-                </div>
+                <h3 id="titulo-modal-materia" className="text-[16px] font-bold truncate" style={{ color: 'var(--ios-label)' }}>Ver materia</h3>
               </div>
-              <button type="button" onClick={cerrarModal} aria-label="Cerrar" className="p-2 rounded-xl" style={{ color: 'var(--ios-secondary)', backgroundColor: 'var(--ios-bg)' }}>
+              <button type="button" onClick={() => setVerMateria(null)} aria-label="Cerrar" className="p-2 rounded-xl" style={{ color: 'var(--ios-secondary)', backgroundColor: 'var(--ios-bg)' }}>
                 <X size={16} />
               </button>
             </div>
 
             <div className="p-6 space-y-5">
-              {/* Nombre */}
               <div>
-                <label htmlFor="nombre-materia" className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Nombre</label>
-                <input
-                  id="nombre-materia"
-                  value={form.nombre}
-                  onChange={(e) => { setForm((f) => ({ ...f, nombre: e.target.value })); setErrorForm(''); }}
-                  placeholder="Ej. Matemáticas"
-                  maxLength={80}
-                  className="ios-input"
-                  autoFocus
-                />
+                <label htmlFor="materia-ver" className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Nombre de la materia</label>
+                <select id="materia-ver" className="ios-input" value={verMateria.id} onChange={(e) => setVerMateria({ id: e.target.value })} autoFocus>
+                  <option value="">Elegir materia…</option>
+                  {[...materias].sort((a, b) => a.nombre.localeCompare(b.nombre)).map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
+                </select>
               </div>
 
-              {/* Niveles (uno o varios) */}
-              <div>
-                <span className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Niveles habilitados</span>
-                <div className="grid grid-cols-6 gap-1.5" role="group" aria-label="Niveles">
-                  {NIVELES.map((n) => {
-                    const elegido = form.niveles.includes(n);
-                    const fijo = nivelesFijos.includes(n);
-                    return (
-                      <button
-                        key={n}
-                        type="button"
-                        aria-pressed={elegido}
-                        onClick={() => alternarNivel(n)}
-                        className="py-2.5 rounded-xl text-[14px] font-extrabold transition-all relative"
-                        style={elegido
-                          ? { color: '#FFFFFF', backgroundColor: 'var(--ios-blue)', cursor: fijo ? 'not-allowed' : 'pointer' }
-                          : { color: 'var(--ios-label)', backgroundColor: 'var(--ios-bg)' }}
-                        title={fijo ? `Tiene horarios en cursos de ${n}°: no se puede quitar` : `${NOMBRE_NIVEL[n]} de secundaria`}
-                      >
-                        {n}°
-                        {fijo && <Lock size={9} className="absolute top-1 right-1" />}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="text-[11px] mt-1.5" style={{ color: 'var(--ios-tertiary)' }}>
-                  {form.niveles.length
-                    ? `Se podrá asignar en cursos de ${textoNiveles(form.niveles)} · puedes elegir varios`
-                    : 'Elige uno o varios niveles (1° a 6°): la materia se podrá asignar en los cursos de esos niveles.'}
-                  {nivelesFijos.length > 0 && (
-                    <span className="flex items-start gap-1.5 mt-1"><Lock size={12} className="flex-shrink-0 mt-0.5" /> {textoNiveles(nivelesFijos)} no se puede{nivelesFijos.length > 1 ? 'n' : ''} quitar: ya tiene horarios en cursos de ese nivel.</span>
-                  )}
-                </div>
-              </div>
+              {elegida && (
+                <>
+                  <div>
+                    <span className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Niveles habilitados</span>
+                    <div className="grid grid-cols-6 gap-1.5" role="list" aria-label="Niveles">
+                      {NIVELES.map((n) => {
+                        const habilitado = nivelesDe(elegida).includes(n);
+                        return (
+                          <span key={n} role="listitem" className="py-2.5 rounded-xl text-[14px] font-extrabold text-center"
+                            style={habilitado ? { color: '#FFFFFF', backgroundColor: 'var(--ios-blue)' } : { color: 'var(--ios-tertiary)', backgroundColor: 'var(--ios-bg)' }}
+                            title={habilitado ? `Habilitada en ${NOMBRE_NIVEL[n].toLowerCase()} de secundaria` : 'No habilitada'}>
+                            {n}°
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
 
-              {/* Carga horaria */}
-              <div>
-                <label htmlFor="carga-materia" className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>Carga horaria semanal</label>
-                <div className="flex items-center gap-2">
-                  <button type="button" onClick={() => cambiarCarga(-1)} disabled={carga <= CARGA_MIN}
-                    className="w-11 h-11 rounded-xl flex items-center justify-center disabled:opacity-40"
-                    style={{ color: 'var(--ios-label)', backgroundColor: 'var(--ios-bg)' }} aria-label="Una hora menos">
-                    <Minus size={16} />
-                  </button>
-                  <input
-                    id="carga-materia"
-                    type="number"
-                    inputMode="numeric"
-                    min={CARGA_MIN}
-                    max={CARGA_MAX}
-                    step={1}
-                    value={form.cargaHoraria}
-                    onChange={(e) => { setForm((f) => ({ ...f, cargaHoraria: e.target.value })); setErrorForm(''); }}
-                    className="ios-input w-20 text-center text-[16px] font-bold"
-                  />
-                  <button type="button" onClick={() => cambiarCarga(1)} disabled={carga >= CARGA_MAX}
-                    className="w-11 h-11 rounded-xl flex items-center justify-center disabled:opacity-40"
-                    style={{ color: 'var(--ios-label)', backgroundColor: 'var(--ios-bg)' }} aria-label="Una hora más">
-                    <Plus size={16} />
-                  </button>
-                  <span className="text-[12px] font-semibold" style={{ color: 'var(--ios-secondary)' }}>horas por semana</span>
-                </div>
-              </div>
+                  <div>
+                    <span className={etiqueta} style={{ color: 'var(--ios-secondary)' }}>
+                      Carga horaria oficial{elegida.cargaOficial ? ` · gestión ${elegida.cargaOficial.gestion}` : ''}
+                    </span>
+                    <table className="w-full text-[12.5px]">
+                      <thead>
+                        <tr className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--ios-secondary)' }}>
+                          <th className="py-1 text-left font-bold">Nivel</th>
+                          <th className="py-1 text-center font-bold">Períodos / semana</th>
+                          <th className="py-1 text-center font-bold">Horas / mes</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {nivelesDe(elegida).map((n) => {
+                          const c = cargaEn(elegida, n);
+                          return (
+                            <tr key={n} style={{ borderTop: '1px solid var(--ios-separator-2)' }}>
+                              <td className="py-1.5 font-bold" style={{ color: 'var(--ios-label)' }}>{n}° · {NOMBRE_NIVEL[n]}</td>
+                              <td className="py-1.5 text-center tabular-nums font-bold" style={{ color: 'var(--ios-label)' }}>{c?.periodosSemana ?? '—'}</td>
+                              <td className="py-1.5 text-center tabular-nums" style={{ color: 'var(--ios-label)' }}>
+                                {c?.horasMes ?? '—'}{c && !c.oficial ? ' *' : ''}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                    {nivelesDe(elegida).some((n) => cargaEn(elegida, n) && !cargaEn(elegida, n).oficial) && (
+                      <p className="text-[11px] mt-1.5" style={{ color: 'var(--ios-orange)' }}>* Nivel aún sin carga oficial: se muestra el valor base de la materia.</p>
+                    )}
+                  </div>
 
-              {duplicada && (
-                <div className="p-3 rounded-xl flex items-start gap-2 text-[12px] font-semibold" style={{ color: 'var(--ios-orange)', backgroundColor: 'var(--ios-orange-light)' }}>
-                  <AlertCircle size={15} className="flex-shrink-0 mt-0.5" /> Ya existe «{duplicada.nombre}» ({textoNiveles(nivelesDe(duplicada))}). Para usarla en otro nivel, edítala y agrega ese nivel.
-                </div>
+                  <p className="text-[11px]" style={{ color: 'var(--ios-secondary)' }}>
+                    {elegida.programaciones ? `En ${plural(elegida.programaciones, 'asignación', 'asignaciones')} de horario.` : 'Sin horario asignado.'}
+                  </p>
+                </>
               )}
 
-              {errorForm && (
-                <div role="alert" className="p-3 rounded-xl flex items-start gap-2 text-[12px] font-semibold" style={{ color: 'var(--ios-red)', backgroundColor: 'var(--ios-red-light)' }}>
-                  <AlertCircle size={15} className="flex-shrink-0 mt-0.5" /> {errorForm}
-                </div>
-              )}
+              <div className="p-3 rounded-xl flex items-start gap-2 text-[11.5px] font-semibold" style={{ color: 'var(--ios-secondary)', backgroundColor: 'var(--ios-bg)' }}>
+                <Lock size={13} className="flex-shrink-0 mt-0.5" />
+                Solo lectura. Los niveles y las horas son la configuración oficial del Director (Ajustes → Carga horaria) y no se modifican desde Materias.
+              </div>
 
-              <div className="flex gap-2 justify-end">
-                <button type="button" onClick={cerrarModal} disabled={guardando} className="ios-btn-ghost text-[13px]">Cancelar</button>
-                <button
-                  type="submit"
-                  disabled={guardando || nombreLimpio.length < 2 || !form.niveles.length || !cargaValida || Boolean(duplicada) || sinCambios}
-                  className="ios-btn-primary text-[13px] flex items-center gap-2"
-                >
-                  {guardando && <Loader2 size={14} className="animate-spin" />}
-                  {guardando ? 'Guardando…' : editando ? 'Guardar cambios' : 'Guardar materia'}
-                </button>
+              <div className="flex justify-end">
+                <button type="button" onClick={() => setVerMateria(null)} className="ios-btn-ghost text-[13px]">Cerrar</button>
               </div>
             </div>
-          </form>
+          </div>
         </div>
       )}
     </div>

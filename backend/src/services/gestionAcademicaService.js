@@ -360,13 +360,15 @@ async function crearGestion(db, { anio, trimestres, destinos = {}, confirmar = f
     if (jornadas.length) await tx.jornadaCurso.createMany({ data: jornadas.map((j) => ({ ...j, gestion: nueva })), skipDuplicates: true });
 
     // Configuración de carga horaria (017): parámetros, carga curricular y designaciones vigentes
-    const parametro = await tx.parametroCarga.findUnique({ where: { gestion: origen } });
-    if (parametro) {
-      const { gestion: _g, actualizadoEn: _a, actualizadoPorId: _p, ...valores } = parametro;
-      await tx.parametroCarga.create({ data: { ...valores, gestion: nueva, actualizadoPorId: usuarioId } });
-    }
+    // La carga curricular se copia ANTES que los parámetros: si la de origen está
+    // consolidada (020), la nueva hereda el bloqueo y la BD ya no admitiría la copia.
     const curricular = await tx.cargaCurricular.findMany({ where: { gestion: origen }, select: { materiaId: true, nivel: true, periodosSemana: true, normaReferencia: true } });
     if (curricular.length) await tx.cargaCurricular.createMany({ data: curricular.map((c) => ({ ...c, gestion: nueva })), skipDuplicates: true });
+    const parametro = await tx.parametroCarga.findUnique({ where: { gestion: origen } });
+    if (parametro) {
+      const { gestion: _g, actualizadoEn: _a, actualizadoPorId: _p, curricularEdicionHasta: _e, ...valores } = parametro;
+      await tx.parametroCarga.create({ data: { ...valores, gestion: nueva, actualizadoPorId: usuarioId, curricularEdicionHasta: null } });
+    }
     const designaciones = await tx.cargaDocente.findMany({
       where: { gestion: origen, vigenteHasta: null, docente: { usuario: { activo: true } } },
       select: { docenteId: true, tipo: true, horasMes: true, numeroItem: true, observacion: true },

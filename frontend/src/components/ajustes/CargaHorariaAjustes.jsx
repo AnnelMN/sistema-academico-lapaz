@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Clock3, Loader2, AlertCircle, CheckCircle, AlertTriangle, Save, Copy, ShieldCheck, Plus, Ban, Info, BookOpenCheck,
+  Clock3, Loader2, AlertCircle, CheckCircle, AlertTriangle, Save, Copy, ShieldCheck, Plus, Ban, Info, BookOpenCheck, Lock, Pencil,
 } from 'lucide-react';
 import configuracionService from '../../services/configuracion.service';
 import TablaCargaDocentes from '../carga/TablaCargaDocentes';
@@ -9,7 +9,10 @@ import { tinte } from '../../utils/cargaHoraria';
 
 // Ajustes del Director → Carga horaria docente (prisma/sql/017):
 // 1) parámetros por gestión (72 / 160 h/mes, semanas por mes, norma) — configurables;
-// 2) carga curricular: períodos por semana que recibe CADA PARALELO por materia y grado;
+// 2) carga curricular: horas al mes (como la tabla oficial) que recibe CADA PARALELO por
+//    materia y grado; se guardan como períodos por semana (h/mes ÷ semanas por mes).
+//    Al guardar queda CONSOLIDADA (solo lectura, también en el servidor, 020); solo el
+//    botón EDITAR la vuelve a abrir (30 min);
 // 3) excepciones autorizadas (máximo de horas para un docente, con respaldo);
 // 4) resumen de carga de los docentes activos.
 // Los excesos nunca bloquean: el sistema solo avisa.
@@ -17,6 +20,8 @@ import { tinte } from '../../utils/cargaHoraria';
 const NIVELES = [1, 2, 3, 4, 5, 6];
 const MAX_SEMANA = 40; // 5 días × 8 períodos: lo máximo que cabe en la semana de un paralelo
 const etiqueta = 'block text-[10px] font-bold uppercase tracking-wider mb-1';
+const horaLocal = (f) => new Date(f).toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' });
+const fechaLocal = (f) => new Date(f).toLocaleString('es-BO', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 const EXC_VACIA = { docenteId: '', horasMaximas: '', motivo: '', documento: '', desde: '', hasta: '' };
 
 function Aviso({ aviso }) {
@@ -50,7 +55,7 @@ export default function CargaHorariaAjustes() {
   const [cargando, setCargando] = useState(true);
   const [errorCarga, setErrorCarga] = useState('');
   const [param, setParam] = useState(null);
-  const [curricular, setCurricular] = useState({}); // «materiaId:nivel» → texto
+  const [curricular, setCurricular] = useState({}); // «materiaId:nivel» → texto en HORAS AL MES
   const [norma, setNorma] = useState('');
   const [exc, setExc] = useState(EXC_VACIA);
   const [anular, setAnular] = useState(null);
@@ -63,8 +68,9 @@ export default function CargaHorariaAjustes() {
     setDatos(d);
     setGestion(d.gestion);
     setParam({ ...d.parametros, normaReferencia: d.parametros.normaReferencia ?? '', observacion: d.parametros.observacion ?? '' });
+    const sem = d.parametros.semanasPorMes || 4;
     const mapa = {};
-    for (const m of d.materias) for (const n of m.niveles) mapa[`${m.id}:${n}`] = String(m.porNivel[n].periodosSemana);
+    for (const m of d.materias) for (const n of m.niveles) mapa[`${m.id}:${n}`] = String(m.porNivel[n].periodosSemana * sem);
     setCurricular(mapa);
     setNorma('');
   };
@@ -90,6 +96,13 @@ export default function CargaHorariaAjustes() {
     return [...new Set([...datos.gestiones, datos.gestionActual, datos.gestionActual + 1])].sort((a, b) => b - a);
   }, [datos]);
 
+  // Semanas por mes GUARDADAS (la conversión h/mes ↔ períodos usa el valor vigente, no el que se esté editando)
+  const semGuardadas = datos?.parametros.semanasPorMes || 4;
+  const estadoCurr = datos?.parametros.curricular ?? { consolidada: false, bloqueada: false, edicionHasta: null, consolidadaEn: null };
+  const bloqueada = estadoCurr.bloqueada;
+  // h/mes válidas: entero, múltiplo de las semanas por mes y como mucho 40 períodos por semana
+  const horasValidas = (t) => /^\d+$/.test(String(t ?? '').trim()) && Number(t) % semGuardadas === 0 && Number(t) / semGuardadas <= MAX_SEMANA;
+
   const cambiosCurricular = useMemo(() => {
     if (!datos) return [];
     const lista = [];
@@ -98,22 +111,23 @@ export default function CargaHorariaAjustes() {
         const actual = m.porNivel[n];
         const valor = curricular[`${m.id}:${n}`];
         // Se guarda si cambió o si aún usa el valor base de Materias (así queda fijado para la gestión)
-        if (valor !== String(actual.periodosSemana) || (actual.base && norma.trim())) {
-          lista.push({ materiaId: m.id, nivel: n, periodosSemana: valor });
+        if (valor !== String(actual.periodosSemana * semGuardadas) || actual.base) {
+          lista.push({ materiaId: m.id, nivel: n, horas: valor, periodosSemana: horasValidas(valor) ? Number(valor) / semGuardadas : null });
         }
       }
     }
     return lista;
-  }, [datos, curricular, norma]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [datos, curricular, semGuardadas]);
   // Total de períodos por semana de UN paralelo de cada grado (lo que se está editando)
   const totalesGrado = useMemo(() => {
     const t = Object.fromEntries(NIVELES.map((n) => [n, 0]));
     if (!datos) return t;
-    for (const m of datos.materias) for (const n of m.niveles) t[n] += Number(curricular[`${m.id}:${n}`]) || 0;
+    for (const m of datos.materias) for (const n of m.niveles) t[n] += (Number(curricular[`${m.id}:${n}`]) || 0) / semGuardadas;
     return t;
-  }, [datos, curricular]);
+  }, [datos, curricular, semGuardadas]);
   const gradosExcedidos = NIVELES.filter((n) => totalesGrado[n] > MAX_SEMANA);
-  const curricularInvalida = cambiosCurricular.some((c) => !/^\d+$/.test(String(c.periodosSemana).trim()) || Number(c.periodosSemana) > 40);
+  const curricularInvalida = cambiosCurricular.some((c) => c.periodosSemana === null);
   const usaValoresBase = datos?.materias.some((m) => m.niveles.some((n) => m.porNivel[n].base));
 
   const guardarParametros = async () => {
@@ -141,11 +155,26 @@ export default function CargaHorariaAjustes() {
     setGuardando('curr');
     avisar('curr');
     try {
-      const r = await configuracionService.guardarCargaCurricular(gestion, cambiosCurricular, norma.trim() || null);
+      const valores = cambiosCurricular.map(({ materiaId, nivel, periodosSemana }) => ({ materiaId, nivel, periodosSemana }));
+      const r = await configuracionService.guardarCargaCurricular(gestion, valores, norma.trim() || null);
       await cargar(gestion);
-      avisar('curr', 'exito', `Carga curricular guardada (${r.cambiados} valor(es) cambiado(s)).`);
+      avisar('curr', 'exito', `Carga curricular guardada (${r.cambiados} valor(es) cambiado(s)). Quedó consolidada: solo se puede cambiar con EDITAR.`);
     } catch (e) {
       avisar('curr', 'error', e.response?.data?.error || 'No se pudo guardar la carga curricular');
+    } finally {
+      setGuardando('');
+    }
+  };
+
+  const editarCurricular = async () => {
+    setGuardando('editar');
+    avisar('curr');
+    try {
+      await configuracionService.editarCargaCurricular(gestion);
+      await cargar(gestion);
+      avisar('curr', 'exito', 'Edición habilitada. Al guardar, la carga curricular vuelve a quedar bloqueada.');
+    } catch (e) {
+      avisar('curr', 'error', e.response?.data?.error || 'No se pudo habilitar la edición');
     } finally {
       setGuardando('');
     }
@@ -280,24 +309,46 @@ export default function CargaHorariaAjustes() {
 
       {/* 2. Carga curricular */}
       <Desplegable icono={BookOpenCheck} titulo={`Carga curricular · ${gestion}`}
-        resumen="Períodos por semana que recibe cada paralelo, por materia y grado"
-        extra={gradosExcedidos.length > 0 && (
+        resumen={`Horas al mes que recibe cada paralelo, por materia y grado${estadoCurr.consolidada ? (bloqueada ? ' · guardada (solo lectura)' : ' · en edición') : ' · sin guardar'}`}
+        extra={gradosExcedidos.length > 0 ? (
           <span className="text-[11px] font-bold px-2.5 py-1 rounded-full" style={{ color: 'var(--ios-red)', backgroundColor: tinte('var(--ios-red)') }}>
-            Revisar unidades
+            Revisar valores
+          </span>
+        ) : bloqueada && (
+          <span className="text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1" style={{ color: 'var(--ios-green)', backgroundColor: tinte('var(--ios-green)') }}>
+            <Lock size={11} /> Guardada
           </span>
         )}>
         <div className="space-y-4 pt-3">
         <p className="text-[12px]" style={{ color: 'var(--ios-secondary)' }}>
-          Períodos por semana que recibe CADA PARALELO de un grado en la materia (no horas al mes). No es la carga de un docente ni la suma de 1.º a 6.º:
-          un docente con tres paralelos de 3.º suma los períodos de los tres.
+          HORAS AL MES que recibe CADA PARALELO de un grado en la materia, igual que la tabla oficial de carga horaria
+          (el sistema las guarda como períodos por semana: {semGuardadas * 4} h/mes = 4 períodos por semana). No es la carga de un docente ni la suma de 1.º a 6.º.
+          Esta es la única fuente de la carga oficial: Materias, Horarios y la carga de los docentes la leen de aquí.
         </p>
+
+        {bloqueada ? (
+          <div className="p-3 rounded-xl flex flex-wrap items-center gap-3 text-[12px] font-semibold" style={{ color: 'var(--ios-green)', backgroundColor: 'var(--ios-green-light)' }}>
+            <Lock size={15} className="flex-shrink-0" />
+            <span className="flex-1 min-w-[200px]">
+              Carga curricular oficial de {gestion} guardada{estadoCurr.consolidadaEn ? ` el ${fechaLocal(estadoCurr.consolidadaEn)}` : ''}. Es de solo lectura.
+            </span>
+            <button type="button" className="ios-btn-ghost text-[12px] flex items-center gap-1.5" disabled={Boolean(guardando)} onClick={editarCurricular}>
+              {guardando === 'editar' ? <Loader2 size={14} className="animate-spin" /> : <Pencil size={14} />} EDITAR
+            </button>
+          </div>
+        ) : estadoCurr.edicionHasta && (
+          <div className="p-3 rounded-xl flex items-start gap-2 text-[12px] font-semibold" style={{ color: 'var(--ios-orange)', backgroundColor: tinte('var(--ios-orange)') }}>
+            <Pencil size={15} className="flex-shrink-0 mt-0.5" />
+            <span>Edición habilitada hasta las {horaLocal(estadoCurr.edicionHasta)}. Al guardar (o al vencer ese plazo) vuelve a quedar bloqueada.</span>
+          </div>
+        )}
+
         {gradosExcedidos.length > 0 && (
           <div className="p-3 rounded-xl flex items-start gap-2 text-[12px] font-semibold" style={{ color: 'var(--ios-red)', backgroundColor: 'var(--ios-red-light)' }}>
             <AlertTriangle size={15} className="flex-shrink-0 mt-0.5" />
             <span>
-              {gradosExcedidos.map((n) => `${n}.º`).join(', ')} suma(n) más de {MAX_SEMANA} períodos por semana (una semana tiene {MAX_SEMANA}).
-              Probablemente se ingresaron horas al mes: divídalas entre {semanas} (p. ej., 20 h/mes = 5 períodos por semana).
-              Mientras tanto, todas las asignaciones aparecen con «faltan períodos».
+              {gradosExcedidos.map((n) => `${n}.º`).join(', ')} suma(n) más de {MAX_SEMANA * semGuardadas} h/mes ({MAX_SEMANA} períodos por semana, lo que cabe en una semana).
+              Revise los valores: el servidor no guardará una carga así.
             </span>
           </div>
         )}
@@ -311,10 +362,10 @@ export default function CargaHorariaAjustes() {
 
         <div className="overflow-x-auto -mx-1">
           <table className="w-full text-[12px]">
-            <caption className="sr-only">Períodos por semana por materia y grado</caption>
+            <caption className="sr-only">Horas al mes por materia y grado</caption>
             <thead>
               <tr className="text-[10px] uppercase tracking-wider" style={{ color: 'var(--ios-secondary)' }}>
-                <th className="px-2 py-1.5 text-left font-bold">Materia</th>
+                <th className="px-2 py-1.5 text-left font-bold">Materia · h/mes</th>
                 {NIVELES.map((n) => <th key={n} className="px-1 py-1.5 font-bold text-center">{n}.º</th>)}
               </tr>
             </thead>
@@ -325,13 +376,25 @@ export default function CargaHorariaAjustes() {
                   {NIVELES.map((n) => {
                     if (!m.niveles.includes(n)) return <td key={n} className="px-1 py-1.5 text-center" style={{ color: 'var(--ios-tertiary)' }} title="No habilitada para este grado">—</td>;
                     const clave = `${m.id}:${n}`;
-                    const base = m.porNivel[n].base && curricular[clave] === String(m.porNivel[n].periodosSemana);
+                    const base = m.porNivel[n].base && curricular[clave] === String(m.porNivel[n].periodosSemana * semGuardadas);
+                    const valor = curricular[clave] ?? '';
+                    const invalido = !bloqueada && valor !== '' && !horasValidas(valor);
+                    if (bloqueada) {
+                      return (
+                        <td key={n} className="px-1 py-1.5 text-center tabular-nums font-bold" style={{ color: 'var(--ios-label)' }}
+                          title={`${Number(valor) / semGuardadas} períodos por semana`}>
+                          {valor}
+                        </td>
+                      );
+                    }
                     return (
                       <td key={n} className="px-1 py-1">
-                        <input type="number" min={0} max={40} step={1} inputMode="numeric" aria-label={`${m.nombre} ${n}.º: períodos por semana`}
+                        <input type="number" min={0} max={MAX_SEMANA * semGuardadas} step={semGuardadas} inputMode="numeric"
+                          aria-label={`${m.nombre} ${n}.º: horas al mes`} aria-invalid={invalido}
+                          title={horasValidas(valor) ? `${Number(valor) / semGuardadas} períodos por semana` : `Múltiplo de ${semGuardadas}`}
                           className={`ios-input text-[12px] text-center w-14 mx-auto px-1 ${base ? 'italic' : 'font-bold'}`}
-                          style={base ? { color: 'var(--ios-secondary)' } : undefined}
-                          value={curricular[clave] ?? ''} onChange={(e) => setCurricular((c) => ({ ...c, [clave]: e.target.value }))} />
+                          style={invalido ? { color: 'var(--ios-red)', borderColor: 'var(--ios-red)' } : base ? { color: 'var(--ios-secondary)' } : undefined}
+                          value={valor} onChange={(e) => setCurricular((c) => ({ ...c, [clave]: e.target.value }))} />
                       </td>
                     );
                   })}
@@ -341,13 +404,14 @@ export default function CargaHorariaAjustes() {
             <tfoot>
               <tr style={{ borderTop: '2px solid var(--ios-separator)' }}>
                 <th scope="row" className="px-2 py-2 text-left text-[10.5px] font-bold uppercase tracking-wider" style={{ color: 'var(--ios-secondary)' }}>
-                  Total por paralelo (máx. {MAX_SEMANA})
+                  Total h/mes por paralelo
                 </th>
                 {NIVELES.map((n) => (
                   <td key={n} className="px-1 py-2 text-center text-[12px] font-extrabold tabular-nums"
                     style={{ color: totalesGrado[n] > MAX_SEMANA ? 'var(--ios-red)' : 'var(--ios-label)' }}
-                    title={`${totalesGrado[n]} períodos por semana ≈ ${totalesGrado[n] * semanas} h/mes`}>
-                    {totalesGrado[n] || '—'}
+                    title={`${totalesGrado[n]} períodos por semana (máximo ${MAX_SEMANA})`}>
+                    {totalesGrado[n] ? Math.round(totalesGrado[n] * semGuardadas) : '—'}
+                    {totalesGrado[n] > 0 && <span className="block text-[9.5px] font-semibold" style={{ color: 'var(--ios-tertiary)' }}>{Math.round(totalesGrado[n] * 10) / 10} per./sem</span>}
                   </td>
                 ))}
               </tr>
@@ -355,6 +419,7 @@ export default function CargaHorariaAjustes() {
           </table>
         </div>
 
+        {!bloqueada && (
         <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3 items-end">
           <div>
             <label className={etiqueta} style={{ color: 'var(--ios-secondary)' }} htmlFor="c-norma">Norma de referencia de estos valores (opcional)</label>
@@ -368,12 +433,17 @@ export default function CargaHorariaAjustes() {
               </button>
             )}
             <button type="button" className="ios-btn-primary text-[12.5px] flex items-center gap-2"
-              disabled={guardando === 'curr' || !cambiosCurricular.length || curricularInvalida} onClick={guardarCurricular}>
+              disabled={Boolean(guardando) || curricularInvalida || gradosExcedidos.length > 0} onClick={guardarCurricular}>
               {guardando === 'curr' ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Guardar carga curricular
             </button>
           </div>
         </div>
-        {curricularInvalida && <p className="text-[11.5px] font-semibold" style={{ color: 'var(--ios-red)' }}>Cada valor debe ser un entero de 0 a 40.</p>}
+        )}
+        {curricularInvalida && (
+          <p className="text-[11.5px] font-semibold" style={{ color: 'var(--ios-red)' }}>
+            Cada valor debe ser un número entero de horas al mes, múltiplo de {semGuardadas} (p. ej., 4, 8, 16, 24) y de 0 a {MAX_SEMANA * semGuardadas}.
+          </p>
+        )}
         <Aviso aviso={avisos.curr} />
         </div>
       </Desplegable>

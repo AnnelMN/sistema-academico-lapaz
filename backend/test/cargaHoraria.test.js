@@ -108,6 +108,7 @@ function bd() {
     parametroCarga: {
       findUnique: async ({ where }) => d.parametros.find((p) => p.gestion === where.gestion) ?? null,
       findMany: async () => d.parametros.map((p) => ({ gestion: p.gestion })),
+      update: async ({ where, data }) => Object.assign(d.parametros.find((x) => x.gestion === where.gestion), data),
       upsert: async ({ where, create, update }) => {
         const p = d.parametros.find((x) => x.gestion === where.gestion);
         if (p) return Object.assign(p, update);
@@ -240,9 +241,22 @@ test('carga curricular: por grado habilitado y 0–40; el resumen solo lista doc
   await assert.rejects(c.guardarCurricular(db, G, [{ materiaId: 'mat', nivel: 2, periodosSemana: 41 }], null, 'dir'), /0 a 40/);
   const r = await c.guardarCurricular(db, G, [{ materiaId: 'mat', nivel: 3, periodosSemana: 6 }, { materiaId: 'fis', nivel: 5, periodosSemana: 3 }], 'RM 0001/2026', 'dir');
   assert.equal(r.cambiados, 1); // Matemáticas 3° no cambió
+  // Guardar consolida (020): sin EDITAR se rechaza cualquier cambio
+  assert.equal(r.curricular.bloqueada, true);
+  await assert.rejects(c.guardarCurricular(db, G, [{ materiaId: 'mat', nivel: 3, periodosSemana: 5 }], null, 'dir'), /consolidada/);
+  await assert.rejects(c.copiarCurricular(db, G - 1, G, 'dir'), /consolidada/);
+  const ed = await c.habilitarEdicionCurricular(db, G, 'dir');
+  assert.equal(ed.curricular.bloqueada, false);
+  // Más de 40 períodos por semana en un grado (horas/mes escritas como períodos): se rechaza
+  // (en una BD aparte: la simulada no deshace la transacción)
+  await assert.rejects(c.guardarCurricular(bd(), G, [{ materiaId: 'mat', nivel: 5, periodosSemana: 40 }, { materiaId: 'fis', nivel: 5, periodosSemana: 40 }], null, 'dir'), /una semana tiene 40/);
   // cambiar valores existentes agrupa por valor y conserva lo demás
   const r2 = await c.guardarCurricular(db, G, [{ materiaId: 'mat', nivel: 3, periodosSemana: 5 }, { materiaId: 'fis', nivel: 5, periodosSemana: 5 }], null, 'dir');
   assert.equal(r2.cambiados, 2);
+  assert.equal(r2.curricular.bloqueada, true); // vuelve a quedar bloqueada
+  // EDITAR vencido: bloqueada otra vez
+  assert.equal(c.estadoCurricular({ curricularConsolidada: true, curricularEdicionHasta: new Date(Date.now() - 1000) }).bloqueada, true);
+  assert.equal(c.estadoCurricular({ curricularConsolidada: false }).bloqueada, false);
   const filas = (await db.cargaCurricular.findMany({ where: { gestion: G } }));
   assert.equal(filas.find((x) => x.materiaId === 'mat' && x.nivel === 3).periodosSemana, 5);
   assert.equal(filas.find((x) => x.materiaId === 'fis' && x.nivel === 5).periodosSemana, 5);

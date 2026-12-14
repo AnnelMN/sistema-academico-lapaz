@@ -154,6 +154,11 @@ model ParametroCarga {
   observacion         String?
   actualizadoPorId    String?
   actualizadoEn       DateTime @default(now()) @updatedAt
+  // 020: carga curricular guardada = solo lectura; EDITAR abre la edición hasta curricularEdicionHasta
+  curricularConsolidada      Boolean   @default(false)
+  curricularConsolidadaEn    DateTime?
+  curricularConsolidadaPorId String?
+  curricularEdicionHasta     DateTime?
 
   @@map("parametros_carga")
 }

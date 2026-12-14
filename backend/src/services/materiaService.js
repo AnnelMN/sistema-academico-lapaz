@@ -63,9 +63,57 @@ const INCLUIR = {
   programaciones: { select: { curso: { select: { nivel: true } } } },
 };
 
-async function listarMaterias(db) {
-  const materias = await db.materia.findMany({ orderBy: { nombre: 'asc' }, include: INCLUIR });
-  return materias.map(formatear);
+// Carga oficial de cada materia por nivel en la gestión: la que fija el Director en
+// Ajustes → Carga horaria (cargas_curriculares, 017). Si un nivel aún no tiene fila,
+// se usa materias.cargaHoraria marcada como «oficial: false».
+async function cargaOficial(db, gestion) {
+  if (!db.cargaCurricular || !db.parametroCarga) return null; // clientes simulados de pruebas
+  const [filas, parametros] = await Promise.all([
+    db.cargaCurricular.findMany({ where: { gestion }, select: { materiaId: true, nivel: true, periodosSemana: true } }),
+    db.parametroCarga.findUnique({ where: { gestion } }),
+  ]);
+  return {
+    gestion,
+    semanasPorMes: parametros?.semanasPorMes ?? 4,
+    consolidada: Boolean(parametros?.curricularConsolidada),
+    filas: new Map(filas.map((f) => [`${f.materiaId}:${f.nivel}`, f.periodosSemana])),
+  };
+}
+
+const conCargaOficial = (m, oficial) => {
+  const base = formatear(m);
+  if (!oficial) return base;
+  return {
+    ...base,
+    cargaOficial: {
+      gestion: oficial.gestion,
+      semanasPorMes: oficial.semanasPorMes,
+      consolidada: oficial.consolidada,
+      porNivel: Object.fromEntries(base.niveles.map((n) => {
+        const fila = oficial.filas.get(`${m.id}:${n}`);
+        const periodosSemana = fila ?? m.cargaHoraria;
+        return [n, { periodosSemana, horasMes: periodosSemana * oficial.semanasPorMes, oficial: fila !== undefined }];
+      })),
+    },
+  };
+};
+
+// opciones: { nivel?: 1–6 (solo las habilitadas para ese nivel), gestion?: año (agrega la carga oficial) }
+async function listarMaterias(db, opciones = {}) {
+  const { nivel = null, gestion = null } = opciones;
+  const where = nivel ? { OR: [{ niveles: { has: nivel } }, { niveles: { isEmpty: true }, nivel }] } : undefined;
+  const materias = await db.materia.findMany({ ...(where ? { where } : {}), orderBy: { nombre: 'asc' }, include: INCLUIR });
+  const oficial = gestion ? await cargaOficial(db, gestion) : null;
+  // Filtro también en memoria (clientes simulados que ignoran `where`)
+  return materias.filter((m) => !nivel || nivelesDe(m).includes(nivel)).map((m) => conCargaOficial(m, oficial));
+}
+
+// ¿La carga curricular de la gestión está consolidada y cerrada (020)?
+async function curricularBloqueada(db, gestion) {
+  if (!gestion || !db.parametroCarga) return false;
+  const p = await db.parametroCarga.findUnique({ where: { gestion } });
+  if (!p?.curricularConsolidada) return false;
+  return !(p.curricularEdicionHasta && new Date(p.curricularEdicionHasta) > new Date());
 }
 
 // ¿Hay otra materia con el mismo nombre (sin mayúsculas ni tildes)?
@@ -87,7 +135,8 @@ async function crearMateria(db, body) {
   return { status: 201, body: formatear(materia) };
 }
 
-async function actualizarMateria(db, id, body) {
+// opciones.gestion: con la carga curricular consolidada no se cambian niveles ni carga base
+async function actualizarMateria(db, id, body, opciones = {}) {
   if (typeof id !== 'string' || !id) return { status: 400, body: { error: 'Materia no válida.' } };
   const { datos, error } = validarDatosMateria(body);
   if (error) return { status: 400, body: { error } };
@@ -110,6 +159,14 @@ async function actualizarMateria(db, id, body) {
 
   const duplicada = await buscarDuplicada(db, datos.nombre, id);
   if (duplicada) return { status: 409, body: { error: mensajeDuplicada(duplicada) } };
+
+  const cambiaConfiguracion = datos.cargaHoraria !== actual.cargaHoraria || datos.niveles.join(',') !== nivelesDe(actual).join(',');
+  if (cambiaConfiguracion && await curricularBloqueada(db, opciones.gestion)) {
+    return {
+      status: 409,
+      body: { error: `La carga horaria oficial de ${opciones.gestion} está consolidada: los niveles y las horas de «${actual.nombre}» no se pueden cambiar.` },
+    };
+  }
 
   const materia = await db.materia.update({ where: { id }, data: datos, include: INCLUIR });
   return { status: 200, body: formatear(materia) };

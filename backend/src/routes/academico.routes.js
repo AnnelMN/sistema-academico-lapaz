@@ -10,9 +10,11 @@ const cargaHoraria = require('../controllers/cargaHoraria.controller');
 router.use(authMiddleware(['ADMINISTRATIVO', 'DIRECTOR']));
 
 // Materias
+// El Administrativo CONSULTA las materias y su carga oficial (?nivel=1..6); la
+// configuración académica (nombre, niveles y horas) es del Director (2026-12-13).
 router.get('/materias', academicoController.getMaterias);
-router.post('/materias', academicoController.createMateria);
-router.put('/materias/:id', academicoController.updateMateria);
+router.post('/materias', authMiddleware(['DIRECTOR']), academicoController.createMateria);
+router.put('/materias/:id', authMiddleware(['DIRECTOR']), academicoController.updateMateria);
 
 // Cursos
 router.get('/cursos', academicoController.getCursos);

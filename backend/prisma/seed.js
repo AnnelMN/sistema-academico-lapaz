@@ -229,11 +229,15 @@ async function main(db) {
     { nombre: 'Biología', cargaHoraria: 3, nivel: 2 },
   ];
 
-  for (const materia of materiasData) {
-    const existing = await db.materia.findFirst({ where: { nombre: materia.nombre } });
-    if (!existing) {
-      await db.materia.create({ data: materia });
+  // Solo en una base SIN materias (instalación nueva): las materias oficiales las
+  // configura el colegio y se renombran (p. ej. «Lenguaje» → «Comunicación y Lenguaje»);
+  // comparar por nombre exacto creaba duplicados al volver a ejecutar el seed.
+  if (await db.materia.count() === 0) {
+    for (const materia of materiasData) {
+      await db.materia.create({ data: { ...materia, niveles: [materia.nivel] } });
     }
+  } else {
+    console.log('Ya hay materias registradas: no se crean ni se modifican.');
   }
 
   if (initialDirector) {

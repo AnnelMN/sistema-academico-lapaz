@@ -5,8 +5,9 @@ export const getDirectorDashboard = async () => {
   return response.data;
 };
 
-export const getMaterias = async () => {
-  const response = await api.get('/api/academico/materias');
+// nivel (1–6) opcional: solo las materias habilitadas para ese nivel (filtro en el servidor)
+export const getMaterias = async (nivel) => {
+  const response = await api.get('/api/academico/materias', { params: nivel ? { nivel } : {} });
   return response.data;
 };
 

@@ -9,9 +9,18 @@ const { anioVigente } = require('../lib/gestionVigente');
 
 // MATERIAS
 // Materias con su número de programaciones (services/materiaService.js)
+// ?nivel=1..6 filtra en la BD las materias habilitadas para ese nivel; cada materia
+// trae su carga oficial por nivel de la gestión vigente (Ajustes → Carga horaria).
 const getMaterias = async (req, res) => {
   try {
-    res.json(await materiaService.listarMaterias(prisma));
+    const n = req.query?.nivel;
+    let nivel = null;
+    if (n !== undefined && n !== '' && n !== 'todas') {
+      nivel = /^[1-6]$/.test(String(n)) ? Number(n) : NaN;
+      if (Number.isNaN(nivel)) return res.status(400).json({ error: 'El nivel debe ser de 1 a 6.' });
+    }
+    res.set('Cache-Control', 'no-store');
+    res.json(await materiaService.listarMaterias(prisma, { nivel, gestion: await anioVigente() }));
   } catch (error) {
     console.error('Error fetching materias:', error?.message);
     res.status(500).json({ error: 'No se pudieron cargar las materias' });
@@ -30,7 +39,7 @@ const createMateria = async (req, res) => {
 
 const updateMateria = async (req, res) => {
   try {
-    const { status, body } = await materiaService.actualizarMateria(prisma, req.params.id, req.body);
+    const { status, body } = await materiaService.actualizarMateria(prisma, req.params.id, req.body, { gestion: await anioVigente() });
     res.status(status).json(body);
   } catch (error) {
     console.error('Error updating materia:', error?.message);

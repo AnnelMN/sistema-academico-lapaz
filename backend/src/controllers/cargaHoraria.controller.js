@@ -14,6 +14,8 @@ const responder = (fn, contexto) => async (req, res) => {
     res.json(await fn(req));
   } catch (error) {
     if (error instanceof carga.ErrorCarga) return res.status(error.status).json({ error: error.message });
+    // Disparador de la BD (020): carga curricular consolidada
+    if (/está consolidada/.test(error?.message || '')) return res.status(409).json({ error: 'La carga curricular está consolidada: use EDITAR en Ajustes → Carga horaria.' });
     console.error(`Error en ${contexto}:`, error.message);
     return res.status(500).json({ error: 'No se pudo completar la operación' });
   }
@@ -60,6 +62,13 @@ exports.putCurricular = responder(async (req) => {
   const r = await enTransaccion((tx) => carga.guardarCurricular(tx, gestion, req.body?.valores, req.body?.normaReferencia, req.user.id));
   return { ok: true, ...r };
 }, 'putCurricular');
+
+// Botón EDITAR: abre por un tiempo la carga curricular consolidada (020)
+exports.postEditarCurricular = responder(async (req) => {
+  const gestion = await gestionParaGuardar(req);
+  const r = await enTransaccion((tx) => carga.habilitarEdicionCurricular(tx, gestion, req.user.id));
+  return { ok: true, ...r };
+}, 'postEditarCurricular');
 
 exports.postCopiarCurricular = responder(async (req) => {
   const hacia = Number(req.body?.hacia);

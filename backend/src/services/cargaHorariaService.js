@@ -28,6 +28,8 @@ const NIVELES = [1, 2, 3, 4, 5, 6];
 const MAX_HORAS = 400;
 const MAX_PERIODOS_CURRICULARES = 40;
 const MAX_DESIGNACIONES = 5;
+// 020: tras guardar, la carga curricular queda consolidada (solo lectura); EDITAR la abre por este tiempo
+const MINUTOS_EDICION = 30;
 
 const PARAMETROS_POR_DEFECTO = Object.freeze({
   horasReglamentarias: 72,
@@ -252,6 +254,22 @@ async function resumenDocentes(db, gestion, opciones = {}) {
   };
 }
 
+// Estado de la carga curricular de la gestión (020). `bloqueada`: no se puede modificar ahora.
+function estadoCurricular(p, ahora = new Date()) {
+  const consolidada = Boolean(p?.curricularConsolidada);
+  const hasta = p?.curricularEdicionHasta ? new Date(p.curricularEdicionHasta) : null;
+  const edicionAbierta = consolidada && hasta !== null && hasta > ahora;
+  return {
+    consolidada,
+    bloqueada: consolidada && !edicionAbierta,
+    edicionHasta: edicionAbierta ? hasta : null,
+    consolidadaEn: p?.curricularConsolidadaEn ?? null,
+  };
+}
+
+const MENSAJE_CONSOLIDADA = (gestion) => `La carga curricular de ${gestion} ya está guardada y consolidada: es de solo lectura. `
+  + 'Para cambiarla, el Director debe presionar EDITAR en Ajustes → Carga horaria.';
+
 const publicarParametros = (p) => ({
   gestion: p.gestion,
   horasReglamentarias: p.horasReglamentarias,
@@ -262,6 +280,7 @@ const publicarParametros = (p) => ({
   observacion: p.observacion ?? null,
   configurado: Boolean(p.configurado),
   actualizadoEn: p.actualizadoEn ?? null,
+  curricular: estadoCurricular(p),
 });
 
 async function resumenDocente(db, docenteId, gestion, opciones = {}) {
@@ -400,9 +419,14 @@ async function guardarParametros(db, gestionEntrada, body, usuarioId) {
 }
 
 // valores: [{ materiaId, nivel, periodosSemana }]; solo guarda los que cambian
+// Al terminar, la carga curricular de la gestión queda CONSOLIDADA (solo lectura, 020).
+// Con la gestión consolidada y sin EDITAR, se rechaza (también lo impide la BD).
+// `valores` vacío solo consolida (confirma los valores ya guardados).
 async function guardarCurricular(db, gestionEntrada, valores, normaEntrada, usuarioId) {
   const gestion = validarGestion(gestionEntrada);
-  if (!Array.isArray(valores) || !valores.length || valores.length > 400) throw new ErrorCarga(400, 'No hay valores para guardar.');
+  if (!Array.isArray(valores) || valores.length > 400) throw new ErrorCarga(400, 'No hay valores para guardar.');
+  const parametros = await obtenerParametros(db, gestion);
+  if (estadoCurricular(parametros).bloqueada) throw new ErrorCarga(409, MENSAJE_CONSOLIDADA(gestion));
   const normaReferencia = texto(normaEntrada, 200);
   const materias = await db.materia.findMany({ select: { id: true, nombre: true, nivel: true, niveles: true, cargaHoraria: true } });
   const porId = new Map(materias.map((m) => [m.id, m]));
@@ -449,8 +473,49 @@ async function guardarCurricular(db, gestionEntrada, valores, normaEntrada, usua
     await db.cargaCurricular.updateMany({ where: { id: { in: ids } }, data: { periodosSemana, ...conNorma } });
   }
   if (soloNorma.length) await db.cargaCurricular.updateMany({ where: { id: { in: soloNorma } }, data: conNorma });
+
+  // Una semana tiene a lo sumo 40 períodos: un grado que supere eso indica horas/mes
+  // escritas como períodos (lo que pasó el 2026-12-11). Se rechaza y no se guarda nada.
+  const niveles = [...new Set(limpios.map((v) => v.nivel))];
+  if (niveles.length) {
+    const mapa = await mapaCurricular(db, gestion);
+    const totales = {};
+    for (const [clave, v] of mapa) {
+      const n = Number(clave.split(':')[1]);
+      totales[n] = (totales[n] || 0) + v.periodos;
+    }
+    const excedidos = niveles.filter((n) => totales[n] > MAX_PERIODOS_CURRICULARES).sort((a, b) => a - b);
+    if (excedidos.length) {
+      throw new ErrorCarga(400, `${excedidos.map((n) => `${n}.º suma ${totales[n]}`).join(', ')} períodos por semana y una semana tiene ${MAX_PERIODOS_CURRICULARES}. `
+        + 'Revise los valores: no se guardó nada.');
+    }
+  }
+
   await registrarCambios(db, cambios);
-  return { cambiados: cambios.length };
+  const ahora = new Date();
+  const consolidar = { curricularConsolidada: true, curricularConsolidadaEn: ahora, curricularConsolidadaPorId: usuarioId, curricularEdicionHasta: null };
+  await db.parametroCarga.upsert({
+    where: { gestion },
+    create: { gestion, ...PARAMETROS_POR_DEFECTO, ...consolidar },
+    update: consolidar,
+  });
+  await auditar(db, usuarioId, 'MODIFICAR', `curricular:${gestion}`, { consolidada: Boolean(parametros.curricularConsolidada) },
+    { tipo: 'CONSOLIDAR_CURRICULAR', gestion, cambiados: cambios.length, consolidada: true });
+  return { cambiados: cambios.length, curricular: estadoCurricular(consolidar, ahora) };
+}
+
+// Botón EDITAR (solo Director): abre la carga curricular consolidada por MINUTOS_EDICION
+// minutos; al guardar se vuelve a consolidar. Queda en la auditoría.
+async function habilitarEdicionCurricular(db, gestionEntrada, usuarioId) {
+  const gestion = validarGestion(gestionEntrada);
+  const parametros = await obtenerParametros(db, gestion);
+  const estado = estadoCurricular(parametros);
+  if (!estado.consolidada) return { curricular: estado };
+  const hasta = new Date(Date.now() + MINUTOS_EDICION * 60 * 1000);
+  await db.parametroCarga.update({ where: { gestion }, data: { curricularEdicionHasta: hasta } });
+  await auditar(db, usuarioId, 'MODIFICAR', `curricular:${gestion}`, { bloqueada: estado.bloqueada },
+    { tipo: 'EDITAR_CURRICULAR', gestion, edicionHasta: hasta.toISOString() });
+  return { curricular: estadoCurricular({ ...parametros, curricularEdicionHasta: hasta }) };
 }
 
 // Copia la carga curricular de una gestión a otra (solo lo que aún no existe)
@@ -458,6 +523,7 @@ async function copiarCurricular(db, desdeEntrada, haciaEntrada, usuarioId) {
   const desde = validarGestion(desdeEntrada);
   const hacia = validarGestion(haciaEntrada);
   if (desde === hacia) throw new ErrorCarga(400, 'Elige dos gestiones distintas.');
+  if (estadoCurricular(await obtenerParametros(db, hacia)).bloqueada) throw new ErrorCarga(409, MENSAJE_CONSOLIDADA(hacia));
   const origen = await db.cargaCurricular.findMany({ where: { gestion: desde } });
   if (!origen.length) throw new ErrorCarga(404, `La gestión ${desde} no tiene carga curricular registrada.`);
   const existentes = await db.cargaCurricular.findMany({ where: { gestion: hacia }, select: { materiaId: true, nivel: true } });
@@ -583,5 +649,6 @@ module.exports = {
   horasMes, sumaPeriodos, excepcionVigente, evaluarCarga, evaluarAsignacion,
   obtenerParametros, mapaCurricular, resumenDocentes, resumenDocente, pendientesCurso, alertasTrasBloque,
   datosAjustes, validarParametros, guardarParametros, guardarCurricular, copiarCurricular,
+  estadoCurricular, habilitarEdicionCurricular, MINUTOS_EDICION,
   crearExcepcion, anularExcepcion, validarDesignaciones, cargasDeDocente, guardarCargasDocente,
 };

@@ -25,6 +25,7 @@ router.get('/carga-horaria', cargaHoraria.getAjustes);
 router.put('/carga-horaria/parametros', cargaHoraria.putParametros);
 router.put('/carga-horaria/curricular', cargaHoraria.putCurricular);
 router.post('/carga-horaria/curricular/copiar', cargaHoraria.postCopiarCurricular);
+router.post('/carga-horaria/curricular/editar', cargaHoraria.postEditarCurricular);
 router.post('/carga-horaria/excepciones', cargaHoraria.postExcepcion);
 router.patch('/carga-horaria/excepciones/:id/anular', cargaHoraria.anularExcepcion);
 
