@@ -17,7 +17,10 @@ const urlFrontend = () => String(origenesPermitidos()[0] || 'http://localhost:51
 //
 // PLANIFICADOR (cada 10 min, solo si EMAIL_MODO no es «desactivado»):
 //   · INASISTENCIA: resumen diario de las FALTAS (no licencias ni atrasos) de cada
-//     estudiante, desde la hora EMAIL_HORA_RESUMEN de La Paz (hoy y ayer).
+//     estudiante, desde la hora EMAIL_HORA_RESUMEN de La Paz (hoy y ayer). También las
+//     faltas REGISTRADAS TARDE: las cargadas o cambiadas a F en los últimos
+//     DIAS_REGISTRO_TARDIO días, de clases de hasta DIAS_ANTIGUEDAD_FALTA días atrás
+//     (p. ej., la del viernes registrada el lunes). Un solo correo por estudiante y día.
 //   · CORRECCION_ASISTENCIA: una falta ya avisada se corrigió (últimos 14 días).
 //   · TAREA_NO_PRESENTADA: casillas marcadas «NP» aún no avisadas (resumen diario).
 //   · BAJO_RENDIMIENTO: nota del trimestre COMPLETA y menor al umbral (51).
@@ -37,6 +40,8 @@ const urlFrontend = () => String(origenesPermitidos()[0] || 'http://localhost:51
 const DIA_MS = 24 * 60 * 60 * 1000;
 const CADA_PLANIFICACION_MS = 10 * 60 * 1000;
 const DIAS_CORRECCION = 14;
+const DIAS_REGISTRO_TARDIO = 3; // cubre un fin de semana o el servidor apagado
+const DIAS_ANTIGUEDAD_FALTA = 14; // no se avisa una falta de hace más de dos semanas
 
 const diaDe = (fecha) => new Date(fecha).toISOString().slice(0, 10);
 const sumarDias = (dia, n) => diaDe(new Date(new Date(`${dia}T12:00:00Z`).getTime() + n * DIA_MS));
@@ -220,24 +225,66 @@ async function avisarExcesoFaltas({ estudianteId, materiaProgramadaId, gestion, 
 }
 
 // ── PLANIFICADOR ─────────────────────────────────────────────────────
-async function generarInasistencias(db, hoy, despuesDeHora, periodos) {
+const SELECT_FALTA = {
+  estudianteId: true, fecha: true,
+  estudiante: { select: { emailTutor: true, usuario: { select: { nombre: true, activo: true } } } },
+};
+
+// Faltas de días ANTERIORES a ayer registradas (o cambiadas a F) recientemente.
+// Fuentes: la auditoría (registro manual, cambios P→F) y la fecha de creación de la fila.
+async function faltasRegistradasTarde(db, hoy, ahora, periodos) {
+  const desde = new Date(ahora.getTime() - DIAS_REGISTRO_TARDIO * DIA_MS);
+  const minimo = sumarDias(hoy, -DIAS_ANTIGUEDAD_FALTA);
+  const limite = sumarDias(hoy, -1); // hoy y ayer ya los cubre el resumen normal
+  const valido = (dia) => dia >= minimo && dia < limite && esFechaLectiva(new Date(`${dia}T12:00:00Z`), periodos);
+
+  const pares = new Map(); // «estudianteId:dia» → { estudianteId, dia }
+  const agregar = (estudianteId, dia) => { if (estudianteId && valido(dia)) pares.set(`${estudianteId}:${dia}`, { estudianteId, dia }); };
+  const auditadas = await db.auditoriaCambio.findMany({
+    where: { entidad: 'ASISTENCIA', creadoEn: { gte: desde }, valorNuevo: { path: ['estado'], equals: 'AUSENTE' } },
+    select: { estudianteId: true, valorNuevo: true },
+  });
+  for (const a of auditadas) agregar(a.estudianteId, String(a.valorNuevo?.fecha ?? '').slice(0, 10));
+  const creadas = await db.asistencia.findMany({
+    where: { estado: 'AUSENTE', creadoEn: { gte: desde }, fecha: { gte: new Date(`${minimo}T00:00:00.000Z`), lt: new Date(`${limite}T00:00:00.000Z`) } },
+    select: { estudianteId: true, fecha: true },
+  });
+  for (const f of creadas) agregar(f.estudianteId, diaDe(f.fecha));
+  if (!pares.size) return [];
+
+  // Solo las que SIGUEN siendo falta hoy (si se corrigió, no se avisa)
+  const vigentes = [];
+  for (const { estudianteId, dia } of pares.values()) {
+    const f = await db.asistencia.findFirst({ where: { estudianteId, estado: 'AUSENTE', fecha: rangoDia(dia), estudiante: { usuario: { activo: true } } }, select: SELECT_FALTA });
+    if (f) vigentes.push({ ...f, dia });
+  }
+  return vigentes;
+}
+
+async function generarInasistencias(db, hoy, despuesDeHora, periodos, ahora = new Date()) {
   // Hoy (después de la hora del resumen) y ayer (por si el servidor estuvo apagado)
   const dias = [sumarDias(hoy, -1), ...(despuesDeHora ? [hoy] : [])].filter((d) => esFechaLectiva(new Date(`${d}T12:00:00Z`), periodos));
-  let creadas = 0;
+  const faltas = [];
   for (const dia of dias) {
-    const faltas = await db.asistencia.findMany({
+    const delDia = await db.asistencia.findMany({
       where: { estado: 'AUSENTE', fecha: rangoDia(dia), estudiante: { usuario: { activo: true } } },
-      select: { estudianteId: true, estudiante: { select: { emailTutor: true, usuario: { select: { nombre: true, activo: true } } } } },
+      select: SELECT_FALTA,
       distinct: ['estudianteId'],
     });
-    for (const f of faltas) {
-      if (!estudianteAvisable(f.estudiante)) continue;
-      const r = await encolar({
-        tipo: 'INASISTENCIA', estudianteId: f.estudianteId, emailDestino: f.estudiante.emailTutor, estudiante: f.estudiante.usuario.nombre,
-        clave: `INASISTENCIA:${f.estudianteId}:${dia}`, datos: { fecha: dia },
-      }, db);
-      if (r.creada) creadas += 1;
-    }
+    faltas.push(...delDia.map((f) => ({ ...f, dia })));
+  }
+  // Registradas tarde: salen a la misma hora que el resumen del día
+  if (despuesDeHora) faltas.push(...await faltasRegistradasTarde(db, hoy, ahora, periodos));
+
+  let creadas = 0;
+  for (const f of faltas) {
+    if (!estudianteAvisable(f.estudiante)) continue;
+    // La clave única garantiza un solo correo por estudiante y día (aunque esté enviado o cancelado)
+    const r = await encolar({
+      tipo: 'INASISTENCIA', estudianteId: f.estudianteId, emailDestino: f.estudiante.emailTutor, estudiante: f.estudiante.usuario.nombre,
+      clave: `INASISTENCIA:${f.estudianteId}:${f.dia}`, datos: { fecha: f.dia },
+    }, db);
+    if (r.creada) creadas += 1;
   }
   return creadas;
 }
@@ -383,7 +430,7 @@ async function planificar({ db = prisma, ahora = new Date(), forzar = false } = 
   const tarea = async (nombre, fn) => {
     try { r[nombre] = await fn(); } catch (error) { r[nombre] = 'error'; console.error(`Planificador de correos (${nombre}):`, error.message); }
   };
-  await tarea('inasistencias', () => generarInasistencias(db, hoy, despuesDeHora, periodos));
+  await tarea('inasistencias', () => generarInasistencias(db, hoy, despuesDeHora, periodos, ahora));
   await tarea('correcciones', () => generarCorrecciones(db, ahora));
   if (activo && despuesDeHora) {
     await tarea('noPresentadas', () => generarNoPresentadas(db, hoy, activo));
@@ -395,5 +442,5 @@ async function planificar({ db = prisma, ahora = new Date(), forzar = false } = 
 
 module.exports = {
   prepararEnvio, planificar, avisarRiesgoAlto, avisarExcesoFaltas,
-  _internos: { momentoSeguimiento, faltasDelDia, sumarDias, horaLaPaz, nombreActividad },
+  _internos: { momentoSeguimiento, faltasDelDia, sumarDias, horaLaPaz, nombreActividad, faltasRegistradasTarde, generarInasistencias },
 };
