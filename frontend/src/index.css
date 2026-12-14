@@ -417,9 +417,10 @@ html.theme-bw .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
 }
 
 /* ─── Estudiante → Asistencia por materia (solo esta tabla) ─────────
-   Paleta institucional azul y blanco de la U.E. La Paz "A"; las variables
+   Paleta institucional azul y blanco de la U.E. La Paz "A" (también la usa
+   la Política de privacidad, .pagina-privacidad); las variables
    viven en .tabla-asistencia y no afectan a ninguna otra pantalla. */
-.tabla-asistencia {
+.tabla-asistencia, .pagina-privacidad {
   --ta-marino: #17365D;
   --ta-institucional: #315F9C;
   --ta-suave: #94ABC8;
@@ -429,7 +430,8 @@ html.theme-bw .divide-slate-100 > :not([hidden]) ~ :not([hidden]) {
   --ta-borde: #DCE4EE;
   --ta-texto-2: #5B708C;
 }
-html.theme-bw .tabla-asistencia, [data-theme="bw"] .tabla-asistencia {
+html.theme-bw .tabla-asistencia, [data-theme="bw"] .tabla-asistencia,
+html.theme-bw .pagina-privacidad, [data-theme="bw"] .pagina-privacidad {
   --ta-marino: #111111;
   --ta-institucional: #333333;
   --ta-suave: #9A9A9A;
@@ -439,7 +441,8 @@ html.theme-bw .tabla-asistencia, [data-theme="bw"] .tabla-asistencia {
   --ta-borde: #D9D9D9;
   --ta-texto-2: #555555;
 }
-html.theme-dark .tabla-asistencia, [data-theme="dark"] .tabla-asistencia {
+html.theme-dark .tabla-asistencia, [data-theme="dark"] .tabla-asistencia,
+html.theme-dark .pagina-privacidad, [data-theme="dark"] .pagina-privacidad {
   --ta-marino: #DCE6F2;
   --ta-institucional: #7FA8DC;
   --ta-suave: #4E6A8F;
