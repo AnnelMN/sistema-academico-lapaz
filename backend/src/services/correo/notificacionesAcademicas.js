@@ -21,6 +21,9 @@ const urlFrontend = () => String(origenesPermitidos()[0] || 'http://localhost:51
 //     faltas REGISTRADAS TARDE: las cargadas o cambiadas a F en los últimos
 //     DIAS_REGISTRO_TARDIO días, de clases de hasta DIAS_ANTIGUEDAD_FALTA días atrás
 //     (p. ej., la del viernes registrada el lunes). Un solo correo por estudiante y día.
+//   · COMPLEMENTO (tipo INASISTENCIA, datos.complemento): faltas de un día cuyo aviso
+//     YA se envió, registradas después (últimos 14 días). Nunca repite una materia
+//     ya avisada; varias faltas nuevas a la vez salen en un solo complemento.
 //   · CORRECCION_ASISTENCIA: una falta ya avisada se corrigió (últimos 14 días).
 //   · TAREA_NO_PRESENTADA: casillas marcadas «NP» aún no avisadas (resumen diario).
 //   · BAJO_RENDIMIENTO: nota del trimestre COMPLETA y menor al umbral (51).
@@ -133,6 +136,12 @@ async function prepararEnvio(n, db = prisma) {
   switch (n.tipo) {
     case 'INASISTENCIA': {
       const faltas = await faltasDelDia(db, estudiante.id, datos.fecha);
+      if (datos.complemento) {
+        const actuales = new Set(faltas.map((f) => f.mp));
+        const siguen = (datos.items || []).filter((i) => actuales.has(i.mp));
+        if (!siguen.length) return { cancelar: 'Las faltas agregadas fueron corregidas antes del envío' };
+        return { ...base, datos: { fecha: datos.fecha, complemento: true, items: siguen, materias: siguen.map((f) => f.materia), todas: faltas.map((f) => f.materia) } };
+      }
       if (!faltas.length) return { cancelar: 'Las faltas de ese día fueron corregidas antes del envío' };
       return { ...base, datos: { fecha: datos.fecha, items: faltas, materias: faltas.map((f) => f.materia) } };
     }
@@ -289,6 +298,41 @@ async function generarInasistencias(db, hoy, despuesDeHora, periodos, ahora = ne
   return creadas;
 }
 
+// Estados de un aviso que ya cuenta como «avisado» (enviado o por enviarse)
+const VIGENTES = ['ENVIADO', 'PENDIENTE', 'PROCESANDO', 'REPROGRAMADO'];
+
+async function generarComplementos(db, ahora) {
+  const desde = new Date(ahora.getTime() - DIAS_CORRECCION * DIA_MS);
+  // Días cuyo aviso ORIGINAL ya se envió (si sigue en cola, se arma con todas las faltas al enviarse)
+  const originales = await db.notificacion.findMany({
+    where: { tipo: 'INASISTENCIA', estadoEnvio: 'ENVIADO', enviadoEn: { gte: desde } },
+    select: { clave: true, estudianteId: true, datos: true, estudiante: { select: { emailTutor: true, usuario: { select: { nombre: true, activo: true } } } } },
+  });
+  let creadas = 0;
+  for (const n of originales) {
+    const base = `INASISTENCIA:${n.estudianteId}:${n.datos?.fecha}`;
+    if (n.clave !== base || !n.datos?.fecha || !estudianteAvisable(n.estudiante)) continue; // solo el original de cada día
+    if (!(n.datos.items || []).length) continue; // sin el detalle de lo avisado no se puede evitar repetir
+    const actuales = await faltasDelDia(db, n.estudianteId, n.datos.fecha);
+    if (!actuales.length) continue;
+    // Todo lo avisado ese día: el original y los complementos enviados o por enviarse
+    const avisos = await db.notificacion.findMany({
+      where: { tipo: 'INASISTENCIA', estudianteId: n.estudianteId, clave: { startsWith: base }, estadoEnvio: { in: VIGENTES } },
+      select: { datos: true },
+    });
+    const avisadas = new Set(avisos.flatMap((a) => (a.datos?.items || []).map((i) => i.mp)));
+    const nuevas = actuales.filter((f) => !avisadas.has(f.mp));
+    if (!nuevas.length) continue;
+    const r = await encolar({
+      tipo: 'INASISTENCIA', estudianteId: n.estudianteId, emailDestino: n.estudiante.emailTutor, estudiante: n.estudiante.usuario.nombre,
+      clave: `${base}:+${nuevas.map((f) => f.mp).sort().join(',')}`,
+      datos: { fecha: n.datos.fecha, complemento: true, items: nuevas, materias: nuevas.map((f) => f.materia), todas: actuales.map((f) => f.materia) },
+    }, db);
+    if (r.creada) creadas += 1;
+  }
+  return creadas;
+}
+
 async function generarCorrecciones(db, ahora) {
   const enviadas = await db.notificacion.findMany({
     where: { tipo: 'INASISTENCIA', estadoEnvio: 'ENVIADO', enviadoEn: { gte: new Date(ahora.getTime() - DIAS_CORRECCION * DIA_MS) } },
@@ -432,6 +476,8 @@ async function planificar({ db = prisma, ahora = new Date(), forzar = false } = 
   };
   await tarea('inasistencias', () => generarInasistencias(db, hoy, despuesDeHora, periodos, ahora));
   await tarea('correcciones', () => generarCorrecciones(db, ahora));
+  // Faltas agregadas a un día ya avisado: a la misma hora que el resumen (14:00)
+  if (despuesDeHora) await tarea('complementos', () => generarComplementos(db, ahora));
   if (activo && despuesDeHora) {
     await tarea('noPresentadas', () => generarNoPresentadas(db, hoy, activo));
     await tarea('bajoRendimiento', () => generarBajoRendimiento(db, activo));
@@ -442,5 +488,5 @@ async function planificar({ db = prisma, ahora = new Date(), forzar = false } = 
 
 module.exports = {
   prepararEnvio, planificar, avisarRiesgoAlto, avisarExcesoFaltas,
-  _internos: { momentoSeguimiento, faltasDelDia, sumarDias, horaLaPaz, nombreActividad, faltasRegistradasTarde, generarInasistencias },
+  _internos: { momentoSeguimiento, faltasDelDia, sumarDias, horaLaPaz, nombreActividad, faltasRegistradasTarde, generarInasistencias, generarComplementos },
 };

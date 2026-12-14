@@ -131,6 +131,23 @@ const CONTENIDOS = {
   INASISTENCIA: ({ estudiante, datos }) => {
     const materias = datos.materias || [];
     const uno = materias.length === 1;
+    // Complemento: faltas registradas DESPUÉS de enviar el aviso de ese día
+    if (datos.complemento) {
+      const todas = datos.todas || [];
+      return {
+        asunto: `Complemento de inasistencia – ${textoPlano(estudiante)} – ${fechaLarga(datos.fecha)}`,
+        titulo: 'Complemento del aviso de inasistencia',
+        color: COLORES.naranja,
+        cuerpo: saludo(estudiante)
+          + parrafo(`Además de lo informado sobre el ${escapeHtml(fechaLarga(datos.fecha))}, también se registró una <strong>falta</strong> (inasistencia sin licencia) en ${uno ? 'la siguiente materia' : `las siguientes ${materias.length} materias`}:`)
+          + tablaLista(['Materia'], materias.map((m) => [m]))
+          + (todas.length > materias.length ? parrafo(`En total, ese día figuran como falta: <strong>${escapeHtml(todas.join(', '))}</strong>.`) : '')
+          + nota('Si la inasistencia tiene justificación, le pedimos comunicarse con el docente o la Dirección para regularizarla como licencia.', COLORES.naranja),
+        lineas: [saludoTexto(estudiante), '', `Además de lo informado sobre el ${fechaLarga(datos.fecha)}, también se registró una falta en: ${materias.join(', ')}.`,
+          ...(todas.length > materias.length ? [`En total, ese día figuran como falta: ${todas.join(', ')}.`] : []),
+          'Si la inasistencia tiene justificación, comuníquese con el docente o la Dirección.'],
+      };
+    }
     return {
       asunto: `Inasistencia registrada – ${textoPlano(estudiante)} – ${fechaLarga(datos.fecha)}`,
       titulo: 'Inasistencia registrada',
@@ -328,7 +345,7 @@ function seguimiento({ estudiante, datos }, momento) {
 function resumenHistorial(tipo, datos = {}) {
   if (datos.manual) return String(datos.mensaje || '').slice(0, 2000);
   switch (tipo) {
-    case 'INASISTENCIA': return `Faltas del ${datos.fecha}: ${(datos.materias || []).join(', ')}`;
+    case 'INASISTENCIA': return `${datos.complemento ? 'Complemento: también faltas' : 'Faltas'} del ${datos.fecha}: ${(datos.materias || []).join(', ')}`;
     case 'CORRECCION_ASISTENCIA': return `Corrección del ${datos.fecha}: ya no son falta ${(datos.corregidas || []).join(', ')}`;
     case 'TAREA_NO_PRESENTADA': return `No presentadas: ${(datos.actividades || []).map((a) => `${a.actividad} (${a.materia})`).join(', ')}`;
     case 'BAJO_RENDIMIENTO': return `${datos.materia}: ${datos.total}/100 en el trimestre ${datos.trimestre}`;
