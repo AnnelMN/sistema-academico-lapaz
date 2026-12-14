@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { AlertTriangle, CheckCircle, CalendarCheck, Loader2, XCircle, BookOpen } from 'lucide-react';
+import { AlertTriangle, CheckCircle, CheckCircle2, CalendarCheck, Loader2, XCircle } from 'lucide-react';
 import estudianteService from '../../services/estudiante.service';
 import Anillo from '../../components/panel/Anillo';
 import { ESTADOS_ASISTENCIA, LIMITE_FALTAS } from '../../constants/estadosAsistencia';
@@ -7,9 +7,30 @@ import { ESTADOS_ASISTENCIA, LIMITE_FALTAS } from '../../constants/estadosAsiste
 const LIMITE_ASISTENCIA_BAJA = 80;
 const tinte = (color, pct = 12) => `color-mix(in srgb, ${color} ${pct}%, transparent)`;
 
-const colorDe = (item) => (item.faltas > LIMITE_FALTAS
-  ? 'var(--ios-red)'
-  : item.porcentaje < LIMITE_ASISTENCIA_BAJA ? 'var(--ios-orange)' : 'var(--ios-green)');
+// Estado de cada materia: MISMOS criterios de siempre (más de LIMITE_FALTAS faltas →
+// supera el límite; menos de LIMITE_ASISTENCIA_BAJA % → asistencia baja). Solo cambia
+// su representación: paleta institucional azul y blanco (.tabla-asistencia en index.css).
+const estadoDe = (item) => {
+  if (item.faltas > LIMITE_FALTAS) {
+    return { texto: 'Supera el límite de faltas', icono: AlertTriangle, barra: 'var(--ta-suave)', color: 'var(--ta-marino)', destacado: true };
+  }
+  if (item.porcentaje < LIMITE_ASISTENCIA_BAJA) {
+    return { texto: 'Asistencia baja', icono: AlertTriangle, barra: 'var(--ta-suave)', color: 'var(--ta-marino)', destacado: false };
+  }
+  return { texto: 'Asistencia regular', icono: CheckCircle2, barra: 'var(--ta-institucional)', color: 'var(--ta-institucional)', destacado: false };
+};
+const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+
+function EstadoAsistencia({ estado }) {
+  const Icono = estado.icono;
+  return (
+    <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold leading-tight"
+      style={{ color: estado.color, ...(estado.destacado ? { backgroundColor: 'var(--ta-claro)', border: '1px solid var(--ta-borde)', padding: '2px 8px', borderRadius: 999 } : {}) }}>
+      <Icono size={14} strokeWidth={2} className="flex-shrink-0" aria-hidden="true" />
+      {estado.texto}
+    </span>
+  );
+}
 
 const Asistencia = () => {
   const [asistencia, setAsistencia] = useState([]);
@@ -119,57 +140,65 @@ const Asistencia = () => {
         ))}
       </div>
 
-      {/* Detalle por materia */}
-      <div>
-        <h3 className="text-[14px] font-bold mb-2.5" style={{ color: 'var(--ios-label)' }}>Detalle por materia</h3>
+      {/* Detalle por materia: una sola tabla con la paleta institucional */}
+      <section className="tabla-asistencia rounded-2xl overflow-hidden"
+        style={{ backgroundColor: 'var(--ta-fondo)', border: '1px solid var(--ta-borde)' }}
+        aria-labelledby="titulo-asistencia-materia">
+        <div className="px-4 py-3.5 sm:px-5" style={{ borderBottom: '1px solid var(--ta-borde)' }}>
+          <h3 id="titulo-asistencia-materia" className="text-[14.5px] font-bold leading-tight" style={{ color: 'var(--ta-marino)' }}>Asistencia por materia</h3>
+          <p className="text-[11.5px] mt-0.5" style={{ color: 'var(--ta-texto-2)' }}>Seguimiento de asistencia académica</p>
+        </div>
+
         {asistencia.length === 0 ? (
-          <div className="ios-card p-6 text-center">
-            <CalendarCheck size={24} className="mx-auto mb-2" style={{ color: 'var(--ios-tertiary)' }} />
-            <p className="text-[13px]" style={{ color: 'var(--ios-secondary)' }}>Aún no hay registros de asistencia.</p>
+          <div className="px-5 py-8 text-center">
+            <CalendarCheck size={22} className="mx-auto mb-2" style={{ color: 'var(--ta-suave)' }} aria-hidden="true" />
+            <p className="text-[13px]" style={{ color: 'var(--ta-texto-2)' }}>Aún no hay registros de asistencia.</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-            {asistencia.map((item) => {
-              const enRiesgo = item.faltas > LIMITE_FALTAS;
-              const color = colorDe(item);
-              return (
-                <div key={item.materia} className="ios-card px-4 py-3" style={enRiesgo ? { boxShadow: `inset 0 0 0 1.5px ${color}` } : undefined}>
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0"
-                        style={{ backgroundColor: 'var(--ios-blue-light)', color: 'var(--ios-blue)' }}>
-                        <BookOpen size={13} />
-                      </span>
-                      <div className="min-w-0">
-                        <div className="text-[13px] font-bold leading-snug truncate" style={{ color: 'var(--ios-label)' }} title={item.materia}>{item.materia}</div>
-                        <div className="text-[10.5px]" style={{ color: 'var(--ios-secondary)' }}>
-                          {item.total} clase{item.total === 1 ? '' : 's'} registrada{item.total === 1 ? '' : 's'}
-                        </div>
+          <table className="w-full table-fixed text-left">
+            <caption className="sr-only">Asistencia por materia: asistencias, faltas, porcentaje y estado</caption>
+            <colgroup>
+              <col />
+              <col className="w-[104px] sm:w-[180px]" />
+              <col className="hidden sm:table-column w-[230px]" />
+            </colgroup>
+            <thead style={{ backgroundColor: 'var(--ta-claro)' }}>
+              <tr className="text-[10.5px] font-semibold uppercase tracking-wider" style={{ color: 'var(--ta-texto-2)' }}>
+                <th scope="col" className="px-4 sm:px-5 py-2.5 font-semibold">Asignatura</th>
+                <th scope="col" className="px-3 sm:px-4 py-2.5 font-semibold">Asistencia</th>
+                <th scope="col" className="hidden sm:table-cell px-4 sm:px-5 py-2.5 font-semibold">Estado</th>
+              </tr>
+            </thead>
+            <tbody>
+              {asistencia.map((item) => {
+                const estado = estadoDe(item);
+                const asistencias = item.total - item.faltas;
+                const ancho = Math.max(0, Math.min(100, item.porcentaje));
+                return (
+                  <tr key={item.materia} style={{ borderTop: '1px solid var(--ta-borde)' }}>
+                    <td className="px-4 sm:px-5 py-3 align-middle">
+                      <div className="text-[13px] font-semibold leading-snug break-words" style={{ color: 'var(--ta-marino)' }}>{item.materia}</div>
+                      <div className="text-[11px] mt-0.5 tabular-nums" style={{ color: 'var(--ta-texto-2)' }}>
+                        {plural(asistencias, 'asistencia', 'asistencias')} · {plural(item.faltas, 'falta', 'faltas')} · {plural(item.total, 'clase', 'clases')}
                       </div>
-                    </div>
-                    <div className="text-[17px] font-extrabold tabular-nums flex-shrink-0" style={{ color }}>{item.porcentaje}%</div>
-                  </div>
-
-                  <div className="h-1.5 w-full rounded-full overflow-hidden mt-2.5" style={{ backgroundColor: 'var(--ios-separator-2)' }}>
-                    <div className="h-full rounded-full transition-all duration-500" style={{ width: `${item.porcentaje}%`, backgroundColor: color }} />
-                  </div>
-
-                  <div className="flex items-center justify-between mt-2 text-[10.5px] font-semibold">
-                    <span style={{ color: item.faltas ? 'var(--ios-red)' : 'var(--ios-secondary)' }}>
-                      {item.faltas} falta{item.faltas === 1 ? '' : 's'}
-                    </span>
-                    {enRiesgo && (
-                      <span className="flex items-center gap-1 px-2 py-0.5 rounded-md" style={{ color: 'var(--ios-red)', backgroundColor: tinte('var(--ios-red)') }}>
-                        <AlertTriangle size={11} /> Supera el límite
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                      {/* En pantallas pequeñas el estado va bajo la asignatura (no se pierde la columna) */}
+                      <div className="sm:hidden mt-1.5"><EstadoAsistencia estado={estado} /></div>
+                    </td>
+                    <td className="px-3 sm:px-4 py-3 align-middle">
+                      <div className="text-[14px] font-bold tabular-nums leading-none" style={{ color: 'var(--ta-marino)' }}>{item.porcentaje}%</div>
+                      <div className="h-1 w-full rounded-full overflow-hidden mt-2" style={{ backgroundColor: 'var(--ta-pista)' }}
+                        role="progressbar" aria-valuenow={item.porcentaje} aria-valuemin={0} aria-valuemax={100} aria-label={`Asistencia en ${item.materia}`}>
+                        <div className="h-full rounded-full transition-all duration-500" style={{ width: `${ancho}%`, backgroundColor: estado.barra }} />
+                      </div>
+                    </td>
+                    <td className="hidden sm:table-cell px-4 sm:px-5 py-3 align-middle"><EstadoAsistencia estado={estado} /></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         )}
-      </div>
+      </section>
     </div>
   );
 };
