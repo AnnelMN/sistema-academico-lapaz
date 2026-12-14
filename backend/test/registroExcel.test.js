@@ -124,3 +124,40 @@ test('filiación: escribe el SEXO (F/M) desde el perfil y deja en blanco lo que 
   assert.ok(!texto('C9'), 'sin dato de sexo queda en blanco');
   assert.ok(!texto('D7') && !texto('E7'), 'RUDE y C.I. quedan en blanco');
 });
+
+// Excel abre lo descargado en «Vista protegida» (p. ej. desde incógnito) y ahí
+// NO recalcula: muestra solo el resultado guardado de cada fórmula. Por eso el
+// archivo debe traer esos resultados (antes boletines y centralizador salían vacíos).
+test('registro: guarda el resultado de las fórmulas para la Vista protegida', () => {
+  const { hojasDelLibro } = require('../src/lib/formulasXlsx');
+  const { leerCadenasCompartidas } = require('../src/lib/hojaXlsx');
+  const archivos = leerZip(generarRegistro(datosDePrueba()));
+  const cadenas = leerCadenasCompartidas(archivos.get('xl/sharedStrings.xml')?.toString('utf8'));
+  const valor = (n, ref) => hoja(archivos, n).valor(ref, cadenas);
+
+  // Ninguna fórmula queda sin resultado ni con error
+  for (const { archivo } of hojasDelLibro(archivos)) {
+    const xml = archivos.get(archivo).toString('utf8');
+    assert.doesNotMatch(xml, /<\/f><\/c>|<f\/>/, `${archivo}: fórmula sin resultado`);
+    assert.doesNotMatch(xml, /t="e"/, `${archivo}: fórmula con error`);
+  }
+
+  // e1 T1: SER (10, 9) → 10 · SABER (30, 0) → 15 · HACER 35 · autoevaluación 4 → 64
+  assert.deepStrictEqual(valor(6, 'B9'), { tipo: 'texto', valor: 'ESTUDIANTE UNO', formula: true });
+  assert.strictEqual(valor(6, 'H9').valor, 10);
+  assert.strictEqual(valor(6, 'S9').valor, 15);
+  assert.strictEqual(valor(6, 'AI9').valor, 64);
+  assert.strictEqual(valor(6, 'AJ9').valor, 'DA'); // 51 a 68
+  // Boletín del 1.er trimestre
+  assert.strictEqual(valor(7, 'B12').valor, 'ESTUDIANTE UNO');
+  assert.strictEqual(valor(7, 'D12').valor, 10);
+  assert.strictEqual(valor(7, 'H12').valor, 64);
+  // e2 pendiente: total vacío y «PENDIENTE»
+  assert.strictEqual(valor(7, 'H13').tipo, 'vacio');
+  assert.strictEqual(valor(6, 'AJ10').valor, 'PENDIENTE');
+  // Centralizador: nombre, nota del T1 y anual con los trimestres registrados
+  assert.strictEqual(valor(8, 'B12').valor, 'ESTUDIANTE UNO');
+  assert.strictEqual(valor(8, 'D12').valor, 64);
+  assert.strictEqual(valor(8, 'G12').valor, 64);
+  assert.strictEqual(valor(8, 'G13').tipo, 'vacio');
+});

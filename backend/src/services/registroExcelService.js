@@ -2,7 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const prisma = require('../lib/prisma');
 const { leerZip, escribirZip } = require('../lib/zip');
-const { Hoja, numeroAColumna, columnaANumero, escaparXml } = require('../lib/hojaXlsx');
+const { Hoja, numeroAColumna, columnaANumero, escaparXml, leerCadenasCompartidas } = require('../lib/hojaXlsx');
+const { Libro, calcularLibro, hojasDelLibro } = require('../lib/formulasXlsx');
 const { cargarContexto, calcularDesdeContexto, DIMENSIONES } = require('./calificacionService');
 const { rangoDeTrimestre } = require('./periodoService');
 const { esDiaHabil } = require('../lib/fechasLectivas');
@@ -200,12 +201,14 @@ function llenarCentralizador(hoja, datos) {
 function generarRegistro(datos, plantilla = leerPlantilla()) {
   validarLimites(datos);
   const archivos = leerZip(plantilla);
-  const abrir = (archivo) => new Hoja(archivos.get(`xl/worksheets/${archivo}.xml`).toString('utf8'));
-  const guardar = (archivo, hoja) => archivos.set(`xl/worksheets/${archivo}.xml`, hoja.toString());
+  // Todas las hojas quedan abiertas: al final se calculan sus fórmulas juntas
+  const hojas = hojasDelLibro(archivos).map(({ nombre, archivo }) => ({
+    nombre, archivo, hoja: new Hoja(archivos.get(archivo).toString('utf8')),
+  }));
+  const abrir = (archivo) => hojas.find((h) => h.archivo === `xl/worksheets/${archivo}.xml`).hoja;
 
   const caratula = abrir(HOJAS.CARATULA);
   llenarCaratula(caratula, datos.institucion);
-  guardar(HOJAS.CARATULA, caratula);
 
   const filiacion = abrir(HOJAS.FILIACION);
   datos.estudiantes.forEach((est, i) => {
@@ -214,26 +217,29 @@ function generarRegistro(datos, plantilla = leerPlantilla()) {
     // RUDE, C.I., nacimiento, residencia y teléfonos NO se guardan en el sistema.
     if (est.sexo) filiacion.poner(`C${FILA.FILIACION + i}`, est.sexo);
   });
-  guardar(HOJAS.FILIACION, filiacion);
 
   for (const t of [1, 2, 3]) {
     const tri = datos.trimestres[t];
     const asistencia = abrir(HOJAS[t].ASIST);
     llenarAsistencia(asistencia, tri, datos.estudiantes);
-    guardar(HOJAS[t].ASIST, asistencia);
 
     const registro = abrir(HOJAS[t].REG);
     llenarRegistro(registro, tri, datos.estudiantes);
-    guardar(HOJAS[t].REG, registro);
 
     const boletin = abrir(HOJAS[t].BOLT);
     llenarBoletin(boletin, tri, datos.estudiantes);
-    guardar(HOJAS[t].BOLT, boletin);
   }
 
   const central = abrir(HOJAS.CENTRAL);
   llenarCentralizador(central, datos);
-  guardar(HOJAS.CENTRAL, central);
+
+  // Resultado de cada fórmula guardado en el archivo: Excel abre lo descargado
+  // en «Vista protegida», donde NO recalcula; sin estos valores, promedios,
+  // boletines, centralizador y nombres se ven vacíos (p. ej. en incógnito).
+  // Con la edición habilitada Excel vuelve a calcular todo (fullCalcOnLoad).
+  const cadenas = leerCadenasCompartidas(archivos.get('xl/sharedStrings.xml')?.toString('utf8'));
+  calcularLibro(new Libro(hojas, cadenas));
+  for (const { archivo, hoja } of hojas) archivos.set(archivo, hoja.toString());
 
   const ahora = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
   archivos.set('docProps/core.xml', archivos.get('docProps/core.xml').toString('utf8')
